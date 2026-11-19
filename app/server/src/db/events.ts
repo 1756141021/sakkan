@@ -5,7 +5,7 @@ import { now } from './records.js';
 
 type WithoutSeq<T> = T extends unknown ? Omit<T, 'seq'> : never;
 export type Notify = (event: WithoutSeq<CanvasEvent>) => void;
-export function mutation<T>(h: WorkHandle, run: (notify: Notify) => T) {
+export function mutation<T>(h: WorkHandle, run: (notify: Notify) => T, afterCommit?: () => void) {
   const events: CanvasEvent[] = [],
     db = h.db;
   const result = transaction(db, () =>
@@ -16,6 +16,7 @@ export function mutation<T>(h: WorkHandle, run: (notify: Notify) => T) {
       events.push(eventSchema.parse({ ...input, seq: Number(record.lastInsertRowid) }));
     }),
   );
+  afterCommit?.();
   for (const event of events) for (const send of h.listeners) send(event);
   return result;
 }

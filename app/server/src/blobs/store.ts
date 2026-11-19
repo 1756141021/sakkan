@@ -29,26 +29,33 @@ export function storedPath(h: WorkHandle, relative: string) {
 }
 type ImageMetadata = Awaited<ReturnType<typeof inspectImage>>;
 type Naming = 'version' | 'background' | 'selection';
-export async function inspectImage(buffer: Uint8Array, requirePng = false) {
+async function inspectImage(buffer: Uint8Array) {
   const image = sharp(buffer, { limitInputPixels: 80_000_000 });
   const meta = await image.metadata().catch(() => fail(400, '無法讀取圖片'));
   const format = formats[meta.format === 'heif' && meta.compression === 'av1' ? 'avif' : meta.format];
   if (!format || !meta.width || !meta.height || meta.width * meta.height > 80_000_000)
     fail(400, '圖片格式或大小不支援');
-  if (requirePng) {
-    if (meta.format !== 'png' || !Buffer.from(buffer.subarray(-pngEndChunk.length)).equals(pngEndChunk))
-      fail(400, '選區截圖需要完整的 PNG 圖片');
-    await image.stats().catch(() => fail(400, '無法讀取選區截圖'));
-  }
+
   return { mime: format[0], ext: format[1], width: meta.width, height: meta.height };
 }
+export async function cleanScreenshot(input: Buffer) {
+  const meta = await inspectImage(input);
+  if (meta.mime !== 'image/png' || !input.subarray(-pngEndChunk.length).equals(pngEndChunk))
+    fail(400, '選區截圖需要完整的 PNG 圖片');
+  const bytes = await sharp(input, { limitInputPixels: 80_000_000 })
+    .png()
+    .toBuffer()
+    .catch(() => fail(400, '無法讀取選區截圖'));
+  return { bytes, meta };
+}
+export type PendingFiles = Map<string, string>;
 // Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
 export function putFile(
   h: WorkHandle,
   buffer: Uint8Array,
   mime: string,
   name: string,
-  naming?: Naming,
+  naming?: Exclude<Naming, 'selection'>,
 ): Promise<FileRecord>;
 export function putFile(
   h: WorkHandle,
@@ -56,7 +63,7 @@ export function putFile(
   meta: ImageMetadata,
   name: string,
   naming: Naming,
-  createdPaths?: string[],
+  pending: PendingFiles,
 ): FileRecord;
 export function putFile(
   h: WorkHandle,
@@ -64,10 +71,20 @@ export function putFile(
   meta: string | ImageMetadata,
   name: string,
   naming: Naming = 'version',
-  createdPaths?: string[],
+  pending?: PendingFiles,
 ): Promise<FileRecord> | FileRecord {
   if (typeof meta === 'string')
-    return inspectImage(buffer, naming === 'selection').then((metadata) => putFile(h, buffer, metadata, name, naming));
+    return inspectImage(buffer).then((metadata) => storeImage(h, buffer, metadata, name, naming));
+  return storeImage(h, buffer, meta, name, naming, pending);
+}
+function storeImage(
+  h: WorkHandle,
+  buffer: Uint8Array,
+  meta: ImageMetadata,
+  name: string,
+  naming: Naming,
+  pending?: PendingFiles,
+) {
   const sha = createHash('sha256').update(buffer).digest('hex');
   const hit = h.db.prepare('SELECT * FROM files WHERE sha=?').get(sha);
   if (hit) return fileSchema.parse(hit);
@@ -86,7 +103,7 @@ export function putFile(
   };
   let num = 1;
   let filename = filenameAt(num);
-  while (existsSync(join(dir, filename))) filename = filenameAt(++num);
+  while (existsSync(join(dir, filename)) || pending?.has(join(dir, filename))) filename = filenameAt(++num);
   const record = fileSchema.parse({
     sha,
     rel_path: posix.join(subdir, filename),
@@ -97,12 +114,13 @@ export function putFile(
     created_at: now(),
   });
   const path = directPath(dir, filename);
-  writeFileSync(path, buffer, { flag: 'wx' });
+  const dest = pending ? `${path}.${randomUUID()}.tmp` : path;
+  pending?.set(path, dest);
+  writeFileSync(dest, buffer, { flag: 'wx' });
   try {
     insert(h.db, 'files', record);
-    createdPaths?.push(path);
   } catch (error) {
-    unlinkSync(path);
+    if (!pending) unlinkSync(path);
     throw error;
   }
   return record;

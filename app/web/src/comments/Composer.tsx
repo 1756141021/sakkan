@@ -8,7 +8,7 @@ import { AgentMenu } from './AgentMenu';
 import { CommentInput } from './Input';
 import { Floating } from './Floating';
 import { sendDraft } from './sendDraft';
-import { bounds, owner, screenRect, selectionLabel, type Mark, type Rect, type Size } from './model';
+import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Rect, type Size } from './model';
 import { editDraft, useComments } from './state';
 export function MarkBox({ n, r, view, mode }: { n: number; r: Rect; view: View; mode: string }) {
   const b = screenRect(r, view),
@@ -42,10 +42,7 @@ export function Composer({
   const draft = useComments((s) => s.draft),
     drawing = useComments((s) => s.drawing),
     sending = useComments((s) => s.sending);
-  const marks =
-    draft?.marks
-      .filter((m) => m.kind !== 'element' || scene.items.some((t) => t.id === m.item_id))
-      .map((m) => currentMark(m, scene.items)) ?? [];
+  const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
   const anchor = marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
   const send = () => run(() => sendDraft(marks, artwork));
   return (
@@ -69,10 +66,14 @@ export function Composer({
                 <div className="comment-tags">
                   {marks.map((m, i) => (
                     <span key={i}>
-                      {selectionLabel(
-                        i + 1,
-                        m.kind,
-                        owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
+                      {deletedMark(m, scene.items) ? (
+                        <del>#{i + 1} 這張圖已刪除</del>
+                      ) : (
+                        selectionLabel(
+                          i + 1,
+                          m.kind,
+                          owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
+                        )
                       )}
                     </span>
                   ))}

@@ -1,11 +1,14 @@
+import { intersection } from '@parallel/shared';
 import type { Agent, Selection, Session, ThreadSummary } from '@parallel/shared';
-import { titleOf, type Point, type Tile, type View } from '../canvas/geometry';
+import { resolution, titleOf, type Point, type Tile, type View } from '../canvas/geometry';
 
 export type Rect = Selection['world_rect_json'];
 export type Mark = { kind: 'area' | 'element'; item_id?: string; world_rect_json: Rect };
 export type Target = { agentId: string | null; sessionId: string | null };
 export type Size = { width: number; height: number };
-export const newSessionTitle = '新的 session';
+export const remainingText = (current: string, sent: string) =>
+  current.startsWith(sent) ? current.slice(sent.length) : current;
+export const deletedMark = (m: Mark, items: Tile[]) => m.kind === 'element' && !items.some((t) => t.id === m.item_id);
 export const agentNames = { 'claude-code': 'Claude Code', pi: 'pi' };
 export const screen = (p: Point, v: View) => ({ x: v.x + p.x * v.scale, y: v.y + p.y * v.scale });
 export const screenRect = (r: Rect, v: View): Rect => ({ ...screen(r, v), w: r.w * v.scale, h: r.h * v.scale });
@@ -23,7 +26,6 @@ export function bounds(t: Tile): Rect {
     { x: t.x + Math.max(0, dx, ex, dx + ex), y: t.y + Math.max(0, dy, ey, dy + ey) },
   );
 }
-const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 export function panelPosition(r: Rect, size: Size, height: number) {
   const width = Math.min(300, size.width - 24),
     right = r.x + r.w + 12,
@@ -38,29 +40,25 @@ export function panelPosition(r: Rect, size: Size, height: number) {
     width,
   };
 }
-export function selectionLabel(n: number, kind: Selection['kind'], tile?: Tile, version = tile?.current_version?.num) {
-  if (!tile) return `#${n} 畫布的區域`;
-  const chars = Array.from(titleOf(tile));
+export function selectionLabel(
+  n: number,
+  kind: Selection['kind'],
+  tile?: Tile | string,
+  version = typeof tile === 'object' ? tile.current_version?.num : undefined,
+) {
+  if (tile === undefined) return `#${n} 畫布的區域`;
+  const chars = Array.from(typeof tile === 'string' ? tile : titleOf(tile));
   const name = chars.length > 10 ? chars.slice(0, 10).join('') + '…' : chars.join('');
   return `#${n} ${name}${version ? ` v${version}` : ''}${kind === 'area' ? ' 的區域' : ''}`;
 }
 export function owner(mark: Mark, items: Tile[]) {
   if (mark.kind === 'element') return items.find((t) => t.id === mark.item_id);
   const r = mark.world_rect_json;
-  const hits = items.filter((t) => t.kind === 'image' && overlaps(bounds(t), r));
-  if (hits.length !== 1) return;
-  const t = hits[0],
-    a = (t.rotation * Math.PI) / 180;
-  const inside = [r.x, r.x + r.w].every((x) =>
-    [r.y, r.y + r.h].every((y) => {
-      const dx = x - t.x,
-        dy = y - t.y,
-        u = dx * Math.cos(a) + dy * Math.sin(a),
-        v = -dx * Math.sin(a) + dy * Math.cos(a);
-      return u >= 0 && u <= t.w && v >= 0 && v <= t.h;
-    }),
-  );
-  return inside ? t : undefined;
+  const hits = items.flatMap((t) => {
+    const hit = t.kind === 'image' && intersection(t, r);
+    return hit ? [{ t, hit }] : [];
+  });
+  return hits.length === 1 && hits[0].hit.norm ? hits[0].t : undefined;
 }
 export function defaultTarget(
   agents: Agent[],
@@ -70,17 +68,26 @@ export function defaultTarget(
 ): Target {
   const latest = (rows: Session[]) =>
     [...rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id))[0];
-  const used = new Set(threads.map((t) => t.session_id));
+  const used = [...threads].sort(
+    (a, b) => b.last_user_message_at.localeCompare(a.last_user_message_at) || b.id.localeCompare(a.id),
+  )[0];
   const session =
+    sessions.find((s) => s.id === used?.session_id) ??
     sessions.find((s) => s.id === recent) ??
-    latest(sessions.filter((s) => used.has(s.id))) ??
     latest(sessions.filter((s) => s.agent_id === agents[0]?.id));
   return { agentId: session?.agent_id ?? agents[0]?.id ?? null, sessionId: session?.id ?? null };
+}
+export function captureSource(t: Tile, sx: number, sy: number) {
+  const v = t.current_version;
+  const w = v?.width || t.w,
+    h = v?.height || t.h;
+  const needed = Math.max(w, h) * Math.min(1, Math.max((t.w * sx) / w, (t.h * sy) / h));
+  return resolution(needed, 1, 1, true);
 }
 export function captureSize(r: Rect, items: Tile[]): Size {
   const longest = Math.max(r.w, r.h);
   const lengths = items
-    .filter((t) => t.current_version && overlaps(bounds(t), r))
+    .filter((t) => t.current_version && intersection(t, r))
     .map((t) => {
       const v = t.current_version!;
       const sx = (v.width ?? t.w) / Math.max(t.w, 1),

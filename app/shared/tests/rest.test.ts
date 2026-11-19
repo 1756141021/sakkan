@@ -13,6 +13,7 @@ const bytes = new Uint8Array([137, 80, 78, 71]);
 const { created_at, updated_at, work_id, archived_at, ...summary } = f.item;
 const { id, item_id, num, created_by, created_at: versionTime, ...versionInput } = f.version;
 const selectionInput = {
+  images: [{ item_id: f.item.id, version_id: f.version.id }],
   kind: 'area' as const,
   world_rect_json: f.selection.world_rect_json,
   screenshot:
@@ -20,6 +21,7 @@ const selectionInput = {
 };
 const messageDetail = { message: f.message, selections: [f.selection] };
 const messageBody = {
+  client_key: f.id,
   text: '請調整',
   anchor_x: 3,
   anchor_y: 5,

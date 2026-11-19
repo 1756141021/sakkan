@@ -20,6 +20,7 @@ test('image and annotations archive, undo, redo and restore as one history entry
       selections: [
         {
           kind: 'element',
+          images: [{ item_id: image.id, version_id: image.current_version_id }],
           item_id: stroke.id,
           world_rect_json: { x: 10, y: 22, w: 6, h: 4 },
           screenshot: await screenshot(),

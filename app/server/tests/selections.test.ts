@@ -19,13 +19,15 @@ test('whole element and central quarter have normalized rectangles; real PNG sur
   const { item, version } = await uploadImage(f, id, '原圖.png');
   await f.success('patchItem', { id, item_id: item.id }, { x: -80, y: 300, rev: item.rev });
   const shot = await screenshot();
+  const images = [{ item_id: item.id, version_id: version.id }];
   const element = {
+    images,
     kind: 'element',
     item_id: item.id,
     world_rect_json: { x: -80, y: 300, w: 100, h: 80 },
     screenshot: shot,
   };
-  const area = { kind: 'area', world_rect_json: { x: -55, y: 320, w: 50, h: 40 }, screenshot: shot };
+  const area = { images, kind: 'area', world_rect_json: { x: -55, y: 320, w: 50, h: 40 }, screenshot: shot };
   const created = await f.success('createMessage', { id }, { ...body, selections: [element, area] });
   const h = f.works.get(id);
   const absolute = join(h.dir, 'images', '原圖_v1.png');
@@ -59,7 +61,10 @@ test('a screenshot reused as a background copies to a new work independently', a
   const result = await f.success(
     'createMessage',
     { id },
-    { ...body, selections: [{ kind: 'area', world_rect_json: { x: 0, y: 0, w: 3, h: 3 }, screenshot: shot }] },
+    {
+      ...body,
+      selections: [{ images: [], kind: 'area', world_rect_json: { x: 0, y: 0, w: 3, h: 3 }, screenshot: shot }],
+    },
   );
   const sha = result.selections[0].screenshot_blob;
   await f.success('patchWork', { id }, { background_json: { kind: 'image', sha, brightness: 0.45, blur: 0 } });
@@ -78,6 +83,10 @@ test('area spanning two images has both absolute paths, blank and partial areas 
   const shot = await screenshot();
   const selections = [50, -50, 350].map((x) => ({
     kind: 'area',
+    images: (x === 50 ? [a, b] : x === -50 ? [a] : []).map((row) => ({
+      item_id: row.item.id,
+      version_id: row.version.id,
+    })),
     world_rect_json: { x, y: 0, w: 100, h: 80 },
     screenshot: shot,
   }));
@@ -93,7 +102,18 @@ test('area spanning two images has both absolute paths, blank and partial areas 
   const rotated = await f.success(
     'createMessage',
     { id },
-    { ...body, selections: [{ kind: 'area', world_rect_json: { x: -60, y: 25, w: 40, h: 50 }, screenshot: shot }] },
+    {
+      ...body,
+      client_key: ulid(),
+      selections: [
+        {
+          images: [{ item_id: a.item.id, version_id: a.version.id }],
+          kind: 'area',
+          world_rect_json: { x: -60, y: 25, w: 40, h: 50 },
+          screenshot: shot,
+        },
+      ],
+    },
   );
   const norm = rotated.selections[0].norm_rect_json!;
   expect(norm.x).toBeCloseTo(0.25);
@@ -122,6 +142,7 @@ test('URL upload records original URL alongside local image path for a non-image
         {
           kind: 'element',
           item_id: note.id,
+          images: [{ item_id: uploaded.item.id, version_id: uploaded.version.id }],
           world_rect_json: { x: 1, y: 1, w: 4, h: 4 },
           screenshot: await screenshot(),
         },
@@ -141,7 +162,12 @@ test('invalid or truncated PNG, forged metadata and missing or archived elements
 }) => {
   const { id, body } = await conversation(f);
   const h = f.works.get(id);
-  const area = { kind: 'area', world_rect_json: { x: 0, y: 0, w: 4, h: 4 }, screenshot: await screenshot() };
+  const area = {
+    images: [],
+    kind: 'area',
+    world_rect_json: { x: 0, y: 0, w: 4, h: 4 },
+    screenshot: await screenshot(),
+  };
   const jpeg = await sharp(await png(12, 8, 'red'))
     .jpeg()
     .toBuffer();

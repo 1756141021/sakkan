@@ -1,3 +1,4 @@
+import { ulid } from 'ulid';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { useThread } from './useThread';
@@ -9,7 +10,7 @@ import { Avatar } from './AgentMenu';
 import { MarkBox } from './Composer';
 import { Floating } from './Floating';
 import { CommentInput } from './Input';
-import { screen, selectionLabel, type Size } from './model';
+import { remainingText, screen, selectionLabel, type Size } from './model';
 export function ThreadCard({
   t,
   agent,
@@ -23,7 +24,8 @@ export function ThreadCard({
   view: View;
   size: Size;
 }) {
-  const { detail, versions } = useThread(t, scene.items),
+  const detail = useThread(t),
+    retry = useRef<{ key: string; text: string } | null>(null),
     [text, setText] = useState(''),
     [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null),
@@ -36,14 +38,17 @@ export function ThreadCard({
       if (!text.trim() || busy) return;
       setBusy(true);
       try {
+        const sent = (retry.current ??= { key: ulid(), text });
         await postMessage(id, {
-          text: text.trim(),
+          client_key: sent.key,
+          text: sent.text.trim(),
           selections: [],
           session_id: t.session_id,
           anchor_x: t.anchor_x,
           anchor_y: t.anchor_y,
         });
-        setText('');
+        retry.current = null;
+        setText((current) => remainingText(current, sent.text));
       } finally {
         setBusy(false);
       }
@@ -78,11 +83,11 @@ export function ThreadCard({
                   <div className="comment-tags">
                     {selections.map((mark) => {
                       const tile = scene.items.find((t) => t.id === mark.item_id);
-                      const version =
-                        mark.version_id === tile?.current_version_id
-                          ? tile?.current_version?.num
-                          : versions.get(mark.version_id ?? '');
-                      return <span key={mark.id}>{selectionLabel(++n, mark.kind, tile, version ?? 0)}</span>;
+                      return (
+                        <span key={mark.id}>
+                          {selectionLabel(++n, mark.kind, mark.item_title ?? tile, mark.version_num ?? undefined)}
+                        </span>
+                      );
                     })}
                   </div>
                 )}

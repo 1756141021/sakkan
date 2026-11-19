@@ -118,7 +118,15 @@
   width: 178px;
   animation: pop var(--menu-time) ease-out;
 }
+.agent-rows {
+  overflow-y: auto;
+  min-height: 0;
+}
 .agent-menu {
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   top: calc(100% + 4px);
   left: 0;
 }
@@ -148,14 +156,14 @@
   height: 22px;
 }
 .agent-sub {
-  left: calc(100% + 9px);
+  left: calc(100% + 5px);
   top: -5px;
   max-height: min(55vh, 360px);
   overflow: auto;
 }
 .agent-sub.to-left {
   left: auto;
-  right: calc(100% + 9px);
+  right: calc(100% + 5px);
 }
 .agent-sub button {
   height: 34px;

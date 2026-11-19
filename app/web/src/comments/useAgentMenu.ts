@@ -7,6 +7,7 @@ import type { Scene } from '../canvas/geometry';
 import { agentNames, type Target } from './model';
 import { editDraft, useComments } from './state';
 export function useAgentMenu(scene: Scene) {
+  const draftId = useComments((s) => s.draft?.id);
   const menu = useComments((s) => s.menu),
     [branch, setBranch] = useState<string | null>(null),
     [left, setLeft] = useState(false),
@@ -14,9 +15,26 @@ export function useAgentMenu(scene: Scene) {
   const ref = useRef<HTMLDivElement>(null),
     main = useRef<HTMLDivElement>(null),
     id = scene.work.id;
+  function position() {
+    const panel = main.current,
+      trigger = ref.current;
+    if (!panel || !trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    panel.style.top = `${Math.max(12 - rect.top, Math.min(rect.height + 4, innerHeight - 12 - panel.offsetHeight - rect.top))}px`;
+    const box = panel.getBoundingClientRect();
+    setLeft(box.right + 184 > innerWidth);
+    const sub = panel.querySelector<HTMLElement>('.agent-sub');
+    const row = panel.querySelector<HTMLElement>(`[data-branch="${branch}"]`);
+    if (sub && row)
+      sub.style.top = `${Math.max(0, Math.min(innerHeight - 12 - sub.offsetHeight - box.top, row.getBoundingClientRect().top - box.top))}px`;
+  }
   useLayoutEffect(() => {
-    if (menu && main.current) setLeft(main.current.getBoundingClientRect().right + 184 > innerWidth);
-  }, [menu]);
+    if (menu) {
+      position();
+      window.addEventListener('resize', position);
+      return () => window.removeEventListener('resize', position);
+    }
+  }, [menu, branch, scene.agents.length]);
   useEffect(() => {
     if (!menu) return;
     const close = (e: PointerEvent) => {
@@ -26,7 +44,7 @@ export function useAgentMenu(scene: Scene) {
     return () => window.removeEventListener('pointerdown', close, true);
   }, [menu]);
   const choose = (value: Target) => {
-    if (useComments.getState().draft?.workId !== id) return;
+    if (!draftId || useComments.getState().draft?.id !== draftId) return;
     editDraft({ target: value });
     useComments.setState({ menu: false });
     ref.current?.closest('.composer')?.querySelector('textarea')?.focus();
@@ -52,8 +70,9 @@ export function useAgentMenu(scene: Scene) {
   const create = (agent_id: string) =>
     mutate(async () => ({ agentId: agent_id, sessionId: (await newSession(id, agent_id)).id }));
   const toggle = () => {
+    if (useComments.getState().sending) return;
     setBranch(scene.agents.length ? null : 'add');
     useComments.setState({ menu: !menu });
   };
-  return { menu, branch, setBranch, left, busy, ref, main, choose, add, create, toggle };
+  return { menu, branch, setBranch, left, busy, ref, main, choose, add, create, toggle, position };
 }

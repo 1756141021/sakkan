@@ -2,75 +2,87 @@ import Konva from 'konva';
 import { Group, Layer, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { THUMB_SIZES, type RequestOf } from '@parallel/shared';
+import { intersection, type RequestOf } from '@parallel/shared';
 import { asset } from '../api/client';
 import { TileNode } from '../canvas/TileNode';
-import { visible } from '../canvas/geometry';
+import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
-import { captureSize, type Mark } from './model';
-
-// A detached stage includes culled artwork and uses the same renderer as the live stage.
-// Background, viewport, handles and comment overlays never enter this render tree.
+import { captureSource, captureSize, type Mark } from './model';
+async function source(id: string, t: Tile, sx: number, sy: number) {
+  const v = t.current_version;
+  if (!v) return null;
+  const size = captureSource(t, sx, sy);
+  const img = new Image();
+  img.src =
+    size === 'original' ? asset('getBlob', { id, sha: v.blob_sha }) : asset('getThumb', { id, sha: v.blob_sha, size });
+  await img.decode();
+  return img;
+}
 async function capture(id: string, mark: Mark, { tiles: ordered, strokes }: Drawing) {
   const r = mark.world_rect_json,
     { width, height } = captureSize(r, ordered);
-  const scale = width / r.w;
-  const tiles = ordered.filter((t) => visible(t, { x: -r.x, y: -r.y, scale: 1 }, r.w, r.h));
-  const images = new Map<string, HTMLImageElement>();
-  for (const t of tiles) {
-    const v = t.current_version;
-    if (!v || images.has(v.blob_sha)) continue;
-    const original = tiles.length === 1 && Math.max(width, height) > THUMB_SIZES[1];
-    const img = new Image();
-    img.src = original
-      ? asset('getBlob', { id, sha: v.blob_sha })
-      : asset('getThumb', { id, sha: v.blob_sha, size: THUMB_SIZES[1] });
-    await img.decode();
-    images.set(v.blob_sha, img);
-  }
-  const host = document.createElement('div'),
-    root = createRoot(host);
-  let stage: Konva.Stage | null = null;
+  const sx = width / r.w,
+    sy = height / r.h;
+  const tiles = ordered.filter(
+    (t) => intersection(t, r) || t.id === mark.item_id || strokes.get(t.id)?.some((s) => s.id === mark.item_id),
+  );
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw Error('無法建立選區截圖');
+  const root = createRoot(document.createElement('div'));
+  const batchSize = 4;
+  const ref: { current: Konva.Stage | null } = { current: null };
   try {
-    flushSync(() =>
-      root.render(
-        <Stage
-          ref={(node) => {
-            stage = node;
-          }}
-          width={width}
-          height={height}
-        >
-          <Layer listening={false}>
-            <Group x={-r.x * scale} y={(-r.y * height) / r.h} scaleX={scale} scaleY={height / r.h}>
-              {tiles.map((t) => (
-                <TileNode
-                  key={t.id}
-                  t={t}
-                  id={id}
-                  scale={scale}
-                  selected={false}
-                  strokes={strokes.get(t.id)}
-                  captureImage={images.get(t.current_version?.blob_sha ?? '') ?? null}
-                />
-              ))}
-            </Group>
-          </Layer>
-        </Stage>,
+    for (let i = 0; i < tiles.length; i += batchSize) {
+      const batch = tiles.slice(i, i + batchSize);
+      const imgs = await Promise.all(batch.map((t) => source(id, t, sx, sy)));
+      flushSync(() =>
+        root.render(
+          <Stage ref={ref} width={width} height={height}>
+            <Layer listening={false}>
+              <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
+                {batch.map((t, j) => (
+                  <TileNode
+                    key={t.id}
+                    t={t}
+                    id={id}
+                    scale={sx}
+                    selected={false}
+                    strokes={strokes.get(t.id)}
+                    captureImage={imgs[j]}
+                  />
+                ))}
+              </Group>
+            </Layer>
+          </Stage>,
+        ),
+      );
+      if (!ref.current) throw Error('無法建立選區截圖');
+      const layer = ref.current.getLayers()[0];
+      layer.draw();
+      ctx.drawImage(layer.getNativeCanvasElement(), 0, 0, width, height);
+    }
+    return {
+      world_rect_json: r,
+      screenshot: canvas.toDataURL('image/png'),
+      images: tiles.flatMap((t) =>
+        t.kind === 'image' && t.current_version && t.current_version_id
+          ? [{ item_id: t.id, version_id: t.current_version_id }]
+          : [],
       ),
-    );
-    if (!stage) throw Error('無法建立選區截圖');
-    return (stage as Konva.Stage).toDataURL({ x: 0, y: 0, width, height, pixelRatio: 1 });
+    };
   } finally {
     root.unmount();
   }
 }
 export async function captureSelections(id: string, marks: Mark[], drawing: Drawing) {
   const selections: RequestOf<'createMessage'>['body']['selections'] = [];
-  for (const mark of marks) {
-    const fields = { world_rect_json: mark.world_rect_json, screenshot: await capture(id, mark, drawing) };
+  for (const m of marks) {
+    const fields = await capture(id, m, drawing);
     selections.push(
-      mark.kind === 'element' ? { ...fields, kind: 'element', item_id: mark.item_id! } : { ...fields, kind: 'area' },
+      m.kind === 'element' ? { ...fields, kind: 'element', item_id: m.item_id! } : { ...fields, kind: 'area' },
     );
   }
   return selections;

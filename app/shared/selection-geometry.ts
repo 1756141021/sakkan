@@ -1,4 +1,11 @@
-import type { Item, Selection } from '@parallel/shared';
+import type { Item } from './schemas/item.js';
+import type { Selection } from './schemas/discussion.js';
+export const titleOf = (t: Pick<Item, 'kind' | 'data_json'>) =>
+  String(
+    t.data_json.name ??
+      t.data_json.text ??
+      { image: '圖片', note: '備註', stroke: '標註', group: '群組', html: '網頁' }[t.kind],
+  );
 
 type Rect = Selection['world_rect_json'];
 type ImageRect = Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>;

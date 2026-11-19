@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect } from 'vitest';
 import { ulid } from 'ulid';
 import { rest, type CanvasEvent } from '@parallel/shared';
@@ -15,10 +17,12 @@ test('merges a session into one thread, keeps its anchor and first 16 Unicode ch
   expect(events.map((e) => e.type)).toEqual(['session.updated', 'thread.updated', 'message.created']);
   const title = Array.from(firstText).slice(0, 16).join('');
   expect((await f.success('getWork', { id })).sessions[0].title).toBe(title);
-  const second = await f.success('createMessage', { id }, { ...body, anchor_x: 2, anchor_y: 6 });
+  const second = await f.success('createMessage', { id }, { ...body, client_key: ulid(), anchor_x: 2, anchor_y: 6 });
   expect(second.thread).toMatchObject({ id: first.thread.id, anchor_x: 40, anchor_y: -12 });
   const snap = await f.success('getWork', { id });
-  expect(snap.threads).toEqual([{ ...second.thread, agent_id: agent.id, state: 'waiting' }]);
+  expect(snap.threads).toEqual([
+    { ...second.thread, last_user_message_at: second.message.created_at, agent_id: agent.id, state: 'waiting' },
+  ]);
   expect(snap.sessions[0]).toMatchObject({ id: session.id, title });
   const params = { id, thread_id: first.thread.id };
   const changed = await f.success('patchThread', params, { anchor_x: 30, anchor_y: 80 });
@@ -85,7 +89,12 @@ test('waiting, working and replied snapshots; agent bearer only, ordinary routes
   const opts = { url, method: 'POST' as const, payload };
   expect((await f.app.inject({ ...opts, headers: { host } })).statusCode).toBe(401);
   expect((await f.inject({ ...opts, headers: { authorization: 'Basic invalid' } })).statusCode).toBe(401);
-  const headers = { host, authorization: `Bearer ${f.cookie}` };
+  const agentCredential = readFileSync(join(f.env.platform, 'token'), 'utf8');
+  expect(
+    (await f.app.inject({ url: rest.health.path, headers: { host, cookie: `parallel=${agentCredential}` } }))
+      .statusCode,
+  ).toBe(401);
+  const headers = { host, authorization: `Bearer ${agentCredential}` };
   expect((await f.app.inject({ url: rest.health.path, headers })).statusCode).toBe(401);
   expect((await f.app.inject({ ...opts, headers, payload: { text: '' } })).statusCode).toBe(400);
   expect((await f.app.inject({ ...opts, url: url.replace(first.thread.id, ulid()), headers })).statusCode).toBe(404);

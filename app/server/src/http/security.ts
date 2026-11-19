@@ -14,8 +14,8 @@ declare module 'fastify' {
 const hosts = [HOST, 'localhost'].map((h) => `${h}:${API_PORT}`);
 const match = (a: string, b: string) =>
   a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-export async function secure(app: FastifyInstance, platform: string, dev: boolean) {
-  const path = directPath(platform, 'token');
+function credential(platform: string, name: string) {
+  const path = directPath(platform, name);
   try {
     writeFileSync(path, randomBytes(16).toString('hex'), { flag: 'wx', mode: 0o600 });
   } catch (error) {
@@ -23,6 +23,12 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
   }
   const token = readFileSync(path, 'utf8');
   if (!/^[0-9a-f]{32}$/.test(token)) throw new Error('本機驗證檔格式錯誤');
+  return token;
+}
+export async function secure(app: FastifyInstance, platform: string, dev: boolean) {
+  const token = credential(platform, 'token');
+  const browser = credential(platform, 'browser-secret');
+  if (match(token, browser)) throw Error('本機驗證檔不能共用');
   let ticket = randomBytes(16).toString('hex');
   const loginPath = `/login?code=${ticket}`;
   const origins = hosts.map((h) => `http://${h}`);
@@ -41,7 +47,7 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
     if (req.routeOptions.config.auth === 'bearer' || path.startsWith('/api/agent/')) {
       const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!match(token, credential ?? '')) fail(401, '需要有效的 agent 驗證');
-    } else if (path !== '/login' && !match(token, req.cookies.parallel ?? ''))
+    } else if (path !== '/login' && !match(browser, req.cookies.parallel ?? ''))
       fail(401, '請使用啟動時提供的一次性登入網址');
   });
   app.get('/login', (req, reply) => {
@@ -51,7 +57,7 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
     return reply
       .header('Cache-Control', 'no-store')
       .header('Referrer-Policy', 'no-referrer')
-      .setCookie('parallel', token, { httpOnly: true, sameSite: 'strict', path: '/' })
+      .setCookie('parallel', browser, { httpOnly: true, sameSite: 'strict', path: '/' })
       .redirect('/');
   });
   return loginPath;

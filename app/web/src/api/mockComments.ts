@@ -1,20 +1,28 @@
 import {
+  DEFAULT_SESSION_TITLE as newSessionTitle,
   rest,
   type Agent,
   type CanvasEvent,
   type Endpoint,
   type Message,
+  type RequestOf,
   type ResponseOf,
   type Session,
   type Thread,
   type ThreadSummary,
 } from '@parallel/shared';
 import { uid } from './fixtures';
-import { agentNames, newSessionTitle } from '../comments/model';
+import { agentNames } from '../comments/model';
 const stamp = () => new Date().toISOString();
 type Detail = ResponseOf<'getThread'>;
 type Emit = (e: CanvasEvent) => void;
 type StoreScreenshot = (url: string) => Promise<string>;
+type InputSelection = RequestOf<'createMessage'>['body']['selections'][number];
+type HistoryLabel = Pick<
+  ResponseOf<'createMessage'>['selections'][number],
+  'item_id' | 'item_title' | 'version_id' | 'version_num'
+>;
+const posted = new Map<string, ResponseOf<'createMessage'>>();
 export const agents: Agent[] = [];
 const sessions: Session[] = [],
   details: Detail[] = [];
@@ -95,6 +103,8 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
           id: uid(),
           message_id: m.id,
           kind: 'area',
+          item_title: item_id ? '山稜' : null,
+          version_num: version_id ? 1 : null,
           item_id: item_id ?? null,
           version_id: version_id ?? null,
           world_rect_json: r,
@@ -119,7 +129,12 @@ export function commentSnapshot(id: string) {
         const m = d.messages.at(-1)?.message;
         const state: ThreadSummary['state'] =
           m?.role === 'agent' ? 'replied' : m?.status === 'claimed' ? 'working' : 'waiting';
-        return { ...d.thread, agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id, state };
+        return {
+          ...d.thread,
+          last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
+          agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
+          state,
+        };
       }),
   };
 }
@@ -141,7 +156,14 @@ function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
     notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit);
   }, 3200);
 }
-export async function commentDispatch(key: Endpoint, input: unknown, id: string, emit: Emit, store: StoreScreenshot) {
+export async function commentDispatch(
+  key: Endpoint,
+  input: unknown,
+  id: string,
+  emit: Emit,
+  store: StoreScreenshot,
+  label: (s: InputSelection) => HistoryLabel,
+) {
   switch (key) {
     case 'createAgent': {
       const { body } = rest.createAgent.request.parse(input);
@@ -167,6 +189,9 @@ export async function commentDispatch(key: Endpoint, input: unknown, id: string,
     case 'createMessage': {
       const { body } = rest.createMessage.request.parse(input),
         s = sessions.find((s) => s.id === body.session_id)!;
+      const key = `${id}:${body.client_key}`;
+      const previous = posted.get(key);
+      if (previous) return previous;
       const d = details.find((d) => d.thread.session_id === s.id) ?? addThread(id, s.id, body.anchor_x, body.anchor_y);
       const message = userMessage(d.thread.id, body.text);
       if (!d.messages.length && s.title === newSessionTitle) s.title = Array.from(body.text).slice(0, 16).join('');
@@ -176,8 +201,7 @@ export async function commentDispatch(key: Endpoint, input: unknown, id: string,
           world_rect_json: sel.world_rect_json,
           id: uid(),
           message_id: message.id,
-          item_id: sel.kind === 'element' ? sel.item_id : null,
-          version_id: null,
+          ...label(sel),
           norm_rect_json: null,
           image_refs_json: [],
           screenshot_blob: await store(sel.screenshot),
@@ -187,7 +211,9 @@ export async function commentDispatch(key: Endpoint, input: unknown, id: string,
       d.thread.unread = false;
       notify(d, s, message, emit);
       simulateAgent(d, s, message, emit);
-      return { message, selections, thread: d.thread };
+      const response = { message, selections, thread: d.thread };
+      posted.set(key, response);
+      return response;
     }
   }
 }

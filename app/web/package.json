@@ -16,6 +16,7 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-konva": "^19.3.2",
+    "ulid": "^3.0.2",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

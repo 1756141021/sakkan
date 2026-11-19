@@ -94,20 +94,39 @@ function applyItem(t: Item) {
     selected: archived_at && get().selected === t.id ? null : get().selected,
   });
 }
-let reloadToken = 0;
-async function reload(id: string) {
-  const n = ++reloadToken;
-  const s = await api('getWork', { params: { id } });
-  if (get().scene?.work.id === id && n === reloadToken && s.seq >= (get().scene?.seq ?? 0))
-    set({
-      scene: s,
-      dirty: get().dirty + 1,
-      selected: s.items.some((t) => t.id === get().selected) ? get().selected : null,
-    });
+let pendingReload: { id: string; events: CanvasEvent[]; done: Promise<void> } | undefined;
+function reload(id: string): Promise<void> {
+  if (pendingReload?.id === id) return pendingReload.done;
+  const pending = { id, events: [] as CanvasEvent[], done: Promise.resolve() };
+  pendingReload = pending;
+  pending.done = (async () => {
+    let applied = -1;
+    try {
+      const s = await api('getWork', { params: { id } });
+      if (pending !== pendingReload || get().scene?.work.id !== id) return;
+      applied = s.seq;
+      set({
+        scene: s,
+        dirty: get().dirty + 1,
+        selected: s.items.some((t) => t.id === get().selected) ? get().selected : null,
+      });
+    } finally {
+      if (pendingReload === pending) {
+        pendingReload = undefined;
+        for (const e of pending.events) if (e.seq > applied || e.type === 'snapshot.reset') receive(id, e);
+      }
+    }
+  })();
+  return pending.done;
 }
 function receive(id: string, e: CanvasEvent) {
   const scene = get().scene;
   if (scene?.work.id !== id) return;
+  if (pendingReload?.id === id) {
+    pendingReload.events.push(e);
+    return;
+  }
+  if (e.type !== 'snapshot.reset' && e.seq <= scene.seq) return;
   set({ scene: { ...scene, seq: e.seq } });
   if (e.type === 'snapshot.reset' || e.type === 'message.status') {
     if (useComments.getState().threadId) useComments.setState((s) => ({ revision: s.revision + 1 }));
@@ -152,6 +171,7 @@ export async function openWork(id: string) {
     }
     const scene = await api('getWork', { params: { id } });
     stopEvents?.();
+    pendingReload = undefined;
     resetComments();
     set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
     stopEvents = events(id, scene.seq, (e) => receive(id, e));

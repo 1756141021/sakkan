@@ -2,7 +2,16 @@ import { expect, it } from 'vitest';
 import type { Agent, Session, ThreadSummary } from '@parallel/shared';
 import type { Tile } from '../src/canvas/geometry';
 import { canvasShortcuts } from '../src/canvas/shortcuts';
-import { captureSize, defaultTarget, owner, panelPosition, selectionLabel, type Rect } from '../src/comments/model';
+import {
+  captureSource,
+  remainingText,
+  captureSize,
+  defaultTarget,
+  owner,
+  panelPosition,
+  selectionLabel,
+  type Rect,
+} from '../src/comments/model';
 const screen = { width: 1000, height: 800 },
   r: Rect = { x: 200, y: 100, w: 100, h: 200 };
 const tile = {
@@ -43,10 +52,40 @@ it('selects previous conversation, then latest session of the first agent, then 
     ] as Session[],
     threads = [{ session_id: '3' }] as ThreadSummary[];
   expect(defaultTarget(agents, sessions, threads).sessionId).toBe('3');
-  expect(defaultTarget(agents, sessions, threads, '1').sessionId).toBe('1');
+  expect(defaultTarget(agents, sessions, threads, '1').sessionId).toBe('3');
   expect(defaultTarget(agents, sessions, []).sessionId).toBe('2');
   expect(defaultTarget(agents, [], [])).toEqual({ agentId: 'a', sessionId: null });
   expect(defaultTarget([], [], [])).toEqual({ agentId: null, sessionId: null });
+});
+it('uses the smallest sufficient source for each tile in a capture', () => {
+  expect(captureSource(tile, 0.5, 0.5)).toBe(320);
+  expect(captureSource(tile, 4, 4)).toBe(1600);
+  expect(captureSource(tile, 10, 10)).toBe(1600);
+  expect(
+    captureSource({ ...tile, current_version: { ...tile.current_version!, width: 3000, height: 6000 } }, 10, 10),
+  ).toBe('original');
+});
+it('an empty corner of a rotated image does not steal a region', () => {
+  const other = { ...tile, x: 0, y: 0, w: 100, h: 100, rotation: 45 },
+    small = { ...tile, x: 55, y: 5, w: 10, h: 10 };
+  expect(owner({ kind: 'area', world_rect_json: small }, [small, other])).toBe(small);
+});
+it('preserves appended or replacement reply text', () => {
+  expect(remainingText('送出新字', '送出')).toBe('新字');
+  expect(remainingText('取代', '送出')).toBe('取代');
+});
+it('history labels use the stored title and version without a live tile', () =>
+  expect(selectionLabel(1, 'element', '山稜', 3)).toBe('#1 山稜 v3'));
+it('chooses the latest user message even if a different agent replied later', () => {
+  const sessions = [
+    { id: 'a', updated_at: '09' },
+    { id: 'b', updated_at: '03' },
+  ] as Session[];
+  const threads = [
+    { session_id: 'a', last_user_message_at: '01' },
+    { session_id: 'b', last_user_message_at: '03' },
+  ] as ThreadSummary[];
+  expect(defaultTarget([], sessions, threads, 'a').sessionId).toBe('b');
 });
 it.each(['MacIntel', 'Linux', 'Win32'])('uses platform modifiers for additive selection on %s', (platform) => {
   const keys = canvasShortcuts(platform),

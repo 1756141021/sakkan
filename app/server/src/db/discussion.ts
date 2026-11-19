@@ -1,6 +1,8 @@
-import { unlinkSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { ulid } from 'ulid';
 import {
+  DEFAULT_SESSION_TITLE,
+  titleOf,
   messageSchema,
   selectionSchema,
   threadSchema,
@@ -11,9 +13,10 @@ import {
 } from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
-import { defaultSessionTitle, getSession } from './agents.js';
-import { mutation, type Notify } from './events.js';
-import { decode, insert, now, update } from './records.js';
+import { getSession } from './agents.js';
+import { publishMessageFiles } from './message-files.js';
+import { latest, mutation, type Notify } from './events.js';
+import { decode, getItem, insert, now, update } from './records.js';
 import { absoluteRefs, prepareScreenshots, saveSelections } from './selections.js';
 
 function getThread(h: WorkHandle, id: string) {
@@ -23,11 +26,16 @@ function getThread(h: WorkHandle, id: string) {
 export function threadDetail(h: WorkHandle, id: string) {
   const thread = getThread(h, id);
   const selections = h.db
-    .prepare(`SELECT s.* FROM selections s JOIN messages m ON m.id=s.message_id WHERE m.thread_id=? ORDER BY s.rowid`)
+    .prepare(
+      `SELECT s.*,v.num version_num FROM selections s LEFT JOIN versions v ON v.id=s.version_id JOIN messages m ON m.id=s.message_id WHERE m.thread_id=? ORDER BY s.rowid`,
+    )
     .all(id);
   const byMessage = new Map<string, ReturnType<typeof selectionSchema.parse>[]>();
   for (const row of selections) {
-    const selection = absoluteRefs(h, selectionSchema.parse(decode(row)));
+    const fields = decode(row);
+    if (fields.item_id && fields.item_title === null)
+      fields.item_title = titleOf(getItem(h.db, h.id, String(fields.item_id)));
+    const selection = absoluteRefs(h, selectionSchema.parse(fields));
     const group = byMessage.get(selection.message_id) ?? [];
     group.push(selection);
     byMessage.set(selection.message_id, group);
@@ -44,7 +52,7 @@ export function threadDetail(h: WorkHandle, id: string) {
 export function threadSummaries(h: WorkHandle) {
   return h.db
     .prepare(
-      `SELECT t.*,s.agent_id, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' ELSE 'waiting' END state
+      `SELECT t.*,s.agent_id,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' ELSE 'waiting' END state
     FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.rowid=(
       SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ORDER BY t.rowid`,
     )
@@ -70,44 +78,65 @@ function recordMessage(h: WorkHandle, thread: Thread, message: Message, notify: 
   notify({ type: 'thread.updated', payload: thread });
   notify({ type: 'message.created', payload: message });
 }
+function previousMessage(h: WorkHandle, key: string) {
+  const row = h.db
+    .prepare('SELECT m.thread_id,m.id FROM message_keys k JOIN messages m ON m.id=k.message_id WHERE k.client_key=?')
+    .get(key);
+  if (!row) return;
+  const { thread, messages } = threadDetail(h, String(row.thread_id));
+  return { thread, ...messages.find((m) => m.message.id === row.id)! };
+}
 export async function createMessage(h: WorkHandle, body: RequestOf<'createMessage'>['body']) {
+  const previous = previousMessage(h, body.client_key);
+  if (previous) return previous;
   getSession(h, body.session_id);
   const shots = await prepareScreenshots(body.selections);
-  return mutation(h, (notify) => {
-    const session = getSession(h, body.session_id);
-    const existing = h.db.prepare('SELECT id FROM threads WHERE session_id=?').get(session.id);
-    const time = now();
-    const id = existing ? String(existing.id) : ulid();
-    if (existing) update(h.db, 'threads', id, { updated_at: time });
-    else
-      insert(h.db, 'threads', {
-        id,
-        session_id: session.id,
-        anchor_x: body.anchor_x,
-        anchor_y: body.anchor_y,
-        unread: false,
-        created_at: time,
-        updated_at: time,
-      });
-    const thread = getThread(h, id);
-    const message: Message = {
-      id: ulid(),
-      thread_id: id,
-      role: 'user',
-      author: null,
-      text: body.text,
-      status: 'queued',
-      created_at: time,
-    };
-    recordMessage(h, thread, message, notify, !existing && session.title === defaultSessionTitle);
-    const createdPaths: string[] = [];
-    try {
-      return { thread, message, selections: saveSelections(h, message.id, shots, createdPaths) };
-    } catch (error) {
-      for (const path of createdPaths) unlinkSync(path);
-      throw error;
-    }
-  });
+  const pending = new Map<string, string>();
+  let publish: (() => void) | undefined;
+  try {
+    return mutation(
+      h,
+      (notify) => {
+        const prior = previousMessage(h, body.client_key);
+        if (prior) return prior;
+        const session = getSession(h, body.session_id);
+        const existing = h.db.prepare('SELECT id FROM threads WHERE session_id=?').get(session.id);
+        const previousThread = existing ? getThread(h, String(existing.id)) : null;
+        const seq = latest(h);
+        const time = now();
+        const id = existing ? String(existing.id) : ulid();
+        if (existing) update(h.db, 'threads', id, { updated_at: time });
+        else
+          insert(h.db, 'threads', {
+            id,
+            session_id: session.id,
+            anchor_x: body.anchor_x,
+            anchor_y: body.anchor_y,
+            unread: false,
+            created_at: time,
+            updated_at: time,
+          });
+        const thread = getThread(h, id);
+        const message: Message = {
+          id: ulid(),
+          thread_id: id,
+          role: 'user',
+          author: null,
+          text: body.text,
+          status: 'queued',
+          created_at: time,
+        };
+        recordMessage(h, thread, message, notify, !existing && session.title === DEFAULT_SESSION_TITLE);
+        insert(h.db, 'message_keys', { client_key: body.client_key, message_id: message.id });
+        const selections = saveSelections(h, message.id, shots, pending);
+        publish = () => publishMessageFiles(h, pending, seq, session, previousThread, thread.id, message.id);
+        return { thread, message, selections };
+      },
+      () => publish?.(),
+    );
+  } finally {
+    for (const tmp of pending.values()) rmSync(tmp, { force: true });
+  }
 }
 export function agentReply(h: WorkHandle, id: string, fields: RequestOf<'agentReply'>['body']) {
   return mutation(h, (notify) => {

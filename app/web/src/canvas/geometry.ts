@@ -31,12 +31,7 @@ export function visible(t: Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>, v: Vi
     y + v.scale * Math.min(0, dy, ey, dy + ey) <= height + 50
   );
 }
-export const titleOf = (t: Tile) =>
-  String(
-    t.data_json.name ??
-      t.data_json.text ??
-      { image: '圖片', note: '備註', stroke: '標註', group: '群組', html: '網頁' }[t.kind],
-  );
+export { titleOf } from '@parallel/shared';
 export const opacityOf = (t: Tile) =>
   typeof t.data_json.opacity === 'number' ? Math.min(1, Math.max(0, t.data_json.opacity)) : 1;
 export const byZ = (a: Tile, b: Tile) => (a.z < b.z ? -1 : a.z > b.z ? 1 : a.id.localeCompare(b.id));

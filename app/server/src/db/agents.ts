@@ -1,11 +1,10 @@
 import { ulid } from 'ulid';
-import { agentSchema, sessionSchema, type RequestOf } from '@parallel/shared';
+import { DEFAULT_SESSION_TITLE, agentSchema, sessionSchema, type RequestOf } from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation } from './events.js';
 import { insert, now, update } from './records.js';
 
-export const defaultSessionTitle = '新的 session';
 function getAgent(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM agents WHERE id=?').get(id) ?? fail(404, '找不到 agent');
   return agentSchema.parse({ ...row, work_id: h.id });
@@ -45,7 +44,7 @@ export function createSession(h: WorkHandle, agentId: string) {
       id: ulid(),
       agent_id: agentId,
       native_session_id: null,
-      title: defaultSessionTitle,
+      title: DEFAULT_SESSION_TITLE,
       writer_mode: 'idle',
       lease_id: null,
       created_at: time,

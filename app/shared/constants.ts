@@ -1,3 +1,4 @@
+export const DEFAULT_SESSION_TITLE = '新的 session';
 export const HOST = '127.0.0.1';
 export const API_PORT = 8800;
 export const HTML_PORT = 8801;

@@ -123,7 +123,12 @@ export const thread: Thread = {
   unread: false,
   ...times,
 };
-export const threadSummary: ThreadSummary = { ...thread, agent_id: agent.id, state: 'waiting' };
+export const threadSummary: ThreadSummary = {
+  ...thread,
+  last_user_message_at: now,
+  agent_id: agent.id,
+  state: 'waiting',
+};
 export const message: Message = {
   id,
   thread_id: id,
@@ -136,6 +141,8 @@ export const message: Message = {
 export const selection: Selection = {
   id,
   message_id: id,
+  item_title: '原圖',
+  version_num: 1,
   kind: 'area',
   item_id: id,
   version_id: id,

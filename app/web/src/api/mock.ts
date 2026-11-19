@@ -1,4 +1,5 @@
 import {
+  titleOf,
   imageBackground,
   rest,
   workSchema,
@@ -8,6 +9,7 @@ import {
   type Item,
   type Version,
 } from '@parallel/shared';
+import { owner } from '../comments/model';
 import { illustration, item, studyNames, uid, version, work } from './fixtures';
 
 import { agents, commentDispatch, commentSnapshot, seedComments } from './mockComments';
@@ -129,6 +131,21 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
     async (url) => {
       const bytes = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
       return (await storeImage(bytes, 'image/png')).sha;
+    },
+    (sel) => {
+      const tiles = sel.images.flatMap((i) => {
+        const t = items.get(i.item_id);
+        return t ? [summary(t)] : [];
+      });
+      const t = sel.kind === 'element' ? items.get(sel.item_id) : owner(sel, tiles);
+      const image = sel.images.find((i) => i.item_id === t?.id);
+      const v = t && versions.get(t.id)?.find((v) => v.id === image?.version_id);
+      return {
+        item_id: t?.id ?? null,
+        item_title: t ? titleOf(t) : null,
+        version_id: v?.id ?? null,
+        version_num: v?.num ?? null,
+      };
     },
   );
   if (comment !== undefined) return comment;

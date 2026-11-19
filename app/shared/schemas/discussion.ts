@@ -15,6 +15,7 @@ export type Thread = z.infer<typeof threadSchema>;
 
 export const threadSummarySchema = threadSchema.extend({
   agent_id: id,
+  last_user_message_at: timestamp,
   state: z.enum(['waiting', 'working', 'replied']),
 });
 export type ThreadSummary = z.infer<typeof threadSummarySchema>;
@@ -33,6 +34,8 @@ export const selectionSchema = z.strictObject({
   kind: z.enum(SELECTION_KINDS),
   item_id: id.nullable(),
   version_id: id.nullable(),
+  item_title: z.string().nullable(),
+  version_num: z.int().positive().nullable(),
   world_rect_json: worldRect,
   norm_rect_json: normRect.nullable(),
   screenshot_blob: sha,

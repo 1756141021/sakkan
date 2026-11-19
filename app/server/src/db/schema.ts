@@ -42,6 +42,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
   `CREATE INDEX messages_by_thread ON messages(thread_id);
    CREATE INDEX selections_by_message ON selections(message_id);
    CREATE INDEX items_by_parent ON items(parent_id);`,
+  `CREATE TABLE message_keys(client_key TEXT PRIMARY KEY, message_id TEXT NOT NULL UNIQUE REFERENCES messages);
+   ALTER TABLE selections ADD COLUMN item_title TEXT;`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

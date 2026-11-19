@@ -16,7 +16,15 @@ export function commentEvent(scene: Scene, e: CanvasEvent): Scene | null {
         old = scene.threads.find((row) => row.id === t.id),
         agent = scene.sessions.find((s) => s.id === t.session_id)?.agent_id;
       if (!agent) return null;
-      return { ...scene, threads: upsert(scene.threads, { ...t, agent_id: agent, state: old?.state ?? 'waiting' }) };
+      return {
+        ...scene,
+        threads: upsert(scene.threads, {
+          ...t,
+          last_user_message_at: old?.last_user_message_at ?? t.created_at,
+          agent_id: agent,
+          state: old?.state ?? 'waiting',
+        }),
+      };
     }
     case 'message.created': {
       const m = e.payload;
@@ -25,7 +33,11 @@ export function commentEvent(scene: Scene, e: CanvasEvent): Scene | null {
         ...scene,
         threads: scene.threads.map((t) =>
           t.id === m.thread_id
-            ? { ...t, state: m.role === 'agent' ? 'replied' : m.status === 'claimed' ? 'working' : 'waiting' }
+            ? {
+                ...t,
+                last_user_message_at: m.role === 'user' ? m.created_at : t.last_user_message_at,
+                state: m.role === 'agent' ? 'replied' : m.status === 'claimed' ? 'working' : 'waiting',
+              }
             : t,
         ),
       };
