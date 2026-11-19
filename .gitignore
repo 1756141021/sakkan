@@ -1,0 +1,30 @@
+# Only the software goes into git. Planning, design notes, task sheets and
+# verification material stay on the local disk.
+/plan.md
+/ARCHITECTURE.md
+/DESIGN.md
+/DEVLOG.md
+/Gemini報告整合.md
+/構想總結_給Gemini.md
+/開發說明.md
+/tasks/
+/design/
+/app/web/scripts/
+
+# dependencies and builds
+node_modules/
+dist/
+*.tsbuildinfo
+
+# runtime data (works, database, thumbnails, token)
+data/
+Parallel作品/
+
+# local screenshots made during verification
+app/web/screenshots/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

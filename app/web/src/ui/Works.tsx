@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react';
+import { Archive, ChevronDown, FolderOpen, Pencil } from 'lucide-react';
+import type { WorkSummary } from '@parallel/shared';
+import { api } from '../api/client';
+import { archive, openWork, rename, run, useSpace } from '../api/workspace';
+import { Panel } from './components';
+import { WorkList } from './WorkList';
+import { NameInput } from './WorkRow';
+type Menu = { w: WorkSummary; x: number; y: number };
+function WorkMenu({
+  menu,
+  edit,
+  close,
+  dismiss,
+}: {
+  menu: Menu;
+  edit: () => void;
+  close: () => void;
+  dismiss: () => void;
+}) {
+  return (
+    <Panel className="work-context" style={{ left: menu.x, top: menu.y }}>
+      <button onClick={edit}>
+        <Pencil size={14} />
+        改名
+      </button>
+      <button
+        onClick={() => {
+          run(() => api('revealWork', { params: { id: menu.w.id } }));
+          dismiss();
+        }}
+      >
+        <FolderOpen size={14} />
+        在檔案總管打開
+      </button>
+      <button
+        className="danger"
+        onClick={() => {
+          run(() => archive(menu.w));
+          close();
+        }}
+      >
+        <Archive size={14} />
+        封存
+      </button>
+    </Panel>
+  );
+}
+export function Works() {
+  const current = useSpace((s) => s.scene?.work),
+    active = useSpace((s) => s.active),
+    root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false),
+    [editing, edit] = useState<string | null>(null),
+    [menu, setMenu] = useState<Menu | null>(null);
+  const close = () => {
+    setOpen(false);
+    setMenu(null);
+    edit(null);
+  };
+  useEffect(() => {
+    function outside(e: PointerEvent) {
+      if (!root.current?.contains(e.target as Node)) {
+        if (editing) (document.activeElement as HTMLElement)?.blur();
+        close();
+      } else if (!(e.target as Element).closest('.work-context')) setMenu(null);
+    }
+    function esc(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (menu) setMenu(null);
+        else close();
+      }
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menu, editing]);
+  if (!current) return null;
+  const choose = (id: string) => {
+    close();
+    run(() => openWork(id));
+  };
+  const finish = (id: string, name: string | null) => {
+    edit(null);
+    if (name?.trim()) run(() => rename(id, name));
+  };
+  return (
+    <div className="work-switch" ref={root}>
+      <div
+        className="work-pill glass"
+        role="button"
+        aria-label="作品清單"
+        aria-expanded={open}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setOpen(!open);
+          }
+        }}
+        onClick={() => {
+          if (editing !== 'current') setOpen(!open);
+        }}
+      >
+        {editing === 'current' ? (
+          <NameInput name={current.title} finish={(v) => finish(current.id, v)} />
+        ) : (
+          <span
+            className="work-title"
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              edit('current');
+            }}
+          >
+            {current.title}
+          </span>
+        )}
+        <ChevronDown size={14} />
+        {active.some((w) => w.id !== current.id && w.unread_count > 0) && <i className="dot badge" />}
+      </div>
+      {open && (
+        <WorkList
+          current={current.id}
+          {...{ editing, close, choose, finish }}
+          menuOpen={!!menu}
+          context={(w, e) =>
+            setMenu({
+              w,
+              x: Math.min(innerWidth - 182, e.clientX),
+              y: Math.min(innerHeight - 112, e.clientY),
+            })
+          }
+        />
+      )}
+      {menu && (
+        <WorkMenu
+          menu={menu}
+          close={close}
+          dismiss={() => setMenu(null)}
+          edit={() => {
+            edit(menu.w.id);
+            setMenu(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

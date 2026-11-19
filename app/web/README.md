@@ -1,0 +1,17 @@
+# Parallel 畫布
+
+在 `app/` 執行 `pnpm dev`，依後端啟動提示進入作品。正式模式使用同來源的 `/api`，所有請求與 SSE 事件皆使用 `@parallel/shared` 的契約。
+
+| 功能 | 入口 | 責任 |
+| --- | --- | --- |
+| REST、原圖及縮圖網址、SSE | `src/api/client.ts` | 驗證請求與回應、串流重連與 seq 補送；只在 `VITE_CANVAS_MOCK=1` 載入記憶體 mock |
+| 作品與畫布資料 | `src/api/workspace.ts` | 切換作品、儲存視窗、封面、復原、重做、處理快照與即時更新 |
+| 畫布操作 | `src/canvas/Canvas.tsx`、`pointer.ts` | 視窗裁切、平移縮放、指標事件；M2 的右鍵選區可接在 `press` |
+| 畫布快捷鍵 | `src/canvas/shortcuts.ts`、`src/main.tsx` | 選取後按 Delete 或 Backspace 封存；macOS 按 ⌘Z 復原、⌘⇧Z 重做，Windows 和 Linux 按 Ctrl+Z、Ctrl+Shift+Z。輸入文字時沿用原生編輯操作 |
+| 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
+| 背景 | `src/canvas/Backdrop.tsx`、`src/ui/BackgroundMenu.tsx`、`src/api/background.ts` | 固定背景、三種預覽、選圖與滑桿；放開 400ms 後儲存，切換或新建作品前先存回 |
+| 作品清單和共用介面 | `src/ui/Works.tsx`、`components.tsx`、`tokens.css` | 切換／搜尋／封存作品；圖示按鈕、面板、膠囊、提示與設計變數 |
+
+## 手動操作 mock
+
+若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=500` 提供 500 個物件。mock 在重新整理時重設；正式模式忽略這些查詢參數。

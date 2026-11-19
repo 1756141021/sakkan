@@ -1,0 +1,17 @@
+import { z } from 'zod';
+import { emptyRequest, endpoint, okResponse } from './base.js';
+import { workEndpoints } from './works.js';
+import { canvasEndpoints } from './canvas.js';
+import { mediaEndpoints } from './media.js';
+import { discussionEndpoints } from './discussion.js';
+
+export const rest = {
+  health: endpoint('GET', '/api/health', emptyRequest, okResponse),
+  ...workEndpoints,
+  ...canvasEndpoints,
+  ...mediaEndpoints,
+  ...discussionEndpoints,
+};
+export type Endpoint = keyof typeof rest;
+export type RequestOf<K extends Endpoint> = z.input<(typeof rest)[K]['request']>;
+export type ResponseOf<K extends Endpoint> = z.infer<(typeof rest)[K]['response']>;

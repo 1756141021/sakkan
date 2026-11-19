@@ -1,0 +1,74 @@
+import { DatabaseSync } from 'node:sqlite';
+
+import { DEFAULT_BACKGROUND } from '@parallel/shared';
+
+const migrations = [
+  `
+CREATE TABLE works(id TEXT PRIMARY KEY, title TEXT NOT NULL, folder TEXT NOT NULL, created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL, opened_at TEXT, viewport_json TEXT, archived_at TEXT, rev INTEGER NOT NULL);
+CREATE UNIQUE INDEX one_work ON works((1));
+CREATE TABLE files(sha TEXT PRIMARY KEY, rel_path TEXT NOT NULL UNIQUE, mime TEXT NOT NULL,
+ width INTEGER NOT NULL, height INTEGER NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE agents(id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, model TEXT,
+ permission TEXT NOT NULL, avatar_blob TEXT, created_at TEXT NOT NULL);
+CREATE TABLE sessions(id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agents, native_session_id TEXT,
+ title TEXT NOT NULL, writer_mode TEXT NOT NULL, lease_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE items(id TEXT PRIMARY KEY, parent_id TEXT REFERENCES items, kind TEXT NOT NULL,
+ x REAL NOT NULL,y REAL NOT NULL,w REAL NOT NULL,h REAL NOT NULL,rotation REAL NOT NULL,z TEXT NOT NULL,
+ hidden INTEGER NOT NULL,locked INTEGER NOT NULL,owner TEXT NOT NULL,current_version_id TEXT REFERENCES versions,
+ data_json TEXT NOT NULL,rev INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,archived_at TEXT);
+CREATE TABLE versions(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES items,num INTEGER NOT NULL,
+ parent_version_id TEXT REFERENCES versions,blob_sha TEXT NOT NULL REFERENCES files,mime TEXT NOT NULL,
+ width INTEGER,height INTEGER,source_tool TEXT,gen_meta_json TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL,
+ UNIQUE(item_id,num));
+CREATE TABLE lineage(child_version_id TEXT REFERENCES versions,source_version_id TEXT REFERENCES versions,
+ relation TEXT NOT NULL,PRIMARY KEY(child_version_id,source_version_id,relation));
+CREATE TABLE image_layers(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES items,base_version_id TEXT NOT NULL REFERENCES versions,
+ name TEXT NOT NULL,z TEXT NOT NULL,blob_sha TEXT NOT NULL REFERENCES files,opacity REAL NOT NULL,visible INTEGER NOT NULL,
+ created_by TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE threads(id TEXT PRIMARY KEY,session_id TEXT NOT NULL UNIQUE REFERENCES sessions,anchor_x REAL NOT NULL,
+ anchor_y REAL NOT NULL,unread INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+CREATE TABLE messages(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL REFERENCES threads,role TEXT NOT NULL,author TEXT,
+ text TEXT NOT NULL,status TEXT,created_at TEXT NOT NULL);
+CREATE TABLE selections(id TEXT PRIMARY KEY,message_id TEXT NOT NULL REFERENCES messages,kind TEXT NOT NULL,item_id TEXT REFERENCES items,
+ version_id TEXT REFERENCES versions,world_rect_json TEXT NOT NULL,norm_rect_json TEXT,screenshot_blob TEXT NOT NULL,image_refs_json TEXT NOT NULL);
+CREATE TABLE history(id TEXT PRIMARY KEY,actor TEXT NOT NULL,forward_json TEXT NOT NULL,inverse_json TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,payload_json TEXT NOT NULL,created_at TEXT NOT NULL);
+`,
+  `ALTER TABLE history ADD COLUMN applied INTEGER NOT NULL DEFAULT 1;
+ CREATE INDEX history_cursor ON history(applied);`,
+  `ALTER TABLE works ADD COLUMN background_json TEXT NOT NULL DEFAULT '${JSON.stringify(DEFAULT_BACKGROUND)}';
+   UPDATE events SET payload_json=json_set(payload_json,'$.background_json',json('${JSON.stringify(DEFAULT_BACKGROUND)}')) WHERE type='work.updated';`,
+];
+
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const value = run();
+    db.exec('COMMIT');
+    return value;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function openDb(path: string) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA trusted_schema=OFF');
+    transaction(db, () => {
+      db.exec('CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY)');
+      const version = Number(db.prepare('SELECT MAX(version) AS n FROM schema_version').get()?.n ?? 0);
+      if (version > migrations.length) throw new Error('作品資料庫的版本較新，請更新 Parallel');
+      for (let i = version; i < migrations.length; i++) {
+        db.exec(migrations[i]);
+        db.prepare('INSERT INTO schema_version VALUES(?)').run(i + 1);
+      }
+    });
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}

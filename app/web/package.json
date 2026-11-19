@@ -1,0 +1,28 @@
+{
+  "name": "@parallel/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run tests"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans-tc": "^5.2.8",
+    "@parallel/shared": "workspace:*",
+    "konva": "^10.9.1",
+    "lucide-react": "^1.76.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-konva": "^19.3.2",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "playwright-core": "^1.56.1",
+    "vite": "^6.4.1"
+  }
+}

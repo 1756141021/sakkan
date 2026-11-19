@@ -1,0 +1,83 @@
+import { posix, win32 } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import {
+  workSchema,
+  workSummarySchema,
+  fileSchema,
+  agentSchema,
+  sessionSchema,
+  itemSchema,
+  versionSchema,
+  lineageSchema,
+  imageLayerSchema,
+  threadSchema,
+  messageSchema,
+  selectionSchema,
+  historyEntrySchema,
+  eventRowSchema,
+  eventSchema,
+  eventNames,
+} from '../index.js';
+import * as f from './fixtures.js';
+
+const records: [string, z.ZodType, unknown, unknown][] = [
+  ['works', workSchema, f.work, { ...f.work, created_at: 'yesterday' }],
+  ['work summaries', workSummarySchema, f.workSummary, { ...f.workSummary, unread_count: -1 }],
+  ['files', fileSchema, f.file, { ...f.file, sha: 'a.png' }],
+  ['agents', agentSchema, f.agent, { ...f.agent, permission: 'admin' }],
+  ['sessions', sessionSchema, f.session, { ...f.session, writer_mode: 'shared' }],
+  ['items', itemSchema, f.item, { ...f.item, owner: 'agent:invalid' }],
+  ['versions', versionSchema, f.version, { ...f.version, blob_sha: f.id }],
+  ['lineage', lineageSchema, f.lineage, { ...f.lineage, relation: 'similar' }],
+  ['image_layers', imageLayerSchema, f.layer, { ...f.layer, opacity: 2 }],
+  ['threads', threadSchema, f.thread, { ...f.thread, id: 'invalid' }],
+  ['messages', messageSchema, f.message, { ...f.message, role: 'agent' }],
+  ['selections', selectionSchema, f.selection, { ...f.selection, norm_rect_json: { x: 1, y: 0, w: 1, h: 1 } }],
+  ['history', historyEntrySchema, f.history, { ...f.history, forward_json: undefined }],
+  ['events', eventRowSchema, f.row, { ...f.row, type: 'message.created' }],
+];
+describe('database records', () => {
+  it.each(records)('%s validates fields', (_name, schema, good, bad) => {
+    expect(schema.parse(good)).toEqual(good);
+    expect(schema.safeParse(bad).success).toBe(false);
+  });
+});
+it.each([
+  [0.1, true],
+  [4, true],
+  [0.09, false],
+  [4.01, false],
+] as const)('checks viewport scale %s', (scale, valid) => {
+  const work = { ...f.work, opened_at: f.now, archived_at: f.now, viewport_json: { x: -5, y: 10, scale } };
+  expect(workSchema.safeParse(work).success).toBe(valid);
+});
+// Reject absolute paths in both conventions, regardless of the OS running the test.
+it.each(['../a.png', win32.join('C:\\', 'images', 'a.png'), posix.join('/', 'images', 'a.png'), 'images/../a.png'])(
+  'rejects non-local rel_path %s',
+  (rel_path) => {
+    expect(fileSchema.safeParse({ ...f.file, rel_path }).success).toBe(false);
+  },
+);
+const payloads = {
+  'work.updated': f.work,
+  'item.created': f.item,
+  'item.updated': f.item,
+  'item.archived': { ...f.item, archived_at: f.now },
+  'item.restored': f.item,
+  'version.created': f.version,
+  'thread.updated': f.thread,
+  'message.created': f.message,
+  'message.status': { id: f.id, status: 'resolved' },
+  'session.updated': f.session,
+  'agent.status': { agent_id: f.id, status: 'working' },
+  'snapshot.reset': {},
+} satisfies Record<(typeof eventNames)[number], unknown>;
+describe('SSE', () => {
+  it.each(eventNames)('%s preserves the sequence number and checks the payload', (type) => {
+    const event = { seq: 12, type, payload: payloads[type] };
+    expect(eventSchema.parse(event)).toEqual(event);
+    expect(eventSchema.safeParse({ ...event, payload: { unrelated: true } }).success).toBe(false);
+    expect(eventSchema.safeParse({ ...event, seq: -1 }).success).toBe(false);
+  });
+});

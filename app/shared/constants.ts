@@ -1,0 +1,17 @@
+export const HOST = '127.0.0.1';
+export const API_PORT = 8800;
+export const HTML_PORT = 8801;
+export const DEV_PORT = 5173;
+export const THUMB_SIZES = [320, 1600] as const;
+export const DEFAULT_BACKGROUND = { kind: 'garden' } as const;
+export const IMAGE_BACKGROUND = {
+  brightness: { min: 0.2, max: 1, initial: 0.45 },
+  blur: { min: 0, max: 24, initial: 0 },
+} as const;
+export const PERMISSIONS = ['view', 'edit', 'full'] as const;
+export const AGENT_KINDS = ['claude-code', 'pi'] as const;
+export const WRITER_MODES = ['idle', 'managed', 'attached'] as const;
+export const ITEM_KINDS = ['image', 'note', 'html', 'stroke', 'group'] as const;
+export const RELATIONS = ['edit_from', 'composite_part', 'style_ref'] as const;
+export const MESSAGE_STATUSES = ['queued', 'claimed', 'resolved'] as const;
+export const SELECTION_KINDS = ['area', 'element', 'point'] as const;

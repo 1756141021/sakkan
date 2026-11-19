@@ -1,0 +1,48 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import type { FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import { HOST, API_PORT, DEV_PORT } from '@parallel/shared';
+import { directPath, fail } from '../works/paths.js';
+
+const hosts = [HOST, 'localhost'].map((h) => `${h}:${API_PORT}`);
+const match = (a: string, b: string) =>
+  a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export async function secure(app: FastifyInstance, platform: string, dev: boolean) {
+  const path = directPath(platform, 'token');
+  try {
+    writeFileSync(path, randomBytes(16).toString('hex'), { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+  const token = readFileSync(path, 'utf8');
+  if (!/^[0-9a-f]{32}$/.test(token)) throw new Error('本機驗證檔格式錯誤');
+  let ticket = randomBytes(16).toString('hex');
+  const loginPath = `/login?code=${ticket}`;
+  const origins = hosts.map((h) => `http://${h}`);
+  if (dev) origins.push(...[HOST, 'localhost'].map((h) => `http://${h}:${DEV_PORT}`));
+  await app.register(cookie);
+  app.addHook('onRequest', async (req, reply) => {
+    if (!hosts.includes(req.headers.host ?? '')) fail(403, '不允許此 Host');
+    const path = req.url.split('?')[0];
+    if (
+      (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) || path.endsWith('/events')) &&
+      req.headers.origin !== undefined &&
+      !origins.includes(req.headers.origin)
+    )
+      fail(403, '不允許此 Origin');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    if (path !== '/login' && !match(token, req.cookies.parallel ?? '')) fail(401, '請使用啟動時提供的一次性登入網址');
+  });
+  app.get('/login', (req, reply) => {
+    const code = (req.query as { code?: unknown }).code;
+    if (!ticket || typeof code !== 'string' || !match(ticket, code)) fail(403, '登入網址已失效');
+    ticket = '';
+    return reply
+      .header('Cache-Control', 'no-store')
+      .header('Referrer-Policy', 'no-referrer')
+      .setCookie('parallel', token, { httpOnly: true, sameSite: 'strict', path: '/' })
+      .redirect('/');
+  });
+  return loginPath;
+}

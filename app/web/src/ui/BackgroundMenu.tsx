@@ -1,0 +1,159 @@
+import { useEffect, useRef, useState } from 'react';
+import { Image, ImagePlus } from 'lucide-react';
+import { IMAGE_BACKGROUND, type Background } from '@parallel/shared';
+import { asset } from '../api/client';
+import { run, useSpace } from '../api/workspace';
+import {
+  flushBackground,
+  lastImage,
+  previewBackground,
+  releaseBackground,
+  rememberImage,
+  uploadBackground,
+} from '../api/background';
+import { Panel, Pill } from './components';
+
+type ImageSetting = Extract<Background, { kind: 'image' }>;
+function ImageControls({ id, image, pick }: { id: string; image: ImageSetting; pick: () => void }) {
+  return (
+    <div className="image-controls">
+      <button className="link" onClick={pick}>
+        換一張圖
+      </button>
+      {(['brightness', 'blur'] as const).map((field) => {
+        const brightness = field === 'brightness';
+        const name = brightness ? '亮度' : '模糊';
+        return (
+          <label className="opacity" key={field}>
+            {name}
+            <input
+              type="range"
+              aria-label={name}
+              min={IMAGE_BACKGROUND[field].min}
+              max={IMAGE_BACKGROUND[field].max}
+              step={brightness ? 0.01 : 1}
+              value={image[field]}
+              onChange={(e) => previewBackground(id, { ...image, [field]: e.target.valueAsNumber })}
+              onPointerUp={releaseBackground}
+              onPointerCancel={releaseBackground}
+              onBlur={releaseBackground}
+              onKeyUp={releaseBackground}
+            />
+            <span>{brightness ? `${Math.round(image.brightness * 100)}%` : `${image.blur}px`}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+function Options({
+  id,
+  setting,
+  image,
+  choose,
+}: {
+  id: string;
+  setting: Background;
+  image: ImageSetting | undefined;
+  choose: (kind: Background['kind']) => void;
+}) {
+  return (
+    <div className="background-options">
+      {(
+        [
+          ['garden', '花草'],
+          ['image', '我的圖片'],
+          ['none', '無'],
+        ] as const
+      ).map(([kind, title]) => (
+        <button key={kind} aria-pressed={setting.kind === kind} onClick={() => choose(kind)}>
+          <span
+            className={'preview ' + kind + (!image && kind === 'image' ? ' no-image' : '')}
+            style={
+              kind === 'image' && image
+                ? { backgroundImage: `url("${asset('getBlob', { id, sha: image.sha })}")` }
+                : undefined
+            }
+          >
+            {kind === 'image' && !image && <ImagePlus size={14} />}
+          </span>
+          {title}
+        </button>
+      ))}
+    </div>
+  );
+}
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+        button.current?.focus();
+      }
+    };
+    const outside = (e: PointerEvent) => {
+      if (!area.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', escape, true);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', escape, true);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [open]);
+  return { open, setOpen, area, button };
+}
+export function BackgroundMenu({ id, setting }: { id: string; setting: Background }) {
+  const { open, setOpen, area, button } = useMenu();
+  const file = useRef<HTMLInputElement>(null);
+  const zoom = useSpace((s) => Math.round(s.view.scale * 100));
+  const image = setting.kind === 'image' ? setting : lastImage(id);
+  const pick = () => file.current?.click();
+  function choose(kind: Background['kind']) {
+    if (kind === 'image' && !image) return pick();
+    if (kind === setting.kind) return;
+    if (setting.kind === 'image') rememberImage(id, setting);
+    previewBackground(id, kind === 'image' ? image! : { kind });
+    run(flushBackground);
+  }
+  return (
+    <div className="view-controls">
+      <div className="background-control" ref={area}>
+        <button
+          ref={button}
+          className="glass background-button"
+          title="背景"
+          aria-label="背景"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Image size={14} />
+        </button>
+        {open && (
+          <Panel className="background-menu" aria-label="背景設定">
+            <header>背景</header>
+            <Options {...{ id, setting, image, choose }} />
+            {setting.kind === 'image' && <ImageControls image={setting} id={id} pick={pick} />}
+          </Panel>
+        )}
+        <input
+          hidden
+          ref={file}
+          type="file"
+          accept="image/*"
+          onChange={(e) => {
+            const selected = e.target.files?.[0];
+            e.target.value = '';
+            if (selected) run(() => uploadBackground(id, selected));
+          }}
+        />
+      </div>
+      <Pill className="zoom">{zoom}%</Pill>
+    </div>
+  );
+}

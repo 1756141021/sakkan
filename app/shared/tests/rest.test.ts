@@ -1,0 +1,124 @@
+import { expect, it } from 'vitest';
+import { rest, type Endpoint, type RequestOf, type ResponseOf } from '../index.js';
+import * as f from './fixtures.js';
+
+const params = { id: f.id };
+const byId = { params };
+const byItem = { params: { ...params, item_id: f.item.id } };
+const byThread = { params: { ...params, thread_id: f.thread.id } };
+const nextVersion = { ...f.version, id: f.lineage.source_version_id, num: 2 };
+const badId = { params: { id: '1' } };
+const bytes = new Uint8Array([137, 80, 78, 71]);
+const { created_at, updated_at, work_id, archived_at, ...summary } = f.item;
+const { id, item_id, num, created_by, created_at: versionTime, ...versionInput } = f.version;
+const { id: selectionId, message_id, screenshot_blob, ...selectionInput } = f.selection;
+const messageDetail = { message: f.message, selections: [f.selection] };
+const messageBody = {
+  text: '請調整',
+  anchor_x: 3,
+  anchor_y: 5,
+  session_id: id,
+  selections: [{ ...selectionInput, screenshot: 'data:image/png;base64,iVBORw==' }],
+};
+type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
+const examples: Examples = {
+  health: [{}, { extra: 1 }, { ok: true }, { ok: false }],
+  listWorks: [{ query: { archived: '1' } }, { query: { archived: '0' } }, [f.workSummary], [f.work]],
+  createWork: [{ body: { title: '草稿', copy_settings_from: f.id } }, { body: { copy_agents_from: f.id } }, f.work, {}],
+  patchWork: [{ params, body: { viewport_json: { x: 3, y: -8, scale: 2 } } }, { params, body: {} }, f.work, {}],
+  archiveWork: [byId, badId, { ...f.work, archived_at: f.now }, {}],
+  restoreWork: [byId, badId, f.work, {}],
+  revealWork: [byId, badId, { ok: true }, { ok: false }],
+  putBackground: [{ params, body: bytes }, { params, body: new Uint8Array() }, f.work, {}],
+  putCover: [{ params, body: bytes }, { params, body: new Uint8Array() }, { ok: true }, { ok: false }],
+  getCover: [byId, badId, bytes, 'base64'],
+  getWork: [
+    byId,
+    badId,
+    { work: f.work, agents: [f.agent], sessions: [f.session], items: [{ ...summary, current_version: null }], seq: 0 },
+    {},
+  ],
+  createItem: [{ params, body: { kind: 'note' } }, { params, body: { kind: 'canvas' } }, f.item, f.work],
+  patchItem: [
+    { ...byItem, body: { rev: 1, current_version_id: nextVersion.id } },
+    { ...byItem, body: { current_version_id: nextVersion.id } },
+    f.item,
+    {},
+  ],
+  archiveItem: [byItem, byId, { ...f.item, archived_at: f.now }, {}],
+  restoreItem: [byItem, byId, f.item, {}],
+  undo: [byId, badId, { applied: true, seq: 3 }, { applied: 1, seq: 3 }],
+  redo: [byId, badId, { applied: false, seq: 0 }, { applied: true }],
+  events: [
+    { params, query: { after: '2' }, headers: { 'last-event-id': '2' } },
+    { params, query: { after: '' } },
+    { type: 'snapshot.reset', seq: 2, payload: {} },
+    {},
+  ],
+  upload: [
+    { params, body: { kind: 'file', mime: 'image/png', name: 'a.png', bytes } },
+    { params, body: { kind: 'url', url: 'file:///test' } },
+    { item: f.item, version: f.version },
+    f.item,
+  ],
+  listVersions: [byItem, byId, [f.version, nextVersion], [nextVersion, f.version]],
+  createVersion: [{ ...byItem, body: versionInput }, { ...byItem, body: { ...versionInput, num: 2 } }, f.version, {}],
+  getBlob: [{ params: { ...params, sha: f.sha } }, { params: { sha: f.sha } }, bytes, 'abc'],
+  getThumb: [
+    { params: { ...params, sha: f.sha, size: '320' } },
+    { params: { ...params, sha: f.sha, size: '80' } },
+    bytes,
+    new Uint8Array(),
+  ],
+  createMessage: [
+    { params, body: messageBody },
+    { params, body: { ...messageBody, selections: [{ ...selectionInput, screenshot: 'xxx' }] } },
+    { ...messageDetail, thread: f.thread },
+    {},
+  ],
+  getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail] }, f.thread],
+  patchThread: [{ ...byThread, body: { unread: false } }, { ...byThread, body: {} }, f.thread, {}],
+};
+it.each(Object.keys(examples) as Endpoint[])('%s validates request and response', (name) => {
+  const [request, invalidRequest, response, invalidResponse] = examples[name];
+  expect(rest[name].request.safeParse(request).success).toBe(true);
+  expect(rest[name].request.safeParse(invalidRequest).success).toBe(false);
+  expect(rest[name].response.parse(response)).toEqual(response);
+  expect(rest[name].response.safeParse(invalidResponse).success).toBe(false);
+});
+it.each([
+  ['patchItem', 'PATCH', 'items/:item_id'],
+  ['archiveItem', 'DELETE', 'items/:item_id'],
+  ['restoreItem', 'POST', 'items/:item_id/restore'],
+  ['listVersions', 'GET', 'items/:item_id/versions'],
+  ['createVersion', 'POST', 'items/:item_id/versions'],
+  ['getThread', 'GET', 'threads/:thread_id'],
+  ['patchThread', 'PATCH', 'threads/:thread_id'],
+] as const)('%s requires both work and resource ID', (name, method, suffix) => {
+  const route = rest[name];
+  expect([route.method, route.path]).toEqual([method, `/api/works/:id/${suffix}`]);
+  const { id: workId, ...resourceOnly } = examples[name][0].params;
+  for (const incomplete of [{ id: workId }, resourceOnly]) {
+    expect(route.request.safeParse({ ...examples[name][0], params: incomplete }).success).toBe(false);
+  }
+});
+it('allows listing and creating works without options', () => {
+  expect(rest.listWorks.request.parse({})).toEqual({});
+  expect(rest.createWork.request.parse({ body: {} })).toEqual({ body: {} });
+});
+it('accepts a rename and validates its conflict reason', () => {
+  expect(rest.patchWork.request.parse({ params, body: { title: '新名稱' } }).body.title).toBe('新名稱');
+  expect(rest.patchWork.errors[409].parse({ reason: 'agent 忙碌' }).reason).toBe('agent 忙碌');
+  expect(rest.patchWork.errors[409].safeParse({ latest: f.work }).success).toBe(false);
+});
+it('accepts clipboard images and remote HTTP(S) uploads', () => {
+  const parse = (body: unknown) => rest.upload.request.safeParse({ params, body }).success;
+  expect(parse({ kind: 'url', url: 'https://example.org/i.png' })).toBe(true);
+  expect(parse({ kind: 'clipboard', mime: 'image/jpeg', bytes })).toBe(true);
+  expect(parse({ kind: 'clipboard', mime: 'text/plain', bytes })).toBe(false);
+});
+it('returns the latest item on revision conflict', () => {
+  const conflict = rest.patchItem.errors[409];
+  expect(conflict.parse({ latest: f.item }).latest.rev).toBe(f.item.rev);
+  expect(conflict.safeParse({ latest: null }).success).toBe(false);
+});

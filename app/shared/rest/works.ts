@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import { seqSchema } from '../events.js';
+import { id } from '../schemas/common.js';
+import { itemSchema, versionSchema } from '../schemas/item.js';
+import { agentSchema, sessionSchema, workSchema, workSummarySchema } from '../schemas/work.js';
+import { endpoint, idRequest, okResponse } from './base.js';
+
+const currentVersion = versionSchema.pick({ blob_sha: true, mime: true, num: true, width: true, height: true });
+const itemSummary = itemSchema
+  .omit({ created_at: true, updated_at: true, archived_at: true, work_id: true })
+  .extend({ current_version: currentVersion.nullable() });
+const snapshot = z.strictObject({
+  work: workSchema,
+  agents: z.array(agentSchema),
+  sessions: z.array(sessionSchema),
+  items: z.array(itemSummary),
+  seq: seqSchema,
+});
+const listRequest = z.strictObject({ query: z.strictObject({ archived: z.literal('1').optional() }).optional() });
+const createBody = workSchema.pick({ title: true }).extend({ copy_settings_from: id }).partial();
+const patchBody = workSchema
+  .pick({ title: true, viewport_json: true, background_json: true })
+  .partial()
+  .refine((b) => Object.values(b).some((value) => value !== undefined), 'Provide at least one work setting');
+
+export const workEndpoints = {
+  listWorks: endpoint('GET', '/api/works', listRequest, z.array(workSummarySchema)),
+  createWork: endpoint('POST', '/api/works', z.strictObject({ body: createBody }), workSchema),
+  getWork: endpoint('GET', '/api/works/:id', idRequest, snapshot),
+  patchWork: {
+    ...endpoint('PATCH', '/api/works/:id', idRequest.extend({ body: patchBody }), workSchema),
+    errors: { 409: z.strictObject({ reason: z.string() }) },
+  },
+  archiveWork: endpoint('POST', '/api/works/:id/archive', idRequest, workSchema),
+  restoreWork: endpoint('POST', '/api/works/:id/restore', idRequest, workSchema),
+  revealWork: endpoint('POST', '/api/works/:id/reveal', idRequest, okResponse),
+};

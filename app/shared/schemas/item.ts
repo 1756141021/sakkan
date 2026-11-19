@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import { ITEM_KINDS, RELATIONS } from '../constants.js';
+import { actor, id, jsonObject, label, rev, sha, timestamp, timestamps } from './common.js';
+
+export const itemSchema = z.strictObject({
+  id,
+  work_id: id,
+  parent_id: id.nullable(),
+  kind: z.enum(ITEM_KINDS),
+  x: z.number(),
+  y: z.number(),
+  w: z.number().nonnegative(),
+  h: z.number().nonnegative(),
+  rotation: z.number(),
+  z: label,
+  hidden: z.boolean(),
+  locked: z.boolean(),
+  owner: actor,
+  current_version_id: id.nullable(),
+  data_json: jsonObject,
+  rev,
+  ...timestamps,
+  archived_at: timestamp.nullable(),
+});
+export type Item = z.infer<typeof itemSchema>;
+
+export const versionSchema = z.strictObject({
+  id,
+  item_id: id,
+  num: z.int().positive(),
+  parent_version_id: id.nullable(),
+  blob_sha: sha,
+  mime: label,
+  width: z.int().positive().nullable(),
+  height: z.int().positive().nullable(),
+  source_tool: label.nullable(),
+  gen_meta_json: jsonObject.nullable(),
+  created_by: actor,
+  created_at: timestamp,
+});
+export type Version = z.infer<typeof versionSchema>;
+
+export const lineageSchema = z.strictObject({
+  child_version_id: id,
+  source_version_id: id,
+  relation: z.enum(RELATIONS),
+});
+export type Lineage = z.infer<typeof lineageSchema>;
+
+export const imageLayerSchema = z.strictObject({
+  id,
+  item_id: id,
+  base_version_id: id,
+  name: label,
+  z: label,
+  blob_sha: sha,
+  opacity: z.number().min(0).max(1),
+  visible: z.boolean(),
+  created_by: actor,
+  created_at: timestamp,
+});
+export type ImageLayer = z.infer<typeof imageLayerSchema>;

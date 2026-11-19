@@ -1,0 +1,70 @@
+# Parallel（暫定名稱）
+
+> 正式名稱還沒決定，Parallel 是暫時的稱呼。
+
+Parallel 是一個跑在自己電腦上的網頁平台，讓人和 AI agent 在同一塊無限畫布上溝通。agent 把生成的圖放上畫布；人在畫布上排列、編輯，對任何地方按右鍵選取或畫一個區域，就能留言給指定的 agent。留言會連同選區的截圖和圖片位置一起送過去，agent 處理完在同一個氣泡裡回覆。
+
+平台只負責溝通。生圖、修圖、拼圖這些事由 agent 用自己的工具完成。第一版支援 Claude Code 和 pi，可以在 Windows、macOS、Linux 上使用。
+
+## 現在能做什麼
+
+開發中。畫布本體已經可以用：建立和切換作品、拖進或貼上圖片、移動和縮放、切換版本、刪除和復原、換背景。留言給 agent、agent 編輯畫布、圖片內部圖層還在做。
+
+## 安裝
+
+需要 Node.js 22 以上和 pnpm。
+
+```bash
+cd app
+pnpm install
+pnpm build
+```
+
+## 啟動
+
+在你平常工作的資料夾執行啟動指令。作品會存在這個資料夾底下的 `Parallel作品/`，平台啟動的 agent 也在這個資料夾工作。
+
+```bash
+# Windows
+<Parallel 資料夾>\parallel.cmd
+
+# macOS、Linux
+<Parallel 資料夾>/parallel
+```
+
+啟動後終端機會印出一次性的登入網址，用瀏覽器打開就能進入。伺服器只監聽本機 `127.0.0.1:8800`。
+
+## 操作
+
+| 操作 | Windows、Linux | macOS |
+| --- | --- | --- |
+| 平移畫布 | 左鍵拖曳空白處 | 同左 |
+| 縮放 | 滾輪 | 滾輪或觸控板雙指 |
+| 移動、縮放圖片 | 左鍵拖曳圖片、拉四角（Shift 自由縮放） | 同左 |
+| 選取 | 右鍵點一下 | 右鍵（雙指點按）點一下 |
+| 刪除 | 中鍵點一下，或選中後按 Delete | 選中後按 Delete |
+| 復原、重做 | Ctrl+Z、Ctrl+Shift+Z | ⌘Z、⌘⇧Z |
+
+## 作品怎麼存
+
+一張畫布就是一個作品，所有改動自動存檔。每個作品是 `Parallel作品/` 裡的一個資料夾，例如 `2026-11-19_1430_立繪草稿/`，裡面有資料庫檔 `work.db`、作品清單用的縮圖 `cover.webp`，原圖放在 `images/`，檔名沿用原本的名字再加版本號。備份或搬家直接複製資料夾。封存的東西不會自動刪除。
+
+## 開發
+
+```bash
+cd app
+PARALLEL_ENV=<放測試作品的資料夾> pnpm dev   # 前端 5173，後端 8800
+pnpm format                                  # 排版
+pnpm -r typecheck
+pnpm -r test
+```
+
+程式分成三個套件：`shared`（前後端共用的資料格式和接口定義）、`server`（後端）、`web`（畫布網頁）。
+
+## 技術
+
+Node.js 22 + TypeScript。後端 fastify、Node 內建的 `node:sqlite`、sharp；前端 React、Vite、react-konva、zustand。
+
+## 授權
+
+預設背景的花草插畫由 [florilegium](https://github.com/kevinraymond/florilegium) 產生（MIT 授權），授權全文在 `app/web/public/backgrounds/LICENSE-florilegium.txt`。

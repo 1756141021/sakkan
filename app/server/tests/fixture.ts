@@ -1,0 +1,82 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test as base, expect } from 'vitest';
+import { API_PORT, HOST, rest, type Endpoint } from '@parallel/shared';
+import { createServer } from '../src/http/app.js';
+import { environment } from '../src/works/paths.js';
+import type { InjectOptions } from 'fastify';
+
+export const host = `${HOST}:${API_PORT}`;
+async function fixture() {
+  const dir = await mkdtemp(join(process.env.PARALLEL_TEST_TMP || tmpdir(), 'parallel-test-'));
+  const env = environment(dir),
+    revealed: string[] = [];
+  const server = await createServer(env, {
+    reveal: async (dir) => {
+      revealed.push(dir);
+    },
+  });
+  const { app, loginPath } = server;
+  const login = await app.inject({ url: loginPath, headers: { host } });
+  const cookie = login.cookies[0].value;
+  const inject = (opts: InjectOptions) =>
+    app.inject({ ...opts, headers: { host, cookie: `parallel=${cookie}`, ...opts.headers } });
+  const call = (name: Endpoint, params: Record<string, string | number> = {}, payload?: unknown, query = '') => {
+    const { method, path } = rest[name];
+    const url = path.replace(/:(\w+)/g, (_, k: string) => String(params[k])) + query;
+    return inject({ method, url, ...(payload === undefined ? {} : { payload: payload as InjectOptions['payload'] }) });
+  };
+  async function success<K extends Endpoint>(
+    name: K,
+    params: Record<string, string | number> = {},
+    payload?: unknown,
+    query = '',
+  ) {
+    const res = await call(name, params, payload, query);
+    expect(res.statusCode, res.body).toBe(200);
+    return rest[name].response.parse(res.json()) as ReturnType<(typeof rest)[K]['response']['parse']>;
+  }
+  async function upload(id: string, bytes: Buffer, name: string, kind = 'file') {
+    const boundary = 'parallel-boundary-5468329';
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\n${kind}\r\n--${boundary}\r\nContent-Disposition: form-data; name="bytes"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return inject({
+      method: 'POST',
+      url: `/api/works/${id}/upload`,
+      payload,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+    });
+  }
+  return {
+    ...server,
+    login,
+    cookie,
+    dir,
+    env,
+    inject,
+    success,
+    call,
+    upload,
+    revealed,
+    async close() {
+      await app.close();
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    },
+  };
+}
+export const test = base.extend<{ f: Awaited<ReturnType<typeof fixture>> }>({
+  f: async ({}, use) => {
+    const f = await fixture();
+    try {
+      await use(f);
+    } finally {
+      await f.close();
+    }
+  },
+});

@@ -1,0 +1,219 @@
+import { create } from 'zustand';
+import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@parallel/shared';
+import { flushBackground } from './background';
+import { api, events } from './client';
+import { initialView, type Scene, type View } from '../canvas/geometry';
+import { canvasShortcuts } from '../canvas/shortcuts';
+
+type Notice = { text: string; action?: () => void; label?: string };
+interface State {
+  scene: Scene | null;
+  active: WorkSummary[];
+  archived: WorkSummary[];
+  selected: string | null;
+  view: View;
+  notice: Notice | null;
+  fading: boolean;
+  dirty: number;
+}
+export const useSpace = create<State>(() => ({
+  scene: null,
+  active: [],
+  archived: [],
+  selected: null,
+  view: initialView,
+  notice: null,
+  fading: false,
+  dirty: 0,
+}));
+const set = useSpace.setState,
+  get = useSpace.getState;
+let toastTimer: ReturnType<typeof setTimeout>,
+  viewTimer: ReturnType<typeof setTimeout>,
+  stopEvents: (() => void) | undefined;
+let pendingView: { id: string; view: View } | null = null,
+  switching = false,
+  capture: (() => string) | null = null;
+export function toast(text: string, action?: () => void, label?: string) {
+  clearTimeout(toastTimer);
+  set({ notice: { text, action, label } });
+  toastTimer = setTimeout(() => set({ notice: null }), 3000);
+}
+export const run = (fn: () => Promise<unknown>) => {
+  void fn().catch((e) => toast(e instanceof Error ? e.message : '操作失敗'));
+};
+export const select = (id: string | null) => set({ selected: id });
+export function setCapture(fn: (() => string) | null) {
+  capture = fn;
+}
+export async function cover(keepalive = false) {
+  const s = get().scene;
+  if (!capture || !s) return;
+  const url = capture();
+  const png = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
+  await api('putCover', { params: { id: s.work.id }, body: png }, keepalive && png.length < 60000);
+}
+export function viewport(view: View) {
+  const id = get().scene?.work.id;
+  if (!id) return;
+  set({ view });
+  pendingView = { id, view };
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => run(() => flushView()), 1000);
+}
+export async function flushView() {
+  clearTimeout(viewTimer);
+  if (!pendingView) return;
+  const { id, view } = pendingView;
+  pendingView = null;
+  await api('patchWork', { params: { id }, body: { viewport_json: view } }, true);
+}
+let listSequence = 0;
+export async function lists() {
+  const n = ++listSequence;
+  const [active, archived] = await Promise.all([api('listWorks', {}), api('listWorks', { query: { archived: '1' } })]);
+  if (n === listSequence) set({ active: active.sort((a, b) => b.updated_at.localeCompare(a.updated_at)), archived });
+}
+function applyItem(t: Item) {
+  const scene = get().scene;
+  if (!scene || scene.work.id !== t.work_id) return;
+  const { work_id, created_at, updated_at, archived_at, ...row } = t;
+  const old = scene.items.find((i) => i.id === t.id);
+  if (old && old.rev > row.rev) return;
+  const items = scene.items.filter((i) => i.id !== t.id);
+  if (!archived_at)
+    items.push({
+      ...row,
+      current_version: old?.current_version_id === row.current_version_id ? old.current_version : null,
+    });
+  set({
+    scene: { ...scene, items },
+    dirty: get().dirty + 1,
+    selected: archived_at && get().selected === t.id ? null : get().selected,
+  });
+}
+let reloadToken = 0;
+async function reload(id: string) {
+  const n = ++reloadToken;
+  const s = await api('getWork', { params: { id } });
+  if (get().scene?.work.id === id && n === reloadToken && s.seq >= (get().scene?.seq ?? 0))
+    set({
+      scene: s,
+      dirty: get().dirty + 1,
+      selected: s.items.some((t) => t.id === get().selected) ? get().selected : null,
+    });
+}
+function receive(id: string, e: CanvasEvent) {
+  const scene = get().scene;
+  if (scene?.work.id !== id) return;
+  set({ scene: { ...scene, seq: e.seq } });
+  if (e.type === 'snapshot.reset' || e.type === 'version.created') return run(() => reload(id));
+  if (e.type === 'work.updated') {
+    if (scene.work.rev <= e.payload.rev) set({ scene: { ...scene, work: e.payload, seq: e.seq } });
+    run(lists);
+    return;
+  }
+  if (
+    e.type === 'item.created' ||
+    e.type === 'item.updated' ||
+    e.type === 'item.archived' ||
+    e.type === 'item.restored'
+  ) {
+    const old = scene.items.find((t) => t.id === e.payload.id);
+    applyItem(e.payload);
+    if (
+      !e.payload.archived_at &&
+      e.payload.current_version_id &&
+      old?.current_version_id !== e.payload.current_version_id
+    )
+      run(() => reload(id));
+  }
+}
+const pause = () => new Promise((r) => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 120));
+export async function openWork(id: string) {
+  if (switching || get().scene?.work.id === id) return;
+  switching = true;
+  try {
+    if (get().scene) {
+      await Promise.all([cover(), flushView(), flushBackground()]);
+      set({ fading: true });
+      await pause();
+    }
+    const scene = await api('getWork', { params: { id } });
+    stopEvents?.();
+    set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
+    stopEvents = events(id, scene.seq, (e) => receive(id, e));
+    await lists();
+  } finally {
+    switching = false;
+    set({ fading: false });
+  }
+}
+export async function newWork() {
+  const previous = get().scene?.work.id;
+  await flushBackground();
+  const w = await api('createWork', { body: previous ? { copy_settings_from: previous } : {} });
+  await openWork(w.id);
+}
+export async function start() {
+  await lists();
+  const w = [...get().active].sort((a, b) => (b.opened_at ?? '').localeCompare(a.opened_at ?? ''))[0];
+  if (w) await openWork(w.id);
+  else await newWork();
+}
+export async function rename(id: string, title: string) {
+  if (!title.trim()) return;
+  const w = await api('patchWork', { params: { id }, body: { title: title.trim() } });
+  const scene = get().scene;
+  if (scene?.work.id === id) set({ scene: { ...scene, work: w } });
+  await lists();
+}
+export async function restore(id: string) {
+  await api('restoreWork', { params: { id } });
+  await lists();
+}
+export async function archive(w: WorkSummary) {
+  const current = get().scene?.work.id === w.id;
+  const pos = get().active.findIndex((row) => row.id === w.id);
+  await api('archiveWork', { params: { id: w.id } });
+  await lists();
+  if (current) {
+    const rows = get().active;
+    const next = rows[Math.min(pos, rows.length - 1)];
+    if (next) await openWork(next.id);
+    else await newWork();
+  }
+  toast(`已封存「${w.title}」`, () => run(() => restore(w.id)), '復原');
+}
+export async function patch(id: string, item_id: string, body: RequestOf<'patchItem'>['body']) {
+  const result = await api('patchItem', { params: { id, item_id }, body }).catch(async (e) => {
+    await reload(id);
+    throw e;
+  });
+  applyItem(result);
+  if ('current_version_id' in body) await reload(id);
+}
+export async function remove(id: string, item_id: string) {
+  const t = get().scene?.items.find((i) => i.id === item_id);
+  if (!t) return;
+  if (t.locked) {
+    toast('已鎖定，不能刪除');
+    return;
+  }
+  applyItem(await api('archiveItem', { params: { id, item_id } }));
+  toast(`已刪除　${canvasShortcuts().undoLabel} 復原`);
+}
+export async function history(key: 'undo' | 'redo') {
+  const id = get().scene?.work.id;
+  if (id) await api(key, { params: { id } });
+}
+export async function upload(id: string, file: File, point: { x: number; y: number }, clipboard: boolean) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const { item } = await api('upload', {
+    params: { id },
+    body: clipboard
+      ? { kind: 'clipboard', bytes, mime: file.type }
+      : { kind: 'file', bytes, mime: file.type, name: file.name },
+  });
+  await patch(id, item.id, { ...point, rev: item.rev });
+}

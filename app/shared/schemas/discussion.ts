@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import { MESSAGE_STATUSES, SELECTION_KINDS } from '../constants.js';
+import { id, label, normRect, sha, timestamp, timestamps, worldRect } from './common.js';
+
+export const threadSchema = z.strictObject({
+  id,
+  work_id: id,
+  session_id: id,
+  anchor_x: z.number(),
+  anchor_y: z.number(),
+  unread: z.boolean(),
+  ...timestamps,
+});
+export type Thread = z.infer<typeof threadSchema>;
+
+const messageFields = { id, thread_id: id, author: label.nullable(), text: label, created_at: timestamp };
+export const messageStatus = z.enum(MESSAGE_STATUSES);
+export const messageSchema = z.discriminatedUnion('role', [
+  z.strictObject({ ...messageFields, role: z.literal('user'), status: messageStatus }),
+  z.strictObject({ ...messageFields, role: z.literal('agent'), status: z.null() }),
+]);
+export type Message = z.infer<typeof messageSchema>;
+
+export const selectionSchema = z.strictObject({
+  id,
+  message_id: id,
+  kind: z.enum(SELECTION_KINDS),
+  item_id: id.nullable(),
+  version_id: id.nullable(),
+  world_rect_json: worldRect,
+  norm_rect_json: normRect.nullable(),
+  screenshot_blob: sha,
+  image_refs_json: z.array(label),
+});
+export type Selection = z.infer<typeof selectionSchema>;

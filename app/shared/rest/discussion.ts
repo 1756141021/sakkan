@@ -1,0 +1,36 @@
+import { z } from 'zod';
+import { messageSchema, selectionSchema, threadSchema } from '../schemas/discussion.js';
+import { endpoint, idRequest } from './base.js';
+
+const pngPrefix = 'data:image/png;base64,';
+const screenshot = z
+  .string()
+  .startsWith(pngPrefix)
+  .refine((s) => z.base64().min(1).safeParse(s.slice(pngPrefix.length)).success);
+const selectionInput = selectionSchema
+  .omit({ id: true, message_id: true, screenshot_blob: true })
+  .extend({ screenshot });
+const anchor = threadSchema.pick({ anchor_x: true, anchor_y: true });
+const createMessage = anchor.extend({
+  session_id: threadSchema.shape.session_id,
+  text: messageSchema.options[0].shape.text,
+  selections: z.array(selectionInput),
+});
+const messageDetail = z.strictObject({ message: messageSchema, selections: z.array(selectionSchema) });
+const threadDetail = z.strictObject({ thread: threadSchema, messages: z.array(messageDetail) });
+const threadPath = '/api/works/:id/threads/:thread_id';
+const threadRequest = idRequest.extend({ params: idRequest.shape.params.extend({ thread_id: threadSchema.shape.id }) });
+const patchThread = anchor
+  .extend({ unread: threadSchema.shape.unread })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0);
+export const discussionEndpoints = {
+  createMessage: endpoint(
+    'POST',
+    '/api/works/:id/messages',
+    idRequest.extend({ body: createMessage }),
+    messageDetail.extend({ thread: threadSchema }),
+  ),
+  getThread: endpoint('GET', threadPath, threadRequest, threadDetail),
+  patchThread: endpoint('PATCH', threadPath, threadRequest.extend({ body: patchThread }), threadSchema),
+};

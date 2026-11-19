@@ -1,0 +1,41 @@
+import { z } from 'zod';
+import { id, label, timestamp } from './schemas/common.js';
+import { itemSchema, versionSchema } from './schemas/item.js';
+import { messageSchema, messageStatus, threadSchema } from './schemas/discussion.js';
+import { sessionSchema, workSchema } from './schemas/work.js';
+
+export const seqSchema = z.int().nonnegative();
+function event<const T extends string, P extends z.ZodType>(type: T, payload: P) {
+  return z.strictObject({ type: z.literal(type), seq: seqSchema, payload });
+}
+export const eventSchema = z.discriminatedUnion('type', [
+  event('work.updated', workSchema),
+  event('item.created', itemSchema),
+  event('item.updated', itemSchema),
+  event('item.archived', itemSchema),
+  event('item.restored', itemSchema),
+  event('version.created', versionSchema),
+  event('thread.updated', threadSchema),
+  event('message.created', messageSchema),
+  event('message.status', z.strictObject({ id, status: messageStatus })),
+  event('session.updated', sessionSchema),
+  event('agent.status', z.strictObject({ agent_id: id, status: label })),
+  event('snapshot.reset', z.strictObject({})),
+]);
+export type CanvasEvent = z.infer<typeof eventSchema>;
+export const eventNames = eventSchema.options.map((schema) => schema.shape.type.value);
+
+// SQL adapters decode JSON columns before validation; keep type/payload correlated.
+export const eventRowSchema = z
+  .strictObject({
+    seq: seqSchema,
+    work_id: id,
+    type: z.enum(eventNames),
+    payload_json: z.json(),
+    created_at: timestamp,
+  })
+  .refine((row) => eventSchema.safeParse({ type: row.type, seq: row.seq, payload: row.payload_json }).success, {
+    message: 'Invalid event payload',
+    path: ['payload_json'],
+  });
+export type EventRow = z.infer<typeof eventRowSchema>;

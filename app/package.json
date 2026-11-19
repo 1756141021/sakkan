@@ -1,0 +1,21 @@
+{
+  "name": "parallel-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "dev": "pnpm --filter @parallel/shared build && pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "start": "pnpm --filter @parallel/server start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write \"**/*.{ts,tsx,mjs,css,json}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mjs,css,json}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

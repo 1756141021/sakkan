@@ -1,0 +1,53 @@
+import { type ButtonHTMLAttributes, type HTMLAttributes } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { useSpace } from '../api/workspace';
+export function Panel({ className = '', ...p }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...p} className={'glass panel ' + className} />;
+}
+export function Pill({ className = '', ...p }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...p} className={'glass pill ' + className} />;
+}
+export function IconButton({
+  icon: Icon,
+  label,
+  size = 15,
+  ...p
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string; size?: number }) {
+  const btn = (
+    <button
+      {...p}
+      type="button"
+      aria-label={label}
+      title={p.disabled ? undefined : label}
+      className={'icon ' + (p.className ?? '')}
+    >
+      <Icon size={size} />
+    </button>
+  );
+  return p.disabled ? (
+    <span className="disabled-tool" title={p.title ?? '下一階段'}>
+      {btn}
+    </span>
+  ) : (
+    btn
+  );
+}
+export function Toast() {
+  const n = useSpace((s) => s.notice);
+  return n ? (
+    <div className="toast-wrap">
+      <Pill className="toast" role="status">
+        {n.text}
+        {n.action && (
+          <button className="link" onClick={n.action}>
+            {n.label}
+          </button>
+        )}
+      </Pill>
+    </div>
+  ) : null;
+}
+export const token = (name: string) =>
+  getComputedStyle(document.documentElement)
+    .getPropertyValue('--' + name)
+    .trim();
