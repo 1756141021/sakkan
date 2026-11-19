@@ -160,6 +160,8 @@ export class Catalog {
     mkdirSync(h.dir);
     try {
       mkdirSync(join(h.dir, 'images'));
+      // A deduplicated background may already be stored as a selection screenshot.
+      if (file?.rel_path.split(/[\\/]/)[0] === 'selections') mkdirSync(directPath(h.dir, 'selections'));
       transaction(h.db, () => {
         if (file && previous) {
           copyFileSync(filePath(previous, file), filePath(h, file), constants.COPYFILE_EXCL);

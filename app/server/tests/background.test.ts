@@ -13,7 +13,10 @@ test('background migration: list old works read-only, migrate on open, replay ol
   await f.success('patchWork', { id: w.id }, { title: '舊作品' });
   h.db.exec(`ALTER TABLE works DROP COLUMN background_json;
     UPDATE events SET payload_json=json_remove(payload_json,'$.background_json');
-    DELETE FROM schema_version WHERE version=3;`);
+    DROP INDEX messages_by_thread;
+    DROP INDEX selections_by_message;
+    DROP INDEX items_by_parent;
+    DELETE FROM schema_version WHERE version>=3;`);
   h.close();
   expect((await f.success('listWorks'))[0].background_json).toEqual({ kind: 'garden' });
   expect((await f.success('getWork', { id: w.id })).work.background_json).toEqual({ kind: 'garden' });

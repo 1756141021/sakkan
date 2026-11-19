@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync } from 'node:fs';
-import { imageBackground, rest, type Endpoint, type CanvasEvent } from '@parallel/shared';
+import { imageBackground, rest, type CanvasEvent } from '@parallel/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { dateParts, directPath, fail } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
@@ -10,33 +10,9 @@ import { addVersion, archiveItem, createItem, patchItem, undoRedo, uploaded } fr
 import { cover, filePath, fileRecord, putFile, Thumbnails } from '../blobs/store.js';
 import { download } from '../blobs/download.js';
 
-type Input<K extends Endpoint> = ReturnType<(typeof rest)[K]['request']['parse']>;
-function register<K extends Endpoint>(
-  app: FastifyInstance,
-  name: K,
-  handler: (input: Input<K>, reply: FastifyReply) => unknown,
-  prepare?: (request: FastifyRequest) => Promise<unknown>,
-) {
-  const contract = rest[name];
-  app.route({
-    method: contract.method,
-    url: contract.path,
-    handler: async (req, reply) => {
-      const fields: Record<string, unknown> = {};
-      if (Object.keys(req.params as object).length) fields.params = req.params;
-      if (Object.keys(req.query as object).length) fields.query = req.query;
-      if (prepare) fields.body = await prepare(req);
-      else if (req.body !== undefined) fields.body = req.body;
-      if (name === 'events' && req.headers['last-event-id'] !== undefined)
-        fields.headers = { 'last-event-id': req.headers['last-event-id'] };
-      const input = contract.request.safeParse(fields);
-      if (!input.success) fail(400, '請求欄位或格式無效');
-      const value = await handler(input.data as Input<K>, reply);
-      if (reply.sent) return;
-      return contract.response.parse(value);
-    },
-  });
-}
+import { register } from './register.js';
+import { discussionRoutes } from './discussion-routes.js';
+import { threadSummaries } from '../db/discussion.js';
 async function uploadBody(req: FastifyRequest) {
   if (!req.isMultipart()) return req.body;
   const data: Record<string, unknown> = {};
@@ -71,6 +47,7 @@ function snapshot(h: WorkHandle) {
     agents: h.agents(),
     sessions: h.db.prepare('SELECT * FROM sessions').all(),
     items,
+    threads: threadSummaries(h),
     seq: latest(h),
   };
 }
@@ -110,6 +87,7 @@ function stream(h: WorkHandle, after: number | undefined, reply: FastifyReply) {
   for (const event of events) send(event);
 }
 export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder) {
+  discussionRoutes(app, works);
   register(app, 'health', () => ({ ok: true }));
   register(app, 'listWorks', ({ query }) => works.list(query?.archived === '1'));
   register(app, 'createWork', ({ body }) => works.create(body.title, body.copy_settings_from));
@@ -153,6 +131,9 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
     reply.type('image/webp');
     return readFileSync(path);
   });
+  canvasRoutes(app, works, thumbs);
+}
+function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
   register(app, 'createItem', ({ params, body }) => createItem(works.get(params.id), body));
   register(app, 'patchItem', ({ params, body }) => patchItem(works.get(params.id), params.item_id, body));
   for (const name of ['archiveItem', 'restoreItem'] as const)
@@ -170,7 +151,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
             : { ...body, name: body.kind === 'file' ? body.name : `貼上_${dateParts(new Date()).clock}` };
         const record = await putFile(h, file.bytes, file.mime, file.name);
         thumbs.enqueue(h, record);
-        return uploaded(h, record, file.name);
+        return uploaded(h, record, file.name, body.kind === 'url' ? body.url : undefined);
       } finally {
         h.pending--;
       }

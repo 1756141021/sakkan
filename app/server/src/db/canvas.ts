@@ -2,6 +2,7 @@ import { ulid } from 'ulid';
 import {
   itemSchema,
   rest,
+  strokeDataSchema,
   versionSchema,
   type Item,
   type RequestOf,
@@ -32,22 +33,31 @@ type Changes = Partial<
   >
 >;
 type Operation = { id: string; changes: Changes };
-function history(h: WorkHandle, id: string, forward: Changes, inverse: Changes) {
+function writeHistory(h: WorkHandle, forward: Operation | Operation[], inverse: Operation | Operation[]) {
   h.db.prepare('DELETE FROM history WHERE applied=0').run();
   insert(h.db, 'history', {
     id: ulid(),
     actor: 'user',
-    forward_json: { id, changes: forward },
-    inverse_json: { id, changes: inverse },
+    forward_json: forward,
+    inverse_json: inverse,
     created_at: now(),
   });
 }
-function validateLinks(h: WorkHandle, id: string, changes: Changes) {
+function validateLinks(h: WorkHandle, id: string, changes: Changes, stroke = false) {
   if (
     changes.current_version_id &&
     !h.db.prepare('SELECT 1 FROM versions WHERE id=? AND item_id=?').get(changes.current_version_id, id)
   )
     fail(400, '版本不屬於這個物件');
+  if (stroke) {
+    if (
+      !changes.parent_id ||
+      !h.db.prepare("SELECT 1 FROM items WHERE id=? AND kind='image' AND archived_at IS NULL").get(changes.parent_id)
+    )
+      fail(400, '標註需要同作品的未封存圖片');
+    if (!strokeDataSchema.safeParse(changes.data_json).success) fail(400, '標註資料無效');
+    return;
+  }
   if (changes.parent_id) {
     const parents = h.db
       .prepare(
@@ -68,9 +78,13 @@ function apply(h: WorkHandle, item: Item, changes: Changes, notify: Notify) {
   return result;
 }
 function change(h: WorkHandle, item: Item, changes: Changes, notify: Notify) {
-  validateLinks(h, item.id, changes);
+  validateLinks(h, item.id, item.kind === 'stroke' ? { ...item, ...changes } : changes, item.kind === 'stroke');
   const result = apply(h, item, changes, notify);
-  history(h, item.id, changes, Object.fromEntries(Object.keys(changes).map((k) => [k, item[k as keyof Changes]])));
+  writeHistory(
+    h,
+    { id: item.id, changes },
+    { id: item.id, changes: Object.fromEntries(Object.keys(changes).map((k) => [k, item[k as keyof Changes]])) },
+  );
   return result;
 }
 function newItem(h: WorkHandle, fields: RequestOf<'createItem'>['body']) {
@@ -99,13 +113,13 @@ function newItem(h: WorkHandle, fields: RequestOf<'createItem'>['body']) {
     archived_at: null,
     ...fields,
   });
-  validateLinks(h, item.id, item);
+  validateLinks(h, item.id, item, item.kind === 'stroke');
   insert(h.db, 'items', item);
   return item;
 }
 function created(h: WorkHandle, item: Item, notify: Notify) {
   notify({ type: 'item.created', payload: item });
-  history(h, item.id, { archived_at: null }, { archived_at: now() });
+  writeHistory(h, { id: item.id, changes: { archived_at: null } }, { id: item.id, changes: { archived_at: now() } });
   return item;
 }
 export function createItem(h: WorkHandle, fields: RequestOf<'createItem'>['body']) {
@@ -130,7 +144,29 @@ export function archiveItem(h: WorkHandle, id: string, archive: boolean) {
     const item = getItem(h.db, h.id, id);
     if (item.locked) fail(423, '物件已鎖定，請先解鎖');
     if (archive === !!item.archived_at) fail(409, '物件已處於指定狀態');
-    return change(h, item, { archived_at: archive ? now() : null }, notify);
+    if (!archive && item.parent_id && getItem(h.db, h.id, item.parent_id).archived_at) fail(409, '請先還原上層物件');
+    // Each cascade has a distinct timestamp, so restoring a parent leaves independently archived children alone.
+    const last = h.db.prepare('SELECT MAX(archived_at) stamp FROM items').get()?.stamp;
+    const stamp = archive
+      ? new Date(Math.max(Date.now(), last ? Date.parse(String(last)) + 1 : 0)).toISOString()
+      : null;
+    const rows = h.db
+      .prepare(
+        `WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT i.id FROM items i JOIN tree ON i.parent_id=tree.id WHERE i.archived_at IS ?) SELECT id FROM tree`,
+      )
+      .all(id, item.archived_at);
+    const forward: Operation[] = [],
+      inverse: Operation[] = [];
+    for (const row of rows) {
+      const member = getItem(h.db, h.id, String(row.id));
+      if (member.locked) fail(423, '物件已鎖定，請先解鎖');
+      const changes = { archived_at: stamp };
+      apply(h, member, changes, notify);
+      forward.push({ id: member.id, changes });
+      inverse.push({ id: member.id, changes: { archived_at: member.archived_at } });
+    }
+    writeHistory(h, forward, inverse);
+    return getItem(h.db, h.id, id);
   });
 }
 function newVersion(h: WorkHandle, item: Item, fields: RequestOf<'createVersion'>['body']) {
@@ -162,7 +198,7 @@ export function addVersion(h: WorkHandle, id: string, fields: RequestOf<'createV
     return version;
   });
 }
-export function uploaded(h: WorkHandle, file: FileRecord, name: string) {
+export function uploaded(h: WorkHandle, file: FileRecord, name: string, sourceUrl?: string) {
   return mutation(h, (notify) => {
     const item = newItem(h, { kind: 'image', w: file.width, h: file.height, data_json: { name } });
     const version = newVersion(h, item, {
@@ -172,7 +208,7 @@ export function uploaded(h: WorkHandle, file: FileRecord, name: string) {
       width: file.width,
       height: file.height,
       source_tool: null,
-      gen_meta_json: null,
+      gen_meta_json: sourceUrl ? { source_url: sourceUrl } : null,
     });
     item.current_version_id = version.id;
     update(h.db, 'items', item.id, { current_version_id: version.id });
@@ -187,27 +223,23 @@ export function undoRedo(h: WorkHandle, undo: boolean) {
       .prepare(`SELECT * FROM history WHERE applied=? ORDER BY rowid ${undo ? 'DESC' : 'ASC'} LIMIT 1`)
       .get(Number(undo));
     if (!row) return { applied: false, seq: latest(h) };
-    const op: Operation = JSON.parse(String(row[undo ? 'inverse_json' : 'forward_json']));
-    // Stored operations can only restore mutable item fields, never SQL identifiers from disk.
-    const fields = itemSchema
-      .pick({
-        x: true,
-        y: true,
-        w: true,
-        h: true,
-        rotation: true,
-        z: true,
-        parent_id: true,
-        hidden: true,
-        locked: true,
-        archived_at: true,
-        current_version_id: true,
-        data_json: true,
-      })
-      .partial()
-      .parse(op.changes);
-    apply(h, getItem(h.db, h.id, op.id), fields, notify);
+    const saved: Operation | Operation[] = JSON.parse(String(row[undo ? 'inverse_json' : 'forward_json']));
+    for (const op of Array.isArray(saved) ? saved : [saved]) applyOperation(h, op, notify);
     h.db.prepare('UPDATE history SET applied=? WHERE id=?').run(Number(!undo), row.id);
     return { applied: true, seq: latest(h) };
   });
+}
+function applyOperation(h: WorkHandle, op: Operation, notify: Notify) {
+  // Stored operations can only restore mutable item fields, never SQL identifiers from disk.
+  const item = getItem(h.db, h.id, op.id);
+  if ('archived_at' in op.changes) {
+    apply(h, item, { archived_at: itemSchema.shape.archived_at.parse(op.changes.archived_at) }, notify);
+    return;
+  }
+  const { body } = rest.patchItem.request.parse({
+    params: { id: h.id, item_id: op.id },
+    body: { ...op.changes, rev: item.rev },
+  });
+  const { rev: _rev, ...changes } = body;
+  apply(h, item, changes, notify);
 }

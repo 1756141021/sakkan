@@ -39,6 +39,9 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
  CREATE INDEX history_cursor ON history(applied);`,
   `ALTER TABLE works ADD COLUMN background_json TEXT NOT NULL DEFAULT '${JSON.stringify(DEFAULT_BACKGROUND)}';
    UPDATE events SET payload_json=json_set(payload_json,'$.background_json',json('${JSON.stringify(DEFAULT_BACKGROUND)}')) WHERE type='work.updated';`,
+  `CREATE INDEX messages_by_thread ON messages(thread_id);
+   CREATE INDEX selections_by_message ON selections(message_id);
+   CREATE INDEX items_by_parent ON items(parent_id);`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

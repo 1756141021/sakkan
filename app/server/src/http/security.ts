@@ -2,8 +2,14 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
-import { HOST, API_PORT, DEV_PORT } from '@parallel/shared';
+import { HOST, API_PORT, DEV_PORT, type rest, type Endpoint } from '@parallel/shared';
 import { directPath, fail } from '../works/paths.js';
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    auth?: (typeof rest)[Endpoint]['auth'];
+  }
+}
 
 const hosts = [HOST, 'localhost'].map((h) => `${h}:${API_PORT}`);
 const match = (a: string, b: string) =>
@@ -32,7 +38,11 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
     )
       fail(403, '不允許此 Origin');
     reply.header('X-Content-Type-Options', 'nosniff');
-    if (path !== '/login' && !match(token, req.cookies.parallel ?? '')) fail(401, '請使用啟動時提供的一次性登入網址');
+    if (req.routeOptions.config.auth === 'bearer' || path.startsWith('/api/agent/')) {
+      const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
+      if (!match(token, credential ?? '')) fail(401, '需要有效的 agent 驗證');
+    } else if (path !== '/login' && !match(token, req.cookies.parallel ?? ''))
+      fail(401, '請使用啟動時提供的一次性登入網址');
   });
   app.get('/login', (req, reply) => {
     const code = (req.query as { code?: unknown }).code;

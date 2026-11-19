@@ -70,7 +70,8 @@ async function fixture() {
     },
   };
 }
-export const test = base.extend<{ f: Awaited<ReturnType<typeof fixture>> }>({
+export type TestEnv = Awaited<ReturnType<typeof fixture>>;
+export const test = base.extend<{ f: TestEnv }>({
   f: async ({}, use) => {
     const f = await fixture();
     try {
