@@ -11,6 +11,7 @@ export function endpoint<const M extends string, const P extends string, Q exten
   path: P,
   request: Q,
   response: R,
+  auth: 'cookie' | 'bearer' = 'cookie',
 ) {
-  return { method, path, request, response } as const;
+  return { method, path, request, response, auth } as const;
 }

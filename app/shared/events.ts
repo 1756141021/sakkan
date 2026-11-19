@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { id, label, timestamp } from './schemas/common.js';
 import { itemSchema, versionSchema } from './schemas/item.js';
 import { messageSchema, messageStatus, threadSchema } from './schemas/discussion.js';
-import { sessionSchema, workSchema } from './schemas/work.js';
+import { agentSchema, sessionSchema, workSchema } from './schemas/work.js';
 
 export const seqSchema = z.int().nonnegative();
 function event<const T extends string, P extends z.ZodType>(type: T, payload: P) {
@@ -19,6 +19,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('message.created', messageSchema),
   event('message.status', z.strictObject({ id, status: messageStatus })),
   event('session.updated', sessionSchema),
+  event('agent.updated', agentSchema),
   event('agent.status', z.strictObject({ agent_id: id, status: label })),
   event('snapshot.reset', z.strictObject({})),
 ]);

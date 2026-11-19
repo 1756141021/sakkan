@@ -1,27 +1,30 @@
 import { z } from 'zod';
 import { ITEM_KINDS, RELATIONS } from '../constants.js';
 import { actor, id, jsonObject, label, rev, sha, timestamp, timestamps } from './common.js';
+import { validateStrokeData } from './stroke.js';
 
-export const itemSchema = z.strictObject({
-  id,
-  work_id: id,
-  parent_id: id.nullable(),
-  kind: z.enum(ITEM_KINDS),
-  x: z.number(),
-  y: z.number(),
-  w: z.number().nonnegative(),
-  h: z.number().nonnegative(),
-  rotation: z.number(),
-  z: label,
-  hidden: z.boolean(),
-  locked: z.boolean(),
-  owner: actor,
-  current_version_id: id.nullable(),
-  data_json: jsonObject,
-  rev,
-  ...timestamps,
-  archived_at: timestamp.nullable(),
-});
+export const itemSchema = z
+  .strictObject({
+    id,
+    work_id: id,
+    parent_id: id.nullable(),
+    kind: z.enum(ITEM_KINDS),
+    x: z.number(),
+    y: z.number(),
+    w: z.number().nonnegative(),
+    h: z.number().nonnegative(),
+    rotation: z.number(),
+    z: label,
+    hidden: z.boolean(),
+    locked: z.boolean(),
+    owner: actor,
+    current_version_id: id.nullable(),
+    data_json: jsonObject,
+    rev,
+    ...timestamps,
+    archived_at: timestamp.nullable(),
+  })
+  .superRefine(validateStrokeData);
 export type Item = z.infer<typeof itemSchema>;
 
 export const versionSchema = z.strictObject({

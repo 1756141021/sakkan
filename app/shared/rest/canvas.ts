@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { seqSchema, eventSchema } from '../events.js';
 import { itemSchema } from '../schemas/item.js';
+import { validateStrokeData } from '../schemas/stroke.js';
 import { endpoint, idRequest, itemPath, itemRequest } from './base.js';
 
-const itemFields = itemSchema
+const itemFields = z
+  .strictObject(itemSchema.shape)
   .pick({
     x: true,
     y: true,
@@ -17,7 +19,7 @@ const itemFields = itemSchema
     data_json: true,
   })
   .partial();
-const createItem = itemFields.extend({ kind: itemSchema.shape.kind });
+const createItem = itemFields.extend({ kind: itemSchema.shape.kind }).superRefine(validateStrokeData);
 const patchItem = itemFields
   .extend({ rev: itemSchema.shape.rev, current_version_id: itemSchema.shape.current_version_id.optional() })
   .refine(({ rev, ...changes }) => Object.values(changes).some((value) => value !== undefined));

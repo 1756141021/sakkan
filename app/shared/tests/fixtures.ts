@@ -10,7 +10,9 @@ import type {
   Message,
   Selection,
   Session,
+  StrokeData,
   Thread,
+  ThreadSummary,
   Version,
   Work,
   WorkSummary,
@@ -80,6 +82,7 @@ export const item: Item = {
   ...times,
   archived_at: null,
 };
+export const stroke: StrokeData = { tool: 'pen', color: '#fff', width: 2, points: [0, 1, 0.5, 0.4] };
 export const version: Version = {
   id,
   item_id: id,
@@ -120,6 +123,7 @@ export const thread: Thread = {
   unread: false,
   ...times,
 };
+export const threadSummary: ThreadSummary = { ...thread, agent_id: agent.id, state: 'waiting' };
 export const message: Message = {
   id,
   thread_id: id,

@@ -4,6 +4,7 @@ import * as f from './fixtures.js';
 
 const params = { id: f.id };
 const byId = { params };
+const byAgent = { params: { ...params, agent_id: f.agent.id } };
 const byItem = { params: { ...params, item_id: f.item.id } };
 const byThread = { params: { ...params, thread_id: f.thread.id } };
 const nextVersion = { ...f.version, id: f.lineage.source_version_id, num: 2 };
@@ -11,14 +12,19 @@ const badId = { params: { id: '1' } };
 const bytes = new Uint8Array([137, 80, 78, 71]);
 const { created_at, updated_at, work_id, archived_at, ...summary } = f.item;
 const { id, item_id, num, created_by, created_at: versionTime, ...versionInput } = f.version;
-const { id: selectionId, message_id, screenshot_blob, ...selectionInput } = f.selection;
+const selectionInput = {
+  kind: 'area' as const,
+  world_rect_json: f.selection.world_rect_json,
+  screenshot:
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lm9sAAAAASUVORK5CYII=',
+};
 const messageDetail = { message: f.message, selections: [f.selection] };
 const messageBody = {
   text: '請調整',
   anchor_x: 3,
   anchor_y: 5,
   session_id: id,
-  selections: [{ ...selectionInput, screenshot: 'data:image/png;base64,iVBORw==' }],
+  selections: [selectionInput],
 };
 type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
 const examples: Examples = {
@@ -35,7 +41,14 @@ const examples: Examples = {
   getWork: [
     byId,
     badId,
-    { work: f.work, agents: [f.agent], sessions: [f.session], items: [{ ...summary, current_version: null }], seq: 0 },
+    {
+      work: f.work,
+      agents: [f.agent],
+      sessions: [f.session],
+      items: [{ ...summary, current_version: null }],
+      threads: [f.threadSummary],
+      seq: 0,
+    },
     {},
   ],
   createItem: [{ params, body: { kind: 'note' } }, { params, body: { kind: 'canvas' } }, f.item, f.work],
@@ -76,6 +89,20 @@ const examples: Examples = {
     { ...messageDetail, thread: f.thread },
     {},
   ],
+  createAgent: [
+    { params, body: { kind: 'pi', name: 'pi' } },
+    { params, body: { kind: 'unknown', name: 'pi' } },
+    f.agent,
+    {},
+  ],
+  patchAgent: [{ ...byAgent, body: { permission: 'edit' } }, { ...byAgent, body: {} }, f.agent, {}],
+  createSession: [byAgent, { ...byAgent, body: { agent_id: f.id } }, f.session, f.agent],
+  agentReply: [
+    { ...byThread, body: { text: '完成了', author: '助手' } },
+    { ...byThread, body: { author: '助手' } },
+    { ...f.message, role: 'agent', status: null },
+    {},
+  ],
   getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail] }, f.thread],
   patchThread: [{ ...byThread, body: { unread: false } }, { ...byThread, body: {} }, f.thread, {}],
 };
@@ -92,6 +119,8 @@ it.each([
   ['restoreItem', 'POST', 'items/:item_id/restore'],
   ['listVersions', 'GET', 'items/:item_id/versions'],
   ['createVersion', 'POST', 'items/:item_id/versions'],
+  ['createSession', 'POST', 'agents/:agent_id/sessions'],
+  ['patchAgent', 'PATCH', 'agents/:agent_id'],
   ['getThread', 'GET', 'threads/:thread_id'],
   ['patchThread', 'PATCH', 'threads/:thread_id'],
 ] as const)('%s requires both work and resource ID', (name, method, suffix) => {
@@ -100,6 +129,49 @@ it.each([
   const { id: workId, ...resourceOnly } = examples[name][0].params;
   for (const incomplete of [{ id: workId }, resourceOnly]) {
     expect(route.request.safeParse({ ...examples[name][0], params: incomplete }).success).toBe(false);
+  }
+});
+it('requires Bearer authentication only for the agent reply route', () => {
+  for (const name of Object.keys(rest) as Endpoint[]) {
+    expect(rest[name].auth).toBe(name === 'agentReply' ? 'bearer' : 'cookie');
+  }
+  expect([rest.agentReply.method, rest.agentReply.path]).toEqual([
+    'POST',
+    '/api/agent/works/:id/threads/:thread_id/replies',
+  ]);
+  expect([rest.createAgent.method, rest.createAgent.path]).toEqual(['POST', '/api/works/:id/agents']);
+});
+it('accepts a rename, an empty session body and a reply from the main agent', () => {
+  expect(rest.patchAgent.request.safeParse({ ...byAgent, body: { name: '助手' } }).success).toBe(true);
+  expect(rest.createSession.request.safeParse({ ...byAgent, body: {} }).success).toBe(true);
+  expect(rest.agentReply.request.safeParse({ ...byThread, body: { text: '完成了' } }).success).toBe(true);
+});
+it('allows text alone or multiple selections and rejects server-owned fields', () => {
+  const accepts = (selections: unknown[]) =>
+    rest.createMessage.request.safeParse({ params, body: { ...messageBody, selections } }).success;
+  const element = { ...selectionInput, kind: 'element', item_id: f.item.id };
+  expect(accepts([])).toBe(true);
+  expect(accepts([element, selectionInput])).toBe(true);
+  for (const invalid of [
+    { ...selectionInput, kind: 'element' },
+    { ...selectionInput, kind: 'point' },
+    { ...selectionInput, item_id: f.id },
+    { ...element, version_id: f.id },
+    { ...element, norm_rect_json: null },
+    { ...element, image_refs_json: [] },
+  ]) {
+    expect(accepts([invalid])).toBe(false);
+  }
+});
+it('checks stroke data on creation and when reading a snapshot', () => {
+  for (const [data_json, valid] of [
+    [f.stroke, true],
+    [{}, false],
+  ] as const) {
+    const body = { kind: 'stroke', data_json };
+    expect(rest.createItem.request.safeParse({ params, body }).success).toBe(valid);
+    const items = [{ ...summary, ...body, current_version: null }];
+    expect(rest.getWork.response.safeParse({ ...examples.getWork[2], items }).success).toBe(valid);
   }
 });
 it('allows listing and creating works without options', () => {

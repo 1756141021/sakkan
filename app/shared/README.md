@@ -6,10 +6,10 @@
 | --- | --- | --- |
 | 埠號、縮圖尺寸、角色及種類 | `constants.ts` | 前後端及 Vite 設定共用 |
 | 作品、清單、原檔、agent、session | `schemas/work.ts` | `workSchema`（`Work`）、`workSummarySchema`（`WorkSummary`）、`fileSchema`（`FileRecord`）、`agentSchema`（`Agent`）、`sessionSchema`（`Session`） |
-| 物件、版本、來源關係、圖層 | `schemas/item.ts` | `itemSchema`、`versionSchema`、`lineageSchema`、`imageLayerSchema` |
-| 對話、訊息、選區、歷史 | `schemas/discussion.ts`、`schemas/history.ts` | `threadSchema`、`messageSchema`、`selectionSchema`、`historyEntrySchema` |
+| 物件、版本、來源關係、圖層及標註 | `schemas/item.ts`、`schemas/stroke.ts` | `itemSchema`、`versionSchema`、`lineageSchema`、`imageLayerSchema`、`strokeDataSchema`（`StrokeData`） |
+| 對話、訊息、選區、歷史 | `schemas/discussion.ts`、`schemas/history.ts` | `threadSchema`、`threadSummarySchema`（`ThreadSummary`）、`messageSchema`、`selectionSchema`、`historyEntrySchema` |
 | SSE 與資料表 events | `events.ts` | `eventSchema` 驗證 `{seq,type,payload}`；`eventRowSchema` 驗證解碼後的儲存資料 |
-| REST | `rest/index.ts`；依功能拆至 `works.ts`、`canvas.ts`、`media.ts`、`discussion.ts` | `rest.<名稱>` 提供 `method`、含 `/api` 的 `path`、`request`、`response`；型別使用 `RequestOf<'patchItem'>` 等 |
+| REST | `rest/index.ts`；依功能拆至 `works.ts`、`canvas.ts`、`media.ts`、`discussion.ts`、`agents.ts` | `rest.<名稱>` 提供 `method`、含 `/api` 的 `path`、`auth`、`request`、`response`；型別使用 `RequestOf<'patchItem'>` 等 |
 
 REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的部分。路由從框架請求中只取契約宣告的欄位；例如只從 HTTP 標頭取 `last-event-id`。錯誤的 `rev` 回 `rest.patchItem.errors[409]`（`{latest: Item}`）。路徑和查詢中的整數可傳字串；解析後為數字。
 
@@ -17,8 +17,14 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 物件路徑 `/api/works/:id/items/:item_id` 中，`id` 是作品，`item_id` 是物件。`patchItem`（PATCH）可傳 `{rev, current_version_id}` 切換版本；`archiveItem`（DELETE）封存，`restoreItem`（POST 到 `/restore`）還原。同一物件的 `/versions` 用 GET（`listVersions`）取得按 `num` 遞增的 `Version[]`，用 POST（`createVersion`）新增版本。`getThread` 和 `patchThread` 則在 `/api/works/:id/threads/:thread_id` 讀取、修改指定作品的對話。
 
+`kind: 'stroke'` 的 `data_json` 以 `strokeDataSchema` 驗證：`tool` 可為 `pen`、`ellipse`、`arrow`、`text`，`color` 為非空字串，`width` 為正數，`points` 是依序排列的 x、y 座標對，各值介於 0 和 1（含）之間。`tool: 'text'` 必填非空 `text`，其他工具不接受 `text`。`patchItem` 不帶 `kind`，伺服器須用儲存的物件種類檢查更新後的資料。
+
+`createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`createSession`（POST 至同一 agent 的 `/sessions`）不用帶 `body`，也可給 `{}`，回傳 `Session`。
+
+`agentReply`（POST `/api/agent/works/:id/threads/:thread_id/replies`）要有 `text`，代 subagent 回覆時可附 `author`，回傳 `Message`。路由的 `auth` 欄位供伺服器選擇驗證方式：`agentReply` 為 `bearer`，只認 `Authorization: Bearer <token>`；其他端點為 `cookie`。
+
 `putCover` 送原始 PNG 位元組（`body: Uint8Array`），回 `{ok: true}`；`getCover` 取回 WebP 位元組。`getBlob`、`getThumb` 的 `params` 都要帶作品 `id` 及原檔 `sha`，縮圖另帶 `size`；`fileSchema.rel_path` 的值相對於作品資料夾，新原檔以 `/` 分隔，讀取時也支援舊作品的 `\`。
 
-表欄位使用 snake_case；`*_json` 在共用介面中是解碼後的 JSON，布林欄位使用 `boolean`。`getWork` 回傳活躍物件的畫布欄位與 `current_version` 摘要，不包含原圖。上傳的檔案／剪貼簿圖片在 multipart 解碼後以 `Uint8Array` 驗證；URL 只接受 HTTP(S)。留言選區的 `screenshot` 是 PNG data URL，保存後回應中的 `screenshot_blob` 是 SHA-256。空白處留言傳空的 `selections`。下載的回應驗證二進位內容，SSE 回應逐個事件驗證。
+表欄位使用 snake_case；`*_json` 在共用介面中是解碼後的 JSON，布林欄位使用 `boolean`。`getWork` 回傳活躍物件的畫布欄位與 `current_version` 摘要，不包含原圖。快照的 `threads: ThreadSummary[]` 每串比 `Thread` 多 `agent_id` 和 `state`：`waiting` 表示最近的使用者留言排隊中，`working` 表示處理中，`replied` 表示最後一則是 agent 的回覆。上傳的檔案／剪貼簿圖片在 multipart 解碼後以 `Uint8Array` 驗證；URL 只接受 HTTP(S)。`createMessage.body.selections` 的每個選區都要給 `world_rect_json` 和 PNG data URL `screenshot`。整張圖用 `kind: 'element'` 並填 `item_id`；畫區用 `kind: 'area'` 且省略 `item_id`；空白處留言用 `selections: []`。`version_id`、`norm_rect_json`、`image_refs_json` 由伺服器計算，只能從回應取得；保存後的 `screenshot_blob` 是 SHA-256。下載的回應驗證二進位內容，SSE 回應逐個事件驗證。
 
-從 `app/` 執行 `pnpm dev` 或 `pnpm build` 會先編譯 shared；`pnpm -r typecheck` 和 `pnpm -r test` 可直接讀原始碼。
+從 `app/` 執行 `pnpm dev` 或 `pnpm build` 會先編譯 shared。型別檢查和 shared 自己的測試讀原始碼；改過契約後先執行 `pnpm --filter @parallel/shared build`，再執行 `pnpm -r test`，讓 server 和 web 測到更新後的執行檔。

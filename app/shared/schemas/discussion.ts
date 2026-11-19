@@ -13,6 +13,12 @@ export const threadSchema = z.strictObject({
 });
 export type Thread = z.infer<typeof threadSchema>;
 
+export const threadSummarySchema = threadSchema.extend({
+  agent_id: id,
+  state: z.enum(['waiting', 'working', 'replied']),
+});
+export type ThreadSummary = z.infer<typeof threadSummarySchema>;
+
 const messageFields = { id, thread_id: id, author: label.nullable(), text: label, created_at: timestamp };
 export const messageStatus = z.enum(MESSAGE_STATUSES);
 export const messageSchema = z.discriminatedUnion('role', [

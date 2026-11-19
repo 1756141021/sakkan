@@ -1,18 +1,23 @@
 import { z } from 'zod';
 import { seqSchema } from '../events.js';
 import { id } from '../schemas/common.js';
+import { threadSummarySchema } from '../schemas/discussion.js';
+import { validateStrokeData } from '../schemas/stroke.js';
 import { itemSchema, versionSchema } from '../schemas/item.js';
 import { agentSchema, sessionSchema, workSchema, workSummarySchema } from '../schemas/work.js';
 import { endpoint, idRequest, okResponse } from './base.js';
 
 const currentVersion = versionSchema.pick({ blob_sha: true, mime: true, num: true, width: true, height: true });
-const itemSummary = itemSchema
+const itemSummary = z
+  .strictObject(itemSchema.shape)
   .omit({ created_at: true, updated_at: true, archived_at: true, work_id: true })
-  .extend({ current_version: currentVersion.nullable() });
+  .extend({ current_version: currentVersion.nullable() })
+  .superRefine(validateStrokeData);
 const snapshot = z.strictObject({
   work: workSchema,
   agents: z.array(agentSchema),
   sessions: z.array(sessionSchema),
+  threads: z.array(threadSummarySchema),
   items: z.array(itemSummary),
   seq: seqSchema,
 });

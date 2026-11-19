@@ -7,9 +7,11 @@ const screenshot = z
   .string()
   .startsWith(pngPrefix)
   .refine((s) => z.base64().min(1).safeParse(s.slice(pngPrefix.length)).success);
-const selectionInput = selectionSchema
-  .omit({ id: true, message_id: true, screenshot_blob: true })
-  .extend({ screenshot });
+const selectionFields = selectionSchema.pick({ world_rect_json: true }).extend({ screenshot });
+const selectionInput = z.discriminatedUnion('kind', [
+  selectionFields.extend({ kind: z.literal('area') }),
+  selectionFields.extend({ kind: z.literal('element'), item_id: selectionSchema.shape.item_id.unwrap() }),
+]);
 const anchor = threadSchema.pick({ anchor_x: true, anchor_y: true });
 const createMessage = anchor.extend({
   session_id: threadSchema.shape.session_id,
@@ -18,8 +20,11 @@ const createMessage = anchor.extend({
 });
 const messageDetail = z.strictObject({ message: messageSchema, selections: z.array(selectionSchema) });
 const threadDetail = z.strictObject({ thread: threadSchema, messages: z.array(messageDetail) });
-const threadPath = '/api/works/:id/threads/:thread_id';
+const threadResource = '/works/:id/threads/:thread_id';
+const threadPath = `/api${threadResource}` as const;
 const threadRequest = idRequest.extend({ params: idRequest.shape.params.extend({ thread_id: threadSchema.shape.id }) });
+const replyFields = messageSchema.options[1].shape;
+const replyBody = z.strictObject({ text: replyFields.text, author: replyFields.author.unwrap().optional() });
 const patchThread = anchor
   .extend({ unread: threadSchema.shape.unread })
   .partial()
@@ -30,6 +35,13 @@ export const discussionEndpoints = {
     '/api/works/:id/messages',
     idRequest.extend({ body: createMessage }),
     messageDetail.extend({ thread: threadSchema }),
+  ),
+  agentReply: endpoint(
+    'POST',
+    `/api/agent${threadResource}/replies`,
+    threadRequest.extend({ body: replyBody }),
+    messageSchema,
+    'bearer',
   ),
   getThread: endpoint('GET', threadPath, threadRequest, threadDetail),
   patchThread: endpoint('PATCH', threadPath, threadRequest.extend({ body: patchThread }), threadSchema),

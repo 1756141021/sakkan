@@ -8,10 +8,12 @@ import {
   agentSchema,
   sessionSchema,
   itemSchema,
+  strokeDataSchema,
   versionSchema,
   lineageSchema,
   imageLayerSchema,
   threadSchema,
+  threadSummarySchema,
   messageSchema,
   selectionSchema,
   historyEntrySchema,
@@ -28,10 +30,12 @@ const records: [string, z.ZodType, unknown, unknown][] = [
   ['agents', agentSchema, f.agent, { ...f.agent, permission: 'admin' }],
   ['sessions', sessionSchema, f.session, { ...f.session, writer_mode: 'shared' }],
   ['items', itemSchema, f.item, { ...f.item, owner: 'agent:invalid' }],
+  ['stroke data', strokeDataSchema, f.stroke, { ...f.stroke, tool: 'line' }],
   ['versions', versionSchema, f.version, { ...f.version, blob_sha: f.id }],
   ['lineage', lineageSchema, f.lineage, { ...f.lineage, relation: 'similar' }],
   ['image_layers', imageLayerSchema, f.layer, { ...f.layer, opacity: 2 }],
   ['threads', threadSchema, f.thread, { ...f.thread, id: 'invalid' }],
+  ['thread summaries', threadSummarySchema, f.threadSummary, { ...f.threadSummary, state: 'queued' }],
   ['messages', messageSchema, f.message, { ...f.message, role: 'agent' }],
   ['selections', selectionSchema, f.selection, { ...f.selection, norm_rect_json: { x: 1, y: 0, w: 1, h: 1 } }],
   ['history', historyEntrySchema, f.history, { ...f.history, forward_json: undefined }],
@@ -52,6 +56,25 @@ it.each([
   const work = { ...f.work, opened_at: f.now, archived_at: f.now, viewport_json: { x: -5, y: 10, scale } };
   expect(workSchema.safeParse(work).success).toBe(valid);
 });
+it.each(['waiting', 'working', 'replied'])('validates thread state %s and requires its agent', (state) => {
+  expect(threadSummarySchema.safeParse({ ...f.threadSummary, state }).success).toBe(true);
+  expect(threadSummarySchema.safeParse({ ...f.thread, state }).success).toBe(false);
+});
+it.each([
+  [{ ...f.stroke, tool: 'ellipse' }, true],
+  [{ ...f.stroke, tool: 'arrow' }, true],
+  [{ ...f.stroke, tool: 'text', text: '陰影' }, true],
+  [{ ...f.stroke, tool: 'text' }, false],
+  [{ ...f.stroke, text: '陰影' }, false],
+  [{ ...f.stroke, color: '' }, false],
+  [{ ...f.stroke, width: 0 }, false],
+  [{ ...f.stroke, points: [0] }, false],
+  [{ ...f.stroke, points: [-0.1, 1] }, false],
+  [{ ...f.stroke, points: [0, 1.1] }, false],
+] as const)('checks stroke data %o', (data_json, valid) => {
+  expect(strokeDataSchema.safeParse(data_json).success).toBe(valid);
+  expect(itemSchema.safeParse({ ...f.item, kind: 'stroke', data_json }).success).toBe(valid);
+});
 // Reject absolute paths in both conventions, regardless of the OS running the test.
 it.each(['../a.png', win32.join('C:\\', 'images', 'a.png'), posix.join('/', 'images', 'a.png'), 'images/../a.png'])(
   'rejects non-local rel_path %s',
@@ -70,6 +93,7 @@ const payloads = {
   'message.created': f.message,
   'message.status': { id: f.id, status: 'resolved' },
   'session.updated': f.session,
+  'agent.updated': f.agent,
   'agent.status': { agent_id: f.id, status: 'working' },
   'snapshot.reset': {},
 } satisfies Record<(typeof eventNames)[number], unknown>;
