@@ -9,6 +9,7 @@ import { Backdrop } from './canvas/Backdrop';
 import { flushBackground, useBackgroundDraft } from './api/background';
 import { cover, flushView, history, remove, run, select, start, useSpace } from './api/workspace';
 import { canvasShortcuts } from './canvas/shortcuts';
+import { escapeComments } from './comments/state';
 import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
 import { Toast } from './ui/components';
@@ -21,6 +22,14 @@ function App() {
     const prevent = (e: Event) => e.preventDefault();
     const keys = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === 'Escape' && !document.querySelector('.work-list,.rename,.background-menu')) {
+        const closed = escapeComments();
+        if (closed) {
+          if (closed === 'draft') select(null);
+          e.preventDefault();
+          return;
+        }
+      }
       if (
         e.target instanceof Element &&
         (e.target.closest('input,textarea,select') || (e.target instanceof HTMLElement && e.target.isContentEditable))

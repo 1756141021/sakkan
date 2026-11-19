@@ -2,7 +2,7 @@ import {
   imageBackground,
   rest,
   workSchema,
-  type Agent,
+  eventSchema,
   type CanvasEvent,
   type Endpoint,
   type Item,
@@ -10,19 +10,20 @@ import {
 } from '@parallel/shared';
 import { illustration, item, studyNames, uid, version, work } from './fixtures';
 
+import { agents, commentDispatch, commentSnapshot, seedComments } from './mockComments';
 const works = [work('山海之間 · 色彩研究'), work('林地光影'), work('霧港的午後'), work('夜行速寫'), work('海岸構圖')];
 const items = new Map<string, Item>(),
   versions = new Map<string, Version[]>(),
   media = new Map<string, string>(),
   covers = new Map<string, string>();
-const agents: Agent[] = [];
+
 const seq = new Map<string, number>(),
   subscribers = new Map<string, Set<(e: CanvasEvent) => void>>();
 const undo = new Map<string, Item[][]>(),
   redo = new Map<string, Item[][]>();
 const stamp = () => new Date().toISOString();
 const fixture = new URLSearchParams(location.search).get('fixture');
-const count = fixture === '500' ? 500 : fixture === 'six' ? 6 : 0;
+const count = fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : 0;
 works.forEach((w, i) => {
   w.updated_at = new Date(Date.now() - i * 3610000).toISOString();
 });
@@ -52,6 +53,8 @@ for (let i = 0; i < count; i++) {
   media.set(sha, illustration(index));
   items.set(t.id, t);
 }
+const first = items.values().next().value;
+seedComments(works[0].id, fixture, first?.id, first?.current_version_id);
 function records(id: string) {
   return [...items.values()].filter((t) => t.work_id === id);
 }
@@ -92,13 +95,28 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
   const { id, item_id } = (input as { params: { id: string; item_id?: string } }).params;
   const w = works.find((row) => row.id === id)!;
   const t = item_id ? items.get(item_id) : undefined;
+  const comment = await commentDispatch(
+    key,
+    input,
+    id,
+    (e) => {
+      const n = (seq.get(id) ?? 0) + 1;
+      seq.set(id, n);
+      const event = eventSchema.parse({ ...e, seq: n });
+      subscribers.get(id)?.forEach((fn) => fn(event));
+    },
+    async (url) => {
+      const bytes = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
+      return (await storeImage(bytes, 'image/png')).sha;
+    },
+  );
+  if (comment !== undefined) return comment;
   switch (key) {
     case 'getWork':
       w.opened_at = stamp();
       return {
         work: strip(w),
-        agents: agents.filter((a) => a.work_id === id),
-        sessions: [],
+        ...commentSnapshot(id),
         seq: seq.get(id) ?? 0,
         items: records(id)
           .filter((t) => !t.archived_at)

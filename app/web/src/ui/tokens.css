@@ -14,6 +14,16 @@
   --accent: #7fb2ff;
   --accent-fill: rgba(127, 178, 255, 0.12);
   --accent-fill-drawing: rgba(127, 178, 255, 0.14);
+  --tag-bg: rgba(127, 178, 255, 0.16);
+  --tag-text: #cfe0ff;
+  --mark-text: #0c1a33;
+  --bubble-bg: #1b1d22;
+  --bubble-line: rgba(255, 255, 255, 0.12);
+  --bubble-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --send-ink: #16171a;
+  --claude-name: #f0a96a;
+  --pi-name: #6cc79a;
+  --size-input: 15px;
   --danger: #ff4d4f;
   --av-user: linear-gradient(140deg, #ffd6e6, #f29bbd);
   --av-user-text: #4a1530;

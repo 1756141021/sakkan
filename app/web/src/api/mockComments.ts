@@ -1,0 +1,193 @@
+import {
+  rest,
+  type Agent,
+  type CanvasEvent,
+  type Endpoint,
+  type Message,
+  type ResponseOf,
+  type Session,
+  type Thread,
+  type ThreadSummary,
+} from '@parallel/shared';
+import { uid } from './fixtures';
+import { agentNames, newSessionTitle } from '../comments/model';
+const stamp = () => new Date().toISOString();
+type Detail = ResponseOf<'getThread'>;
+type Emit = (e: CanvasEvent) => void;
+type StoreScreenshot = (url: string) => Promise<string>;
+export const agents: Agent[] = [];
+const sessions: Session[] = [],
+  details: Detail[] = [];
+function addAgent(work_id: string, kind: Agent['kind'], name: string) {
+  const a: Agent = {
+    id: uid(),
+    work_id,
+    kind,
+    name,
+    model: null,
+    permission: 'edit',
+    avatar_blob: null,
+    created_at: stamp(),
+  };
+  agents.push(a);
+  return a;
+}
+function addSession(agent_id: string, title = newSessionTitle) {
+  const s: Session = {
+    id: uid(),
+    agent_id,
+    title,
+    native_session_id: null,
+    lease_id: null,
+    writer_mode: 'idle',
+    created_at: stamp(),
+    updated_at: stamp(),
+  };
+  sessions.push(s);
+  return s;
+}
+function addThread(work_id: string, session_id: string, anchor_x: number, anchor_y: number) {
+  const thread: Thread = {
+    id: uid(),
+    work_id,
+    session_id,
+    anchor_x,
+    anchor_y,
+    unread: false,
+    created_at: stamp(),
+    updated_at: stamp(),
+  };
+  const detail: Detail = { thread, messages: [] };
+  details.push(detail);
+  return detail;
+}
+function userMessage(thread_id: string, text: string): Message {
+  return { id: uid(), thread_id, role: 'user', author: null, status: 'queued', text, created_at: stamp() };
+}
+function reply(d: Detail, text: string) {
+  const m: Message = {
+    id: uid(),
+    thread_id: d.thread.id,
+    role: 'agent',
+    status: null,
+    author: null,
+    text,
+    created_at: stamp(),
+  };
+  d.messages.push({ message: m, selections: [] });
+  d.thread.unread = true;
+  return m;
+}
+export function seedComments(id: string, fixture: string | null, item_id?: string, version_id?: string | null) {
+  if (!['threads', '500', 'six'].includes(fixture ?? '')) return;
+  const a = addAgent(id, 'claude-code', agentNames['claude-code']),
+    b = addAgent(id, 'pi', agentNames.pi);
+  for (let i = 0; i < (fixture === '500' ? 20 : 3); i++) {
+    const s = addSession(i % 2 ? b.id : a.id, ['山稜色稿', '配色檢查', '立繪草稿'][i % 3]);
+    if (fixture === 'six') continue;
+    const d = addThread(id, s.id, 405 + (i % 3) * 291, 122 + Math.floor(i / 3) * 86),
+      m = userMessage(d.thread.id, '請看看山稜和天空的交界。');
+    const r = { x: 190, y: 166, w: 120, h: 65 };
+    d.messages.push({
+      message: m,
+      selections: [
+        {
+          id: uid(),
+          message_id: m.id,
+          kind: 'area',
+          item_id: item_id ?? null,
+          version_id: version_id ?? null,
+          world_rect_json: r,
+          norm_rect_json: null,
+          screenshot_blob: '0'.repeat(64),
+          image_refs_json: [],
+        },
+      ],
+    });
+    if (m.role === 'user' && i % 3 !== 0) m.status = i % 3 === 1 ? 'claimed' : 'resolved';
+    if (i % 3 === 2) reply(d, '可以保留遠山的冷色，讓近處輪廓更清楚。');
+  }
+}
+export function commentSnapshot(id: string) {
+  const own = agents.filter((a) => a.work_id === id);
+  return {
+    agents: own,
+    sessions: sessions.filter((s) => own.some((a) => a.id === s.agent_id)),
+    threads: details
+      .filter((d) => d.thread.work_id === id)
+      .map((d) => {
+        const m = d.messages.at(-1)?.message;
+        const state: ThreadSummary['state'] =
+          m?.role === 'agent' ? 'replied' : m?.status === 'claimed' ? 'working' : 'waiting';
+        return { ...d.thread, agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id, state };
+      }),
+  };
+}
+function notify(d: Detail, s: Session, m: Message, emit: Emit) {
+  s.updated_at = stamp();
+  d.thread.updated_at = s.updated_at;
+  emit({ seq: 0, type: 'session.updated', payload: s });
+  emit({ seq: 0, type: 'thread.updated', payload: d.thread });
+  emit({ seq: 0, type: 'message.created', payload: m });
+}
+function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
+  if (m.role !== 'user') return;
+  setTimeout(() => {
+    m.status = 'claimed';
+    emit({ seq: 0, type: 'message.status', payload: { id: m.id, status: 'claimed' } });
+  }, 1200);
+  setTimeout(() => {
+    m.status = 'resolved';
+    notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit);
+  }, 3200);
+}
+export async function commentDispatch(key: Endpoint, input: unknown, id: string, emit: Emit, store: StoreScreenshot) {
+  switch (key) {
+    case 'createAgent': {
+      const { body } = rest.createAgent.request.parse(input);
+      const a = addAgent(id, body.kind, body.name);
+      emit({ seq: 0, type: 'agent.updated', payload: a });
+      return a;
+    }
+    case 'createSession': {
+      const { params } = rest.createSession.request.parse(input);
+      const s = addSession(params.agent_id);
+      emit({ seq: 0, type: 'session.updated', payload: s });
+      return s;
+    }
+    case 'getThread':
+      return details.find((d) => d.thread.id === rest.getThread.request.parse(input).params.thread_id);
+    case 'patchThread': {
+      const { params, body } = rest.patchThread.request.parse(input);
+      const d = details.find((d) => d.thread.id === params.thread_id)!;
+      Object.assign(d.thread, body, { updated_at: stamp() });
+      emit({ seq: 0, type: 'thread.updated', payload: d.thread });
+      return d.thread;
+    }
+    case 'createMessage': {
+      const { body } = rest.createMessage.request.parse(input),
+        s = sessions.find((s) => s.id === body.session_id)!;
+      const d = details.find((d) => d.thread.session_id === s.id) ?? addThread(id, s.id, body.anchor_x, body.anchor_y);
+      const message = userMessage(d.thread.id, body.text);
+      if (!d.messages.length && s.title === newSessionTitle) s.title = Array.from(body.text).slice(0, 16).join('');
+      const selections = await Promise.all(
+        body.selections.map(async (sel) => ({
+          kind: sel.kind,
+          world_rect_json: sel.world_rect_json,
+          id: uid(),
+          message_id: message.id,
+          item_id: sel.kind === 'element' ? sel.item_id : null,
+          version_id: null,
+          norm_rect_json: null,
+          image_refs_json: [],
+          screenshot_blob: await store(sel.screenshot),
+        })),
+      );
+      d.messages.push({ message, selections });
+      d.thread.unread = false;
+      notify(d, s, message, emit);
+      simulateAgent(d, s, message, emit);
+      return { message, selections, thread: d.thread };
+    }
+  }
+}

@@ -66,7 +66,8 @@ export function Works() {
       } else if (!(e.target as Element).closest('.work-context')) setMenu(null);
     }
     function esc(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (open && e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
         if (menu) setMenu(null);
         else close();
       }
@@ -77,7 +78,7 @@ export function Works() {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', esc);
     };
-  }, [menu, editing]);
+  }, [open, menu, editing]);
   if (!current) return null;
   const choose = (id: string) => {
     close();

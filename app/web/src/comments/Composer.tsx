@@ -1,0 +1,92 @@
+import { run } from '../api/workspace';
+import { Editor } from '../canvas/Editor';
+import type { Scene, Tile, View } from '../canvas/geometry';
+import { canvasShortcuts } from '../canvas/shortcuts';
+import { Panel } from '../ui/components';
+import { AgentMenu } from './AgentMenu';
+import { CommentInput } from './Input';
+import { Floating } from './Floating';
+import { sendDraft } from './sendDraft';
+import { bounds, owner, screenRect, selectionLabel, type Mark, type Rect, type Size } from './model';
+import { editDraft, useComments } from './state';
+export function MarkBox({ n, r, view, mode }: { n: number; r: Rect; view: View; mode: string }) {
+  const b = screenRect(r, view),
+    pad = mode === 'element' ? 4 : 0;
+  return (
+    <div
+      className={'comment-mark ' + mode}
+      style={{ left: b.x - pad, top: b.y - pad, width: b.w + 2 * pad, height: b.h + 2 * pad }}
+    >
+      <b>#{n}</b>
+    </div>
+  );
+}
+function currentMark(mark: Mark, items: Tile[]) {
+  const tile = mark.kind === 'element' && items.find((t) => t.id === mark.item_id);
+  return tile ? { ...mark, world_rect_json: bounds(tile) } : mark;
+}
+export function Composer({
+  scene,
+  ordered,
+  view,
+  size,
+  t,
+}: {
+  scene: Scene;
+  ordered: Tile[];
+  view: View;
+  size: Size;
+  t?: Tile;
+}) {
+  const draft = useComments((s) => s.draft),
+    drawing = useComments((s) => s.drawing),
+    sending = useComments((s) => s.sending);
+  const marks =
+    draft?.marks
+      .filter((m) => m.kind !== 'element' || scene.items.some((t) => t.id === m.item_id))
+      .map((m) => currentMark(m, scene.items)) ?? [];
+  const anchor = marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
+  const send = () => run(() => sendDraft(marks, ordered));
+  return (
+    <>
+      {marks.map((m, i) => (
+        <MarkBox
+          key={i}
+          r={m.world_rect_json}
+          n={i + 1}
+          view={view}
+          mode={m.kind === 'element' && m.item_id === t?.id ? 'handles' : m.kind}
+        />
+      ))}
+      {drawing && <MarkBox n={marks.length + 1} r={drawing} view={view} mode="drawing" />}
+      {anchor && !drawing && (
+        <Floating rect={screenRect(anchor, view)} size={size}>
+          {draft && (
+            <Panel className="composer" aria-label="留言框">
+              <AgentMenu scene={scene} target={draft.target} />
+              {marks.length > 0 && (
+                <div className="comment-tags">
+                  {marks.map((m, i) => (
+                    <span key={i}>
+                      {selectionLabel(i + 1, m.kind, owner(m, ordered) ?? scene.items.find((t) => t.id === m.item_id))}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <CommentInput
+                focusKey={draft.point}
+                value={draft.text}
+                onChange={(text) => editDraft({ text })}
+                onSend={send}
+                disabled={!draft.target.agentId || sending}
+                placeholder={marks.length ? '這裡哪裡要改？' : '想跟 agent 說什麼？'}
+                hint={`Enter 送出　${canvasShortcuts().addLabel}＋右鍵 加選`}
+              />
+            </Panel>
+          )}
+          {t && <Editor key={t.id} scene={scene} t={t} />}
+        </Floating>
+      )}
+    </>
+  );
+}

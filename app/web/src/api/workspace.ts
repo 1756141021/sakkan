@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@parallel/shared';
 import { flushBackground } from './background';
+import { commentEvent } from './commentEvents';
+import { resetComments, useComments } from '../comments/state';
 import { api, events } from './client';
 import { initialView, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
@@ -107,7 +109,16 @@ function receive(id: string, e: CanvasEvent) {
   const scene = get().scene;
   if (scene?.work.id !== id) return;
   set({ scene: { ...scene, seq: e.seq } });
-  if (e.type === 'snapshot.reset' || e.type === 'version.created') return run(() => reload(id));
+  if (e.type === 'snapshot.reset' || e.type === 'message.status') {
+    if (useComments.getState().threadId) useComments.setState((s) => ({ revision: s.revision + 1 }));
+    return run(() => reload(id));
+  }
+  if (e.type === 'version.created') return run(() => reload(id));
+  const comments = commentEvent(scene, e);
+  if (comments) {
+    set({ scene: { ...comments, seq: e.seq } });
+    return;
+  }
   if (e.type === 'work.updated') {
     if (scene.work.rev <= e.payload.rev) set({ scene: { ...scene, work: e.payload, seq: e.seq } });
     run(lists);
@@ -141,6 +152,7 @@ export async function openWork(id: string) {
     }
     const scene = await api('getWork', { params: { id } });
     stopEvents?.();
+    resetComments();
     set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
     stopEvents = events(id, scene.seq, (e) => receive(id, e));
     await lists();

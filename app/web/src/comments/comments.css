@@ -1,0 +1,321 @@
+.comment-stack {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 8px;
+}
+.comment-stack .editor {
+  position: relative;
+  z-index: auto;
+}
+.composer,
+.thread-card {
+  padding: 10px;
+  min-width: 0;
+}
+.composer {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+}
+.comment-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-weight: bold;
+  line-height: 1;
+  font-size: var(--font-size-small);
+  user-select: none;
+}
+.av-user {
+  background: var(--av-user);
+  color: var(--av-user-text);
+}
+.av-claude-code {
+  background: var(--av-claude);
+  color: var(--av-claude-text);
+}
+.av-pi {
+  background: var(--av-pi);
+  color: var(--av-pi-text);
+}
+.agent-trigger,
+.thread-card header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-small);
+}
+.agent-trigger {
+  max-width: 100%;
+  padding: 3px 7px 3px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--hover-strong);
+  border: 1px solid var(--line);
+}
+.agent-trigger span:not(.comment-avatar),
+.agent-menu button > span:not(.comment-avatar) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comment-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.comment-tags span {
+  background: var(--tag-bg);
+  color: var(--tag-text);
+  font-size: var(--size-xs);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+.comment-input {
+  display: block;
+  resize: none;
+  min-height: 36px;
+  max-height: 140px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 5px 0;
+  font-size: var(--size-input);
+  line-height: 1.55;
+}
+.comment-input::placeholder {
+  color: var(--text-faint);
+}
+.comment-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.comment-send {
+  height: 30px;
+  width: 30px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  color: var(--send-ink);
+  display: grid;
+  place-items: center;
+}
+.agent-picker {
+  position: relative;
+  min-width: 0;
+}
+.agent-menu,
+.agent-sub {
+  position: absolute;
+  padding: 4px;
+  z-index: 2;
+  border-radius: var(--radius-menu);
+  width: 178px;
+  animation: pop var(--menu-time) ease-out;
+}
+.agent-menu {
+  top: calc(100% + 4px);
+  left: 0;
+}
+.branch-row {
+  position: relative;
+}
+.agent-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 7px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  line-height: 1.15;
+}
+.branch-row > button > svg:last-child {
+  margin-left: auto;
+}
+.agent-menu button:hover,
+.agent-menu button:focus-visible {
+  background: var(--hover-strong);
+}
+.agent-menu .comment-avatar {
+  width: 22px;
+  height: 22px;
+}
+.agent-sub {
+  left: calc(100% + 9px);
+  top: -5px;
+  max-height: min(55vh, 360px);
+  overflow: auto;
+}
+.agent-sub.to-left {
+  left: auto;
+  right: calc(100% + 9px);
+}
+.agent-sub button {
+  height: 34px;
+}
+.agent-sub button[aria-pressed='true'] {
+  background: var(--active);
+}
+.comment-mark {
+  position: absolute;
+  pointer-events: none;
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-fill);
+}
+.comment-mark b {
+  position: absolute;
+  top: -22.5px;
+  left: -1.5px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--mark-text);
+  font-size: var(--size-xs);
+}
+.comment-mark.element {
+  border-style: solid;
+  background: transparent;
+}
+.comment-mark.handles {
+  border-color: transparent;
+  background: transparent;
+}
+.comment-mark.drawing {
+  background: var(--accent-fill-drawing);
+}
+.bubble-anchor {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+}
+.comment-bubble {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 2px;
+  border: 1.5px solid var(--bubble-line);
+  border-radius: 19px 19px 19px 0;
+  background: var(--bubble-bg);
+  box-shadow: var(--bubble-shadow);
+  touch-action: none;
+  transform-origin: bottom left;
+  animation: bubble-pop 220ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.comment-bubble .comment-avatar {
+  width: 32px;
+  height: 32px;
+  font-size: var(--size-md);
+  box-shadow: 0 0 0 2px var(--bubble-bg);
+}
+.comment-bubble .comment-avatar + .comment-avatar {
+  margin-left: -9px;
+}
+.comment-bubble .spinner {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+.reply-dot,
+.clock {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bubble-bg);
+}
+.reply-dot {
+  width: 11px;
+  height: 11px;
+  right: -1px;
+  top: -2px;
+  background: var(--danger);
+}
+.clock {
+  width: 10px;
+  height: 10px;
+  bottom: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  background: var(--glass);
+  color: var(--text-faint);
+}
+.thread-stack {
+  z-index: 3;
+}
+.thread-card header {
+  color: var(--text-soft);
+}
+.thread-messages {
+  margin: 8px 0;
+  max-height: 230px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.thread-messages article + article {
+  margin-top: 10px;
+}
+.thread-messages small {
+  color: var(--text-soft);
+}
+.thread-messages .author-claude-code {
+  color: var(--claude-name);
+}
+.thread-messages .author-pi {
+  color: var(--pi-name);
+}
+.thread-messages p {
+  margin: 2px 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.thread-reply {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.typing {
+  display: flex;
+  gap: 3px;
+  padding: 5px 0;
+}
+.typing i {
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: var(--text-soft);
+  animation: typing 1s infinite;
+}
+.typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes bubble-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

@@ -49,19 +49,21 @@ export const TileNode = memo(function TileNode({
   id,
   scale,
   selected,
+  captureImage,
 }: {
   t: Tile;
   id: string;
   scale: number;
   selected: boolean;
+  captureImage?: HTMLImageElement | null;
 }) {
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
     [palette] = useState(colors);
   const v = t.current_version,
     quality = resolution(t.w, scale, devicePixelRatio, selected);
-  const image = useImage(
-    v
+  const preview = useImage(
+    v && captureImage === undefined
       ? asset(quality === 'original' ? 'getBlob' : 'getThumb', {
           id,
           sha: v.blob_sha,
@@ -69,6 +71,7 @@ export const TileNode = memo(function TileNode({
         })
       : '',
   );
+  const image = captureImage ?? preview;
   return (
     <>
       <Group

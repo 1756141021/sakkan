@@ -1,29 +1,119 @@
 import type Konva from 'konva';
+import type { PointerEvent as UiPointer } from 'react';
+import { useEffect, useRef } from 'react';
 import { remove, run, select, viewport, useSpace } from '../api/workspace';
-import { zoom } from './geometry';
+import { beginDraft, useComments } from '../comments/state';
+import { bounds, box } from '../comments/model';
+import { world, zoom, type Point } from './geometry';
+import { canvasShortcuts } from './shortcuts';
 
-// M2 can extend this single entry point with a context gesture before selecting.
-export function press(e: Konva.KonvaEventObject<MouseEvent>, id: string) {
-  const stage = e.target.getStage();
-  if (!stage) return;
+type Gesture = {
+  pointerId: number;
+  start: Point;
+  at: Point;
+  tile?: string;
+  add: boolean;
+  drawing: boolean;
+  timer: ReturnType<typeof setTimeout>;
+};
+const point = (e: UiPointer) => ({ x: e.clientX, y: e.clientY });
+export function useContextGesture() {
+  const gesture = useRef<Gesture | null>(null);
+  const cancel = () => {
+    if (gesture.current) clearTimeout(gesture.current.timer);
+    gesture.current = null;
+    useComments.setState({ drawing: null });
+  };
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && gesture.current) {
+        e.preventDefault();
+        cancel();
+      }
+    };
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      document.removeEventListener('keydown', escape, true);
+      window.removeEventListener('blur', cancel);
+      cancel();
+    };
+  }, []);
+  const draw = (g: Gesture) => {
+    g.drawing = true;
+    useComments.setState({ drawing: box(g.start, world(g.at, useSpace.getState().view)) });
+  };
+  return {
+    down(e: UiPointer, stage: Konva.Stage | null) {
+      const keys = canvasShortcuts(),
+        context = keys.contextClick(e);
+      if (!stage || (!context && !(e.altKey && e.button === 0))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+      if (useComments.getState().sending) return;
+      const at = point(e),
+        tile = stage.getIntersection(at)?.findAncestor('.tile', true)?.id();
+      const g: Gesture = {
+        pointerId: e.pointerId,
+        at,
+        start: world(at, useSpace.getState().view),
+        tile,
+        add: keys.additive(e),
+        drawing: false,
+        timer: setTimeout(() => draw(g), 200),
+      };
+      gesture.current = g;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    move(e: UiPointer) {
+      const g = gesture.current;
+      if (!g || g.pointerId !== e.pointerId) return false;
+      const at = point(e),
+        start = g.start,
+        now = world(at, useSpace.getState().view);
+      g.at = at;
+      if (g.drawing || Math.hypot(now.x - start.x, now.y - start.y) * useSpace.getState().view.scale > 6) draw(g);
+      return true;
+    },
+    up(e: UiPointer) {
+      const g = gesture.current;
+      if (!g || g.pointerId !== e.pointerId) return;
+      const { scene, view } = useSpace.getState();
+      cancel();
+      if (!scene) return;
+      const r = box(g.start, world(point(e), view)),
+        t = scene.items.find((t) => t.id === g.tile);
+      if (g.drawing) {
+        r.w = Math.max(1 / view.scale, r.w);
+        r.h = Math.max(1 / view.scale, r.h);
+      }
+      select(!g.drawing && t ? t.id : null);
+      beginDraft(
+        scene,
+        g.start,
+        g.drawing
+          ? { kind: 'area', world_rect_json: r }
+          : t
+            ? { kind: 'element', item_id: t.id, world_rect_json: bounds(t) }
+            : null,
+        g.add,
+      );
+    },
+    cancel,
+  };
+}
+export function press(e: Konva.KonvaEventObject<PointerEvent>, id: string) {
   const tile = e.target.findAncestor('.tile', true);
   if (e.target.findAncestor('Transformer', true)) return;
-  const button = e.evt.button;
-  if (button === 2) {
-    e.evt.preventDefault();
-    if (tile) select(tile.id());
-    return;
-  }
-  if (button === 1) {
+  if (e.evt.button === 1) {
     e.evt.preventDefault();
     if (tile) run(() => remove(id, tile.id()));
-    return;
   }
-  if (button === 0) select(tile?.id() ?? null);
+  if (e.evt.button === 0) select(tile?.id() ?? null);
 }
 export function wheel(e: Konva.KonvaEventObject<WheelEvent>) {
   e.evt.preventDefault();
-  const stage = e.target.getStage(),
-    p = stage?.getPointerPosition();
+  const p = e.target.getStage()?.getPointerPosition();
   if (p) viewport(zoom(p, useSpace.getState().view, e.evt.deltaY));
 }

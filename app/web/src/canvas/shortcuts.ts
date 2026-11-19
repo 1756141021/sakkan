@@ -3,6 +3,9 @@ type Key = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shift
 export function canvasShortcuts(platform = navigator.platform) {
   const mac = /^mac/i.test(platform);
   return {
+    addLabel: mac ? '⌘' : 'Ctrl',
+    contextClick: (e: Pick<MouseEvent, 'button' | 'ctrlKey'>) => e.button === 2 || (mac && e.button === 0 && e.ctrlKey),
+    additive: (e: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>) => (mac ? e.metaKey : e.ctrlKey),
     undoLabel: mac ? '⌘Z' : 'Ctrl+Z',
     action(event: Key) {
       if (event.altKey) return null;
