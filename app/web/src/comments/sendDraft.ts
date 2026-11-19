@@ -1,10 +1,10 @@
 import { newSession, postMessage } from '../api/discussion';
 import { select, useSpace } from '../api/workspace';
-import type { Tile } from '../canvas/geometry';
+import type { Drawing } from '../canvas/pen/drawing';
 import { captureSelections } from './capture';
 import type { Mark } from './model';
 import { editDraft, useComments } from './state';
-export async function sendDraft(marks: Mark[], ordered: Tile[]) {
+export async function sendDraft(marks: Mark[], drawing: Drawing) {
   const { draft, sending } = useComments.getState();
   if (!draft || !draft.target.agentId || !draft.text.trim() || sending) return;
   const id = draft.workId,
@@ -12,7 +12,7 @@ export async function sendDraft(marks: Mark[], ordered: Tile[]) {
   const active = () => useSpace.getState().scene?.work.id === id;
   useComments.setState({ sending: true, menu: false });
   try {
-    const selections = await captureSelections(id, marks, ordered);
+    const selections = await captureSelections(id, marks, drawing);
     if (!active()) return;
     const session_id = draft.target.sessionId ?? (await newSession(id, agent_id)).id;
     if (!active()) return;

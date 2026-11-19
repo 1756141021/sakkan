@@ -412,6 +412,34 @@ button.danger:hover:enabled {
 .brushes {
   gap: 2px;
 }
+.surface.inking {
+  cursor: crosshair;
+}
+.pen-input {
+  position: absolute;
+  z-index: 4;
+  width: min(160px, 35vw);
+  font-size: var(--size-md);
+  background: var(--glass);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-thumb);
+}
+.brushes .pen-end {
+  margin-left: auto;
+}
+.brushes .icon[aria-pressed='true']:not(.pen-end),
+.weights button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--active);
+}
+.weights button {
+  border-radius: var(--radius-thumb);
+  padding: 2px 3px;
+}
+.swatches button[aria-pressed='true'] {
+  outline: 1px solid var(--text-strong);
+  outline-offset: 2px;
+}
 .swatches {
   gap: 5px;
   margin: 0 8px;

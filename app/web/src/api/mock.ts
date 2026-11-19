@@ -23,7 +23,8 @@ const undo = new Map<string, Item[][]>(),
   redo = new Map<string, Item[][]>();
 const stamp = () => new Date().toISOString();
 const fixture = new URLSearchParams(location.search).get('fixture');
-const count = fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : 0;
+const penFixture = fixture === 'pen' || fixture === 'ink200';
+const count = fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : penFixture ? 1 : 0;
 works.forEach((w, i) => {
   w.updated_at = new Date(Date.now() - i * 3610000).toISOString();
 });
@@ -43,7 +44,9 @@ for (let i = 0; i < count; i++) {
     h: 177,
     data_json: { name: studyNames[index] },
   });
+  if (penFixture) Object.assign(t, { x: 80, y: 100, w: 640, h: 450 });
   const v = version(t, sha);
+  if (penFixture) v.height = 450;
   t.current_version_id = v.id;
   versions.set(t.id, [v]);
   if (i === 0 && count === 6) {
@@ -54,7 +57,25 @@ for (let i = 0; i < count; i++) {
   items.set(t.id, t);
 }
 const first = items.values().next().value;
-seedComments(works[0].id, fixture, first?.id, first?.current_version_id);
+if (fixture === 'ink200' && first) {
+  for (let i = 0; i < 200; i++) {
+    const s = item(works[0].id, 'b' + String(i).padStart(3, '0'));
+    const x = (i % 20) / 20 + 0.006,
+      y = Math.floor(i / 20) / 10 + 0.015;
+    Object.assign(s, {
+      kind: 'stroke',
+      parent_id: first.id,
+      data_json: {
+        tool: 'pen',
+        color: '#ffd64a',
+        width: 3,
+        points: [x, y, x + 0.014, y + 0.02, x + 0.032, y + 0.015, x + 0.035, y + 0.05],
+      },
+    });
+    items.set(s.id, s);
+  }
+}
+seedComments(works[0].id, penFixture ? 'six' : fixture, first?.id, first?.current_version_id);
 function records(id: string) {
   return [...items.values()].filter((t) => t.work_id === id);
 }
@@ -184,12 +205,27 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
       break;
     }
     case 'archiveItem':
-    case 'restoreItem':
+    case 'restoreItem': {
+      const rows = records(id),
+        previous = t!.archived_at;
+      const next =
+        key === 'archiveItem'
+          ? new Date(
+              Math.max(Date.now(), ...rows.map((r) => (r.archived_at ? Date.parse(r.archived_at) + 1 : 0))),
+            ).toISOString()
+          : null;
+      const tree = [t!];
+      for (const parent of tree)
+        tree.push(...rows.filter((r) => r.parent_id === parent.id && r.archived_at === previous));
+      if (tree.some((r) => r.locked)) throw Error('物件已鎖定，請先解鎖');
       save(id);
-      t!.archived_at = key === 'archiveItem' ? stamp() : null;
-      t!.rev++;
+      for (const row of tree) {
+        row.archived_at = next;
+        row.rev++;
+      }
       result = t;
       break;
+    }
     case 'createItem': {
       const n = Object.assign(
         item(id, 'a' + items.size.toString(36).padStart(8, '0')),

@@ -11,9 +11,10 @@
 | 留言與對話 | `src/comments/Composer.tsx`、`AgentMenu.tsx`、`Bubble.tsx`、`Thread.tsx` | 在選區旁留言、指定 session、拖動氣泡、回覆和已讀；`src/api/commentEvents.ts` 套用即時事件 |
 | 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`，載入原圖或 1600 縮圖後逐區匯出 PNG，不含背景和選取工具 |
 | 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
+| 圖片標註 | `src/canvas/pen/` | `Brushes` 設定工具、顏色、粗細與各作品的顯示偏好；`usePenGesture` 建立圖片子物件；`Strokes` 在畫布和留言截圖使用相同的圖片比例座標 |
 | 背景 | `src/canvas/Backdrop.tsx`、`src/ui/BackgroundMenu.tsx`、`src/api/background.ts` | 固定背景、三種預覽、選圖與滑桿；放開 400ms 後儲存，切換或新建作品前先存回 |
 | 作品清單和共用介面 | `src/ui/Works.tsx`、`components.tsx`、`tokens.css` | 切換／搜尋／封存作品；圖示按鈕、面板、膠囊、提示與設計變數 |
 
 ## 手動操作 mock
 
-若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；正式模式忽略這些查詢參數。
+若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。`?fixture=pen` 提供一張可畫標註的原尺寸色稿，`?fixture=ink200` 在同一張圖上放 200 筆自由畫。選中圖片後，在編輯區點工具即可用左鍵畫；文字點一下輸入、Enter 確定，Esc 或再點工具離開。右鍵點筆畫可以改色、改粗細或刪除。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；正式模式忽略這些查詢參數。

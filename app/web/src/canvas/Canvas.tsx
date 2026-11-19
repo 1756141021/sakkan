@@ -1,109 +1,128 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import Konva from 'konva';
+import { useMemo } from 'react';
 import { Stage, Layer, Group } from 'react-konva';
-import { setCapture, useSpace, viewport } from '../api/workspace';
-import { captureCover } from './cover';
+import { useSpace } from '../api/workspace';
 import { DotGrid } from './DotGrid';
-import { useImageDrop } from './useImageDrop';
-import { byZ, isShown, visible, type Point, type Scene } from './geometry';
-import { press, useContextGesture, wheel } from './pointer';
+import { visible, type Scene, type Tile, type View } from './geometry';
+import { PenProvider, usePen } from './pen/settings';
+import { arrangeDrawing, type Drawing } from './pen/drawing';
+import { usePenGesture } from './pen/usePenGesture';
+import { screenPoint } from './pen/geometry';
+import { useContextGesture, wheel } from './pointer';
 import { TileNode } from './TileNode';
+import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
 import { Bubble } from '../comments/Bubble';
 import { ThreadCard } from '../comments/Thread';
 import { useComments } from '../comments/state';
+import type { Size } from '../comments/model';
 import '../comments/comments.css';
 
-function dimensions() {
-  return { width: window.innerWidth, height: window.innerHeight };
+type Pen = ReturnType<typeof usePenGesture>;
+function TextInput({ pen, t, view }: { pen: Pen; t?: Tile; view: View }) {
+  if (!pen.label || !t || t.id !== pen.label.tile.id) return null;
+  const at = screenPoint(pen.label.point, t, view);
+  return (
+    <input
+      key={`${pen.label.point.x}:${pen.label.point.y}`}
+      autoFocus
+      aria-label="標註文字"
+      className="pen-input"
+      style={{ left: at.x, top: at.y, color: pen.label.color }}
+      onBlur={pen.cancel}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          pen.commitText(e.currentTarget.value);
+        }
+      }}
+    />
+  );
 }
-export function Canvas({ scene }: { scene: Scene }) {
-  const [size, setSize] = useState(dimensions),
-    [dragging, setDragging] = useState(false);
-  const stage = useRef<Konva.Stage>(null),
-    pan = useRef<{ pointer: Point; origin: Point } | null>(null);
-  const mouse = useRef<Point>({ x: size.width / 2, y: size.height / 2 });
-  const view = useSpace((s) => s.view),
-    selected = useSpace((s) => s.selected),
-    fading = useSpace((s) => s.fading),
-    id = scene.work.id;
-  const gesture = useContextGesture(),
-    threadId = useComments((s) => s.threadId);
+function Overlays({
+  scene,
+  drawing,
+  t,
+  view,
+  size,
+}: {
+  scene: Scene;
+  drawing: Drawing;
+  t?: Tile;
+  view: View;
+  size: Size;
+}) {
+  const threadId = useComments((s) => s.threadId);
   const opened = scene.threads.find((t) => t.id === threadId),
     agent = scene.agents.find((a) => a.id === opened?.agent_id);
-  const selectedTile = scene.items.find((t) => t.id === selected);
-  const ordered = useMemo(() => {
-    const index = new Map(scene.items.map((t) => [t.id, t]));
-    return scene.items.filter((t) => t.kind !== 'group' && isShown(t, index)).sort(byZ);
-  }, [scene.items]);
-  useEffect(() => {
-    const resize = () => setSize(dimensions());
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, []);
-  const drop = useImageDrop(id, mouse);
-  useEffect(() => {
-    setCapture(() => captureCover(stage.current!));
-    return () => setCapture(null);
-  }, [id]);
-  const endPan = () => {
-    pan.current = null;
-    setDragging(false);
-  };
+  return (
+    <>
+      {scene.threads.map((t) => {
+        const a = scene.agents.find((a) => a.id === t.agent_id);
+        return a && <Bubble key={t.id} thread={t} agent={a} view={view} />;
+      })}
+      {opened && agent && <ThreadCard key={opened.id} t={opened} agent={agent} scene={scene} view={view} size={size} />}
+      <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
+    </>
+  );
+}
+function Surface({ scene }: { scene: Scene }) {
+  const view = useSpace((s) => s.view),
+    selected = useSpace((s) => s.selected),
+    fading = useSpace((s) => s.fading);
+  const id = scene.work.id,
+    tile = scene.items.find((t) => t.id === selected),
+    surface = useSurface(id),
+    gesture = useContextGesture();
+  const { show } = usePen(),
+    pen = usePenGesture(id, tile),
+    { size, stage } = surface;
+  const drawing = useMemo(() => arrangeDrawing(scene.items, show), [scene.items, show]);
   return (
     <>
       <div
-        className={'surface ' + (fading ? 'fading ' : '') + (dragging ? 'dragging' : '')}
-        onPointerDownCapture={(e) => gesture.down(e, stage.current)}
+        className={
+          'surface ' + (fading ? 'fading ' : '') + (surface.dragging ? 'dragging' : pen.active ? 'inking' : '')
+        }
+        onPointerDownCapture={(e) => {
+          gesture.down(e, stage.current);
+          if (!e.isPropagationStopped()) pen.down(e, stage.current);
+        }}
         onPointerMove={(e) => {
-          if (gesture.move(e)) return;
-          mouse.current = { x: e.clientX, y: e.clientY };
-          if (pan.current) {
-            const { origin, pointer } = pan.current;
-            viewport({
-              ...useSpace.getState().view,
-              x: origin.x + e.clientX - pointer.x,
-              y: origin.y + e.clientY - pointer.y,
-            });
-          }
+          if (!gesture.move(e) && !pen.move(e)) surface.move(e);
         }}
         onPointerUp={(e) => {
           gesture.up(e);
-          endPan();
+          pen.up(e);
+          surface.end();
         }}
         onPointerCancel={() => {
           gesture.cancel();
-          endPan();
+          pen.cancel();
+          surface.end();
         }}
         onDragOver={(e) => {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
         }}
-        onDrop={drop}
+        onDrop={surface.drop}
       >
         <DotGrid view={view} />
-        <Stage
-          {...size}
-          ref={stage}
-          onPointerDown={(e) => {
-            press(e, id);
-            if (e.evt.button === 0 && e.target === stage.current) {
-              pan.current = {
-                pointer: { x: e.evt.clientX, y: e.evt.clientY },
-                origin: useSpace.getState().view,
-              };
-              (e.evt.target as Element).setPointerCapture(e.evt.pointerId);
-              setDragging(true);
-            }
-          }}
-          onWheel={wheel}
-        >
+        <Stage {...size} ref={stage} onPointerDown={surface.down} onWheel={wheel}>
           <Layer>
             <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
-              {ordered
+              {drawing.tiles
                 .filter((t) => visible(t, view, size.width, size.height))
                 .map((t) => (
-                  <TileNode key={t.id} t={t} id={id} scale={view.scale} selected={t.id === selected} />
+                  <TileNode
+                    key={t.id}
+                    t={t}
+                    id={id}
+                    scale={view.scale}
+                    selected={t.id === selected}
+                    strokes={drawing.strokes.get(t.id)}
+                    draft={t.id === selected && pen.active ? pen.draft : undefined}
+                    inking={t.id === selected && pen.active}
+                  />
                 ))}
             </Group>
           </Layer>
@@ -112,12 +131,15 @@ export function Canvas({ scene }: { scene: Scene }) {
           把圖片拖進來，或按右鍵跟 agent 說話
         </span>
       </div>
-      {scene.threads.map((t) => {
-        const a = scene.agents.find((a) => a.id === t.agent_id);
-        return a && <Bubble key={t.id} thread={t} agent={a} view={view} />;
-      })}
-      {opened && agent && <ThreadCard key={opened.id} t={opened} agent={agent} scene={scene} view={view} size={size} />}
-      <Composer scene={scene} ordered={ordered} t={selectedTile} view={view} size={size} />
+      <TextInput pen={pen} t={tile} view={view} />
+      <Overlays scene={scene} drawing={drawing} t={tile} view={view} size={size} />
     </>
+  );
+}
+export function Canvas({ scene }: { scene: Scene }) {
+  return (
+    <PenProvider id={scene.work.id}>
+      <Surface scene={scene} />
+    </PenProvider>
   );
 }

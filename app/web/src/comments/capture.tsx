@@ -5,12 +5,13 @@ import { flushSync } from 'react-dom';
 import { THUMB_SIZES, type RequestOf } from '@parallel/shared';
 import { asset } from '../api/client';
 import { TileNode } from '../canvas/TileNode';
-import { visible, type Tile } from '../canvas/geometry';
+import { visible } from '../canvas/geometry';
+import type { Drawing } from '../canvas/pen/drawing';
 import { captureSize, type Mark } from './model';
 
 // A detached stage includes culled artwork and uses the same renderer as the live stage.
 // Background, viewport, handles and comment overlays never enter this render tree.
-async function capture(id: string, mark: Mark, ordered: Tile[]) {
+async function capture(id: string, mark: Mark, { tiles: ordered, strokes }: Drawing) {
   const r = mark.world_rect_json,
     { width, height } = captureSize(r, ordered);
   const scale = width / r.w;
@@ -49,6 +50,7 @@ async function capture(id: string, mark: Mark, ordered: Tile[]) {
                   id={id}
                   scale={scale}
                   selected={false}
+                  strokes={strokes.get(t.id)}
                   captureImage={images.get(t.current_version?.blob_sha ?? '') ?? null}
                 />
               ))}
@@ -63,10 +65,10 @@ async function capture(id: string, mark: Mark, ordered: Tile[]) {
     root.unmount();
   }
 }
-export async function captureSelections(id: string, marks: Mark[], ordered: Tile[]) {
+export async function captureSelections(id: string, marks: Mark[], drawing: Drawing) {
   const selections: RequestOf<'createMessage'>['body']['selections'] = [];
   for (const mark of marks) {
-    const fields = { world_rect_json: mark.world_rect_json, screenshot: await capture(id, mark, ordered) };
+    const fields = { world_rect_json: mark.world_rect_json, screenshot: await capture(id, mark, drawing) };
     selections.push(
       mark.kind === 'element' ? { ...fields, kind: 'element', item_id: mark.item_id! } : { ...fields, kind: 'area' },
     );

@@ -3,7 +3,8 @@ import type { Version } from '@parallel/shared';
 import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';
-import { Brushes, EditorTools } from './EditorTools';
+import { EditorTools } from './EditorTools';
+import { Brushes } from './pen/Brushes';
 import { update } from './actions';
 import { opacityOf, type Scene, type Tile } from './geometry';
 function VersionRow({ id, t }: { id: string; t: Tile }) {
@@ -44,6 +45,12 @@ function VersionRow({ id, t }: { id: string; t: Tile }) {
 export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
   const [opacity, setOpacity] = useState(opacityOf(t));
   useEffect(() => setOpacity(opacityOf(t)), [t]);
+  if (t.kind === 'stroke')
+    return (
+      <Panel className="editor" aria-label="編輯區">
+        <Brushes id={scene.work.id} t={t} />
+      </Panel>
+    );
   const commit = () => {
     if (opacity !== opacityOf(t)) run(() => update(scene, t, { data_json: { ...t.data_json, opacity } }));
   };
@@ -80,7 +87,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
         />
         <span>{Math.round(opacity * 100)}%</span>
       </label>
-      <Brushes />
+      {t.kind === 'image' && <Brushes id={scene.work.id} t={t} />}
     </Panel>
   );
 }

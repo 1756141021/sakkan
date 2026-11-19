@@ -1,18 +1,4 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  Brush,
-  Circle,
-  Copy,
-  Crop,
-  Eye,
-  EyeOff,
-  Lock,
-  MoveUpRight,
-  Trash2,
-  Type,
-  Unlock,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Crop, Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
 import { IconButton } from '../ui/components';
 import { remove, run } from '../api/workspace';
 import type { Scene, Tile } from './geometry';
@@ -52,31 +38,6 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
         label="刪除"
         onClick={() => run(() => remove(scene.work.id, t.id))}
       />
-    </div>
-  );
-}
-export function Brushes() {
-  return (
-    <div className="brushes">
-      {(
-        [
-          ['自由畫', Brush],
-          ['圈', Circle],
-          ['箭頭', MoveUpRight],
-          ['文字', Type],
-        ] as const
-      ).map(([label, icon]) => (
-        <IconButton key={label} label={label} icon={icon} disabled />
-      ))}
-      <span className="swatches" title="下一階段">
-        {['yellow', 'red', 'white'].map((c) => (
-          <button key={c} disabled aria-label="筆色" style={{ background: `var(--${c})` }} />
-        ))}
-      </span>
-      <span title="下一階段" className="weights">
-        <button disabled>細</button>
-        <button disabled>粗</button>
-      </span>
     </div>
   );
 }

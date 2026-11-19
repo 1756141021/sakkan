@@ -6,6 +6,9 @@ import { patch, run } from '../api/workspace';
 import { token } from '../ui/components';
 import { opacityOf, resolution, titleOf, type Tile } from './geometry';
 import { Selection } from './Selection';
+import type { StrokeData } from '@parallel/shared';
+import type { Stroke } from './pen/drawing';
+import { Strokes } from './pen/Strokes';
 const colors = () => ({
   accent: token('accent'),
   soft: token('text-soft'),
@@ -50,12 +53,18 @@ export const TileNode = memo(function TileNode({
   scale,
   selected,
   captureImage,
+  strokes,
+  draft,
+  inking,
 }: {
   t: Tile;
   id: string;
   scale: number;
   selected: boolean;
   captureImage?: HTMLImageElement | null;
+  strokes?: Stroke[];
+  draft?: StrokeData;
+  inking?: boolean;
 }) {
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
@@ -82,7 +91,7 @@ export const TileNode = memo(function TileNode({
         y={t.y}
         rotation={t.rotation}
         opacity={opacityOf(t)}
-        draggable={!t.locked}
+        draggable={!t.locked && !inking && captureImage === undefined}
         onDragStart={(e) => {
           e.cancelBubble = true;
         }}
@@ -105,6 +114,7 @@ export const TileNode = memo(function TileNode({
           onTransformEnd={() => finishResize(id, t, shape.current!, group.current!)}
         />
         {image && <KImage listening={false} image={image} width={t.w} height={t.h} cornerRadius={10} />}
+        {strokes?.length || draft ? <Strokes t={t} strokes={strokes} draft={draft} font={palette.font} /> : null}
         {t.kind === 'note' && (
           <Text
             listening={false}

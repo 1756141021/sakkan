@@ -1,5 +1,6 @@
 import { run } from '../api/workspace';
 import { Editor } from '../canvas/Editor';
+import type { Drawing } from '../canvas/pen/drawing';
 import type { Scene, Tile, View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 import { Panel } from '../ui/components';
@@ -23,17 +24,17 @@ export function MarkBox({ n, r, view, mode }: { n: number; r: Rect; view: View; 
 }
 function currentMark(mark: Mark, items: Tile[]) {
   const tile = mark.kind === 'element' && items.find((t) => t.id === mark.item_id);
-  return tile ? { ...mark, world_rect_json: bounds(tile) } : mark;
+  return tile && tile.kind !== 'stroke' ? { ...mark, world_rect_json: bounds(tile) } : mark;
 }
 export function Composer({
   scene,
-  ordered,
+  drawing: artwork,
   view,
   size,
   t,
 }: {
   scene: Scene;
-  ordered: Tile[];
+  drawing: Drawing;
   view: View;
   size: Size;
   t?: Tile;
@@ -46,7 +47,7 @@ export function Composer({
       .filter((m) => m.kind !== 'element' || scene.items.some((t) => t.id === m.item_id))
       .map((m) => currentMark(m, scene.items)) ?? [];
   const anchor = marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
-  const send = () => run(() => sendDraft(marks, ordered));
+  const send = () => run(() => sendDraft(marks, artwork));
   return (
     <>
       {marks.map((m, i) => (
@@ -55,7 +56,7 @@ export function Composer({
           r={m.world_rect_json}
           n={i + 1}
           view={view}
-          mode={m.kind === 'element' && m.item_id === t?.id ? 'handles' : m.kind}
+          mode={m.kind === 'element' && m.item_id === t?.id && t?.kind !== 'stroke' ? 'handles' : m.kind}
         />
       ))}
       {drawing && <MarkBox n={marks.length + 1} r={drawing} view={view} mode="drawing" />}
@@ -68,7 +69,11 @@ export function Composer({
                 <div className="comment-tags">
                   {marks.map((m, i) => (
                     <span key={i}>
-                      {selectionLabel(i + 1, m.kind, owner(m, ordered) ?? scene.items.find((t) => t.id === m.item_id))}
+                      {selectionLabel(
+                        i + 1,
+                        m.kind,
+                        owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
+                      )}
                     </span>
                   ))}
                 </div>

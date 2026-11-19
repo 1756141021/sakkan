@@ -3,7 +3,7 @@ import type { PointerEvent as UiPointer } from 'react';
 import { useEffect, useRef } from 'react';
 import { remove, run, select, viewport, useSpace } from '../api/workspace';
 import { beginDraft, useComments } from '../comments/state';
-import { bounds, box } from '../comments/model';
+import { bounds, box, type Rect } from '../comments/model';
 import { world, zoom, type Point } from './geometry';
 import { canvasShortcuts } from './shortcuts';
 
@@ -12,6 +12,7 @@ type Gesture = {
   start: Point;
   at: Point;
   tile?: string;
+  inkBounds?: Rect;
   add: boolean;
   drawing: boolean;
   timer: ReturnType<typeof setTimeout>;
@@ -53,8 +54,18 @@ export function useContextGesture() {
       cancel();
       if (useComments.getState().sending) return;
       const at = point(e),
-        tile = stage.getIntersection(at)?.findAncestor('.tile', true)?.id();
+        hit = stage.getIntersection(at),
+        tile = (hit?.hasName('annotation') ? hit : hit?.findAncestor('.tile', true))?.id();
+      const inkRect = hit?.hasName('annotation') ? hit.getClientRect() : null;
+      const view = useSpace.getState().view;
       const g: Gesture = {
+        inkBounds: inkRect
+          ? {
+              ...world(inkRect, view),
+              w: Math.max(1, inkRect.width / view.scale),
+              h: Math.max(1, inkRect.height / view.scale),
+            }
+          : undefined,
         pointerId: e.pointerId,
         at,
         start: world(at, useSpace.getState().view),
@@ -95,7 +106,7 @@ export function useContextGesture() {
         g.drawing
           ? { kind: 'area', world_rect_json: r }
           : t
-            ? { kind: 'element', item_id: t.id, world_rect_json: bounds(t) }
+            ? { kind: 'element', item_id: t.id, world_rect_json: g.inkBounds ?? bounds(t) }
             : null,
         g.add,
       );
@@ -108,7 +119,8 @@ export function press(e: Konva.KonvaEventObject<PointerEvent>, id: string) {
   if (e.target.findAncestor('Transformer', true)) return;
   if (e.evt.button === 1) {
     e.evt.preventDefault();
-    if (tile) run(() => remove(id, tile.id()));
+    const target = e.target.hasName('annotation') ? e.target : tile;
+    if (target) run(() => remove(id, target.id()));
   }
   if (e.evt.button === 0) select(tile?.id() ?? null);
 }

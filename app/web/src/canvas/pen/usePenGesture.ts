@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import type Konva from 'konva';
+import type { StrokeData } from '@parallel/shared';
+import { api } from '../../api/client';
+import { run, useSpace } from '../../api/workspace';
+import { useComments } from '../../comments/state';
+import type { Point, Tile } from '../geometry';
+import { appendPoint, imagePoint, naturalSize, simplifyPen } from './geometry';
+import { usePen } from './settings';
+
+type Moving = { pointer: number; tile: Tile; data: Exclude<StrokeData, { tool: 'text' }> };
+type Label = { tile: Tile; point: Point; color: string; width: number };
+const at = (e: PointerEvent, t: Tile) => imagePoint({ x: e.clientX, y: e.clientY }, t, useSpace.getState().view);
+export function usePenGesture(id: string, tile?: Tile) {
+  const { tool, setTool, color, width, show } = usePen();
+  const moving = useRef<Moving | null>(null),
+    [draft, setDraft] = useState<Moving['data']>(),
+    [label, setLabel] = useState<Label | null>(null);
+  const active = !!tool && show && tile?.kind === 'image' && !tile.locked && !tile.hidden;
+  const cancel = () => {
+    moving.current = null;
+    setDraft(undefined);
+    setLabel(null);
+  };
+  useEffect(() => {
+    cancel();
+  }, [tile?.id, active, tool]);
+  useEffect(() => {
+    setTool(null);
+  }, [tile?.id, setTool]);
+  useEffect(() => {
+    if (!active) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !e.isComposing &&
+        !useComments.getState().menu &&
+        !document.querySelector('.work-list,.background-menu')
+      ) {
+        e.preventDefault();
+        cancel();
+        setTool(null);
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [active, setTool]);
+  function save(t: Tile, data: StrokeData) {
+    run(() => api('createItem', { params: { id }, body: { parent_id: t.id, kind: 'stroke', data_json: data } }));
+  }
+  return {
+    active,
+    draft,
+    label,
+    cancel,
+    down(e: PointerEvent, stage: Konva.Stage | null) {
+      if (!active || !tile || !tool || e.button !== 0 || !e.isPrimary || moving.current) return;
+      const node = stage?.getIntersection({ x: e.clientX, y: e.clientY });
+      if (node?.findAncestor('.tile', true)?.id() !== tile.id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const point = at(e, tile);
+      if (tool === 'text') {
+        setLabel({ tile, point, color, width });
+        return;
+      }
+      const data = { tool, color, width, points: [point.x, point.y] };
+      moving.current = { pointer: e.pointerId, tile, data };
+      setDraft(data);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    move(e: PointerEvent) {
+      const m = moving.current;
+      if (!m || m.pointer !== e.pointerId) return false;
+      m.data = appendPoint(m.data, at(e, m.tile));
+      setDraft(m.data);
+      return true;
+    },
+    up(e: PointerEvent) {
+      const m = moving.current;
+      if (!m || m.pointer !== e.pointerId) return;
+      const data = appendPoint(m.data, at(e, m.tile));
+      if (data.tool === 'pen') {
+        const { width, height } = naturalSize(m.tile);
+        data.points = simplifyPen(data.points, width, height);
+      }
+      cancel();
+      if ((data.tool === 'pen' || data.points.length >= 4) && active && m.tile.id === tile?.id) save(m.tile, data);
+    },
+    commitText(text: string) {
+      if (label && active && label.tile.id === tile?.id && text.trim()) {
+        const { point, color, width } = label;
+        save(tile, { tool: 'text', color, width, points: [point.x, point.y], text: text.trim() });
+      }
+      setLabel(null);
+    },
+  };
+}
