@@ -108,7 +108,7 @@ export function editTools(tool: Tool, h: WorkHandle) {
   );
   tool(
     'add_note',
-    'Place a text note at optional world x,y. Pass item_id to point to an item. Optional marks require an image target and 0–1 coordinate pairs; protected images receive marks on a copy. Available at every permission.',
+    'Place a note at optional world x,y. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner, or in a free spot if there is no target. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
     { text: label, ...position, item_id: id.optional(), marks: z.array(mark).optional() },
     (input, actor) => result(addNote(h, actor, input)),
   );

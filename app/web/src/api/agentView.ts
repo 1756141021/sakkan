@@ -8,6 +8,9 @@ export function actorAgent(actor: Actor | null, agents: Agent[]) {
   const id = actor.split(':')[1];
   return agents.find((a) => a.id === id);
 }
+export function historyTitle(name: string, summary: string) {
+  return name + (/[a-z0-9]$/i.test(name) ? ' ' : '') + summary;
+}
 export const useAgentView = create(() => ({
   mode: null as Mode | null,
   historyRevision: 0,

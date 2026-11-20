@@ -92,6 +92,7 @@ export class Step {
     readonly h: WorkHandle,
     readonly actor: Actor,
     readonly notify: Notify,
+    readonly action: Action,
   ) {}
   record(id: string, after: Changes, before: Changes) {
     this.ids.add(id);
@@ -123,7 +124,7 @@ export class Step {
 export function editCanvas<T>(h: WorkHandle, actor: Actor, action: Action, run: (s: Step) => T) {
   authorize(h, actor, action);
   return mutation(h, (notify) => {
-    const step = new Step(h, actor, notify);
+    const step = new Step(h, actor, notify, action);
     const result = run(step);
     step.finish();
     return result;

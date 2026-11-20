@@ -93,7 +93,7 @@ function Surface({ scene }: { scene: Scene }) {
     { size, stage } = surface;
   const showNotes = useAgentView((s) => s.hiddenWork !== id),
     [operating, setOperating] = useState<string | null>(null);
-  usePresence(id, scene.items, selected, operating, pen.active ? selected : null);
+  usePresence(id, scene.items, operating, pen.drawingId);
   const drawing = useMemo(
     () => arrangeDrawing(scene.items, show, scene.agents, showNotes),
     [scene.items, show, scene.agents, showNotes],

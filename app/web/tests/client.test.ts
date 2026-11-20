@@ -27,6 +27,20 @@ describe('shared REST and SSE transport', () => {
     expect(asset('getThumb', { id, sha, size: 320 })).toBe(`/api/works/${id}/thumbs/${sha}/320`);
     expect(asset('getBlob', { id, sha })).toBe(`/api/works/${id}/blobs/${sha}`);
   });
+  it('omits undefined history and work-list filters but keeps defined query values', async () => {
+    const fetch = vi.fn(async (_url: string) => Response.json([]));
+    vi.stubGlobal('fetch', fetch);
+    await api('listHistory', { params: { id }, query: { before: undefined, limit: 50 } });
+    await api('listHistory', { params: { id }, query: { before: id, limit: 50 } });
+    await api('listWorks', { query: { archived: undefined } });
+    await api('listWorks', { query: { archived: '1' } });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `/api/works/${id}/history?limit=50`,
+      `/api/works/${id}/history?before=${id}&limit=50`,
+      '/api/works',
+      '/api/works?archived=1',
+    ]);
+  });
   it('validates network responses and reports a rejected revision without replacing data', async () => {
     vi.stubGlobal(
       'fetch',

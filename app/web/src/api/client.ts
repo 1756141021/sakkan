@@ -21,10 +21,12 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
   const request = endpoint.request.parse(input);
   if (mock) return endpoint.response.parse(await mock.dispatch(key, request)) as ResponseOf<K>;
   const params = 'params' in request ? request.params : {};
-  const query =
-    'query' in request && request.query
-      ? '?' + new URLSearchParams(Object.entries(request.query).map(([k, v]) => [k, String(v)]))
-      : '';
+  const query = new URLSearchParams();
+  if ('query' in request && request.query) {
+    for (const [key, value] of Object.entries(request.query)) {
+      if (value !== undefined) query.set(key, String(value));
+    }
+  }
   let body: BodyInit | undefined;
   const headers: Record<string, string> = {};
   if ('body' in request) {
@@ -45,7 +47,7 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
       headers['Content-Type'] = 'application/json';
     }
   }
-  const response = await fetch(route(key, params) + query, {
+  const response = await fetch(route(key, params) + (query.size ? `?${query}` : ''), {
     method: endpoint.method,
     headers,
     body,

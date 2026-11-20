@@ -26,7 +26,7 @@ function textData(label: Label, text: string): StrokeData {
 export function usePenGesture(id: string, tile?: Tile) {
   const { tool, setTool, color, width, show, background, fontSize } = usePen();
   const moving = useRef<Moving | null>(null),
-    [draft, setDraft] = useState<Moving['data']>(),
+    [draft, setDraft] = useState<Pick<Moving, 'tile' | 'data'>>(),
     [label, setLabel] = useState<Label | null>(null);
   const active = !!tool && show && tile?.kind === 'image' && !tile.locked && !tile.hidden;
   const cancel = () => {
@@ -67,7 +67,8 @@ export function usePenGesture(id: string, tile?: Tile) {
   }
   return {
     active,
-    draft,
+    draft: draft?.data,
+    drawingId: draft?.tile.id ?? label?.tile.id ?? null,
     label,
     cancel,
     down(e: PointerEvent, stage: Konva.Stage | null) {
@@ -83,14 +84,14 @@ export function usePenGesture(id: string, tile?: Tile) {
       }
       const data = { tool, color, width, points: [point.x, point.y] };
       moving.current = { pointer: e.pointerId, tile, data };
-      setDraft(data);
+      setDraft({ tile, data });
       e.currentTarget.setPointerCapture(e.pointerId);
     },
     move(e: PointerEvent) {
       const m = moving.current;
       if (!m || m.pointer !== e.pointerId) return false;
       m.data = appendPoint(m.data, at(e, m.tile));
-      setDraft(m.data);
+      setDraft({ tile: m.tile, data: m.data });
       return true;
     },
     up(e: PointerEvent) {

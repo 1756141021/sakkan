@@ -1,6 +1,6 @@
 import { expect, vi } from 'vitest';
 import { AGENT_COLORS } from '@parallel/shared';
-import { test } from './fixture.js';
+import { test, type TestEnv } from './fixture.js';
 import { scene, versionFields } from './agent-fixture.js';
 import { uploadImage } from './discussion-fixture.js';
 import { addVersion, archiveItem, patchItem, placeItem } from '../src/db/canvas.js';
@@ -13,6 +13,11 @@ import { latest, replay } from '../src/db/events.js';
 
 const mark = { tool: 'arrow', points: [0, 0, 1, 1] } as const;
 const stroke = () => ({ ...mark, points: [...mark.points], width: 5, color: '#555' });
+const protections = ['locked', 'operating'] as const;
+async function protect(f: TestEnv, id: string, item: { id: string; rev: number }, how: (typeof protections)[number]) {
+  if (how === 'locked') await f.success('patchItem', { id, item_id: item.id }, { rev: item.rev, locked: true });
+  else await f.success('putPresence', { id }, { item_ids: [item.id] });
+}
 test('view annotates but cannot move; edit places images but cannot archive; full archives but cannot lock', async ({
   f,
 }) => {
@@ -40,7 +45,7 @@ test('view annotates but cannot move; edit places images but cannot archive; ful
   expect(() => patchItem(h, sub, item.id, { locked: true })).toThrow(expect.objectContaining({ statusCode: 403 }));
   expect(getItem(h.db, id, item.id).locked).toBe(false);
 });
-for (const protection of ['locked', 'operating'] as const)
+for (const protection of protections)
   test(`${protection} image copies its current file into a clear right-hand slot for v2; movement returns 423`, async ({
     f,
   }) => {
@@ -48,9 +53,7 @@ for (const protection of ['locked', 'operating'] as const)
     const { item, version } = await uploadImage(f, id, '立繪');
     await f.success('createItem', { id }, { kind: 'image', x: 124, y: 0, w: 66, h: 80 });
     await f.success('createItem', { id }, { kind: 'stroke', parent_id: item.id, data_json: stroke() });
-    if (protection === 'locked')
-      await f.success('patchItem', { id, item_id: item.id }, { rev: item.rev, locked: true });
-    else await f.success('putPresence', { id }, { item_ids: [item.id] });
+    await protect(f, id, item, protection);
     const original = getItem(h.db, id, item.id);
     expect(() => patchItem(h, actor, item.id, { x: 9 })).toThrow(expect.objectContaining({ statusCode: 423 }));
     const result = addVersion(h, actor, item.id, versionFields(version));
@@ -77,10 +80,30 @@ for (const protection of ['locked', 'operating'] as const)
     expect(getItem(h.db, id, result.item.id).archived_at).toBeTruthy();
     await f.success('reapply', { id, history_id: step.id });
     expect(getItem(h.db, id, result.item.id).current_version_id).toBe(result.version.id);
-    const marked = addMarks(h, actor, item.id, [stroke()]);
-    expect(marked.copied_from).toBe(item.id);
-    expect(marked.strokes[0].parent_id).toBe(marked.item.id);
   });
+
+for (const protection of protections)
+  test(`${protection} image keeps marks and targeted notes on the original without a copy`, async ({ f }) => {
+    const { id, h, actor } = await scene(f);
+    const { item } = await uploadImage(f, id, '立繪');
+    await protect(f, id, item, protection);
+    const before = getItem(h.db, id, item.id);
+    expect(addMarks(h, actor, item.id, [stroke()]).strokes[0].parent_id).toBe(item.id);
+    const result = addNote(h, actor, { item_id: item.id, text: '修亮', marks: [stroke()] });
+    expect(result.note.data_json.target_item_id).toBe(item.id);
+    expect(result.strokes[0].parent_id).toBe(item.id);
+    expect(getItem(h.db, id, item.id)).toEqual(before);
+    expect((await f.success('getWork', { id })).items.filter((i) => i.kind === 'image')).toHaveLength(1);
+  });
+
+test('targeted note uses a 16px top-right gap even over an occupied slot; explicit coordinates win', async ({ f }) => {
+  const { id, h, actor } = await scene(f);
+  const target = await f.success('createItem', { id }, { kind: 'image', x: 100, y: 70, w: 200, h: 80 });
+  await f.success('createItem', { id }, { kind: 'image', x: 316, y: 70, w: 220, h: 80 });
+  expect(addNote(h, actor, { text: 'A', item_id: target.id }).note).toMatchObject({ x: 316, y: 70 });
+  expect(addNote(h, actor, { text: 'B', item_id: target.id, x: 0, y: 9 }).note).toMatchObject({ x: 0, y: 9 });
+  expect(addNote(h, actor, { text: 'C' }).note.x).toBeGreaterThanOrEqual(536);
+});
 
 test('presence expires at five seconds per item and after the last SSE disconnect; user ignores presence', async ({
   f,

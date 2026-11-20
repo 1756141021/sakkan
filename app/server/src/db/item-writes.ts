@@ -96,7 +96,8 @@ export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
   });
   validateLinks(h, item.id, item, item.kind === 'stroke');
   if (item.parent_id) {
-    if (actor !== 'user') requireAvailable(h, actor, liveItem(h, item.parent_id));
+    const addingMark = item.kind === 'stroke' && (s.action === 'mark' || s.action === 'note');
+    if (actor !== 'user' && !addingMark) requireAvailable(h, actor, liveItem(h, item.parent_id));
     s.ids.add(item.parent_id);
   }
   insert(h.db, 'items', item);

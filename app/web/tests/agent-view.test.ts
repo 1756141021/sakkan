@@ -1,14 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { watchNewMark } from '../src/canvas/watchNewMark';
-import { uid } from '../src/api/fixtures';
+import { item, uid, work } from '../src/api/fixtures';
+import { select } from '../src/api/workspace';
+import { beginDraft, editDraft, escapeComments, finishDraft, resetComments, useComments } from '../src/comments/state';
 import { reportPresence, operatingIds } from '../src/canvas/usePresence';
-import { item } from '../src/api/fixtures';
-import { openAgentView, toggleNotes, useAgentView } from '../src/api/agentView';
+import { historyTitle, openAgentView, toggleNotes, useAgentView } from '../src/api/agentView';
 const seen = vi.fn();
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   seen.mockClear();
+  resetComments();
+  select(null);
 });
 it('click mode clears only selected items; switching mode cancels the dwell', () => {
   vi.useFakeTimers();
@@ -45,29 +48,68 @@ it('seen requires 1500 continuous visible foreground milliseconds', () => {
   expect(seen).toHaveBeenCalledOnce();
   stop?.();
 });
-it('PUT presence sends selection, drag/resize, pen and comment image ids every 2 seconds, then [] once', () => {
+it('PUT presence sends [] for selection alone and reports drag/resize and pen ids every 2 seconds', () => {
   vi.useFakeTimers();
-  const sent = vi.fn(async () => new Response(JSON.stringify({ ok: true })));
+  const sent = vi.fn(async () => Response.json({ ok: true }));
   vi.stubGlobal('fetch', sent);
-  const work = uid(),
-    selected = uid(),
+  const id = uid(),
     drag = uid(),
-    pen = uid(),
-    t = { ...item(work, 'a'), current_version: null };
-  const mark = { kind: 'area' as const, item_id: t.id, world_rect_json: { x: 0, y: 0, w: 10, h: 10 } };
-  const ids = [selected, drag, pen, t.id].sort();
-  const stop = reportPresence(work, operatingIds([t], selected, drag, pen, [mark, mark]));
+    pen = uid();
+  select(uid());
+  const send = (gesture: string | null, drawing: string | null) =>
+    reportPresence(id, operatingIds([], gesture, drawing, id, useComments.getState()));
   const req = (ids: string[]) => expect.objectContaining({ method: 'PUT', body: JSON.stringify({ item_ids: ids }) });
-  expect(sent).toHaveBeenLastCalledWith(`/api/works/${work}/presence`, req(ids));
+  send(null, null);
+  expect(sent).toHaveBeenLastCalledWith(`/api/works/${id}/presence`, req([]));
+  const stop = send(drag, pen);
+  expect(sent).toHaveBeenLastCalledWith(`/api/works/${id}/presence`, req([drag, pen].sort()));
   vi.advanceTimersByTime(1999);
-  expect(sent).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(1);
   expect(sent).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(1);
+  expect(sent).toHaveBeenCalledTimes(3);
   stop?.();
-  reportPresence(work, operatingIds([t], null, null, null, []));
-  expect(sent).toHaveBeenLastCalledWith(`/api/works/${work}/presence`, req([]));
   vi.advanceTimersByTime(4000);
   expect(sent).toHaveBeenCalledTimes(3);
+});
+it('PUT presence includes comment images only while the composer is visible and drops them after send', () => {
+  vi.useFakeTimers();
+  const sent = vi.fn(async () => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', sent);
+  const w = work('test'),
+    t = { ...item(w.id, 'a'), current_version: null };
+  const scene = { work: w, items: [t], agents: [], sessions: [], threads: [], seq: 0 };
+  const mark = { kind: 'area' as const, item_id: t.id, world_rect_json: { x: 0, y: 0, w: 10, h: 10 } };
+  const start = () => beginDraft(scene, { x: 0, y: 0 }, [mark, mark], false);
+  const check = (ids: string[]) => {
+    const stop = reportPresence(w.id, operatingIds(scene.items, null, null, w.id, useComments.getState()));
+    expect(sent).toHaveBeenLastCalledWith(
+      `/api/works/${w.id}/presence`,
+      expect.objectContaining({ body: JSON.stringify({ item_ids: ids }) }),
+    );
+    stop?.();
+  };
+  start();
+  check([]);
+  useComments.setState({ picking: false });
+  check([t.id]);
+  useComments.setState({ hidden: true });
+  check([]);
+  useComments.setState({ hidden: false });
+  escapeComments();
+  check([]);
+  start();
+  useComments.setState({ picking: false });
+  editDraft({ text: 'send' });
+  check([t.id]);
+  finishDraft(useComments.getState().draft!, 'send');
+  check([]);
+});
+it.each([
+  ['Claude Code', '給「立繪」加了 v2', 'Claude Code 給「立繪」加了 v2'],
+  ['助手2', '改了位置', '助手2 改了位置'],
+  ['妹妹', '放了「立繪」', '妹妹放了「立繪」'],
+])('history title spaces the summary according to the last character of %s', (name, summary, title) => {
+  expect(historyTitle(name, summary)).toBe(title);
 });
 it('note visibility is per work and storage errors fall back to visible', () => {
   const values = new Map();
