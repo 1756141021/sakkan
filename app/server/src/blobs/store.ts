@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, posix, win32 } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
 import { THUMB_SIZES, fileSchema, type FileRecord } from '@parallel/shared';
 import { insert, now } from '../db/records.js';
-import { directPath, fail, safeName } from '../works/paths.js';
+import { directPath, diskName, fail, type ImageName } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 
 const formats: Record<string, [string, string]> = {
@@ -28,7 +28,6 @@ export function storedPath(h: WorkHandle, relative: string) {
   return directPath(directPath(h.dir, parts[0]), parts[1]);
 }
 type ImageMetadata = Awaited<ReturnType<typeof inspectImage>>;
-type Naming = 'version' | 'background' | 'selection';
 async function inspectImage(buffer: Uint8Array) {
   const image = sharp(buffer, { limitInputPixels: 80_000_000 });
   const meta = await image.metadata().catch(() => fail(400, '無法讀取圖片'));
@@ -50,60 +49,35 @@ export async function cleanScreenshot(input: Buffer) {
 }
 export type PendingFiles = Map<string, string>;
 // Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
+export function putFile(h: WorkHandle, buffer: Uint8Array, name: ImageName): Promise<FileRecord>;
 export function putFile(
   h: WorkHandle,
   buffer: Uint8Array,
-  mime: string,
-  name: string,
-  naming?: Exclude<Naming, 'selection'>,
-): Promise<FileRecord>;
-export function putFile(
-  h: WorkHandle,
-  buffer: Uint8Array,
+  name: ImageName,
   meta: ImageMetadata,
-  name: string,
-  naming: Naming,
   pending: PendingFiles,
 ): FileRecord;
 export function putFile(
   h: WorkHandle,
   buffer: Uint8Array,
-  meta: string | ImageMetadata,
-  name: string,
-  naming: Naming = 'version',
+  name: ImageName,
+  meta?: ImageMetadata,
   pending?: PendingFiles,
 ): Promise<FileRecord> | FileRecord {
-  if (typeof meta === 'string')
-    return inspectImage(buffer).then((metadata) => storeImage(h, buffer, metadata, name, naming));
-  return storeImage(h, buffer, meta, name, naming, pending);
+  if (!meta) return inspectImage(buffer).then((metadata) => storeImage(h, buffer, metadata, name));
+  return storeImage(h, buffer, meta, name, pending);
 }
-function storeImage(
-  h: WorkHandle,
-  buffer: Uint8Array,
-  meta: ImageMetadata,
-  name: string,
-  naming: Naming,
-  pending?: PendingFiles,
-) {
+function storeImage(h: WorkHandle, buffer: Uint8Array, meta: ImageMetadata, name: ImageName, pending?: PendingFiles) {
   const sha = createHash('sha256').update(buffer).digest('hex');
   const hit = h.db.prepare('SELECT * FROM files WHERE sha=?').get(sha);
   if (hit) return fileSchema.parse(hit);
-  const subdir = naming === 'selection' ? 'selections' : 'images';
+  const subdir = name.kind === 'selection' ? 'selections' : 'images';
   const dir = directPath(h.dir, subdir);
   if (subdir === 'selections') mkdirSync(dir, { recursive: true });
-  // Upload names may come from either path convention, independent of the server OS.
-  const originalName = win32.basename(name);
-  const originalExt = posix.extname(originalName);
-  const stem = safeName(posix.basename(originalName, originalExt));
-  const ext = meta.ext === 'jpg' && originalExt.toLowerCase() === '.jpeg' ? 'jpeg' : meta.ext;
-  const filenameAt = (n: number) => {
-    if (naming === 'version') return `${stem}_v${n}.${ext}`;
-    if (naming === 'selection') return `${stem}_${n}.${ext}`;
-    return `${stem}${n > 1 ? `_${n}` : ''}.${ext}`;
-  };
+  const input = { ...name, ext: meta.ext };
   let num = 1;
-  let filename = filenameAt(num);
-  while (existsSync(join(dir, filename)) || pending?.has(join(dir, filename))) filename = filenameAt(++num);
+  let filename = diskName(input, num);
+  while (existsSync(join(dir, filename)) || pending?.has(join(dir, filename))) filename = diskName(input, ++num);
   const record = fileSchema.parse({
     sha,
     rel_path: posix.join(subdir, filename),
@@ -114,7 +88,7 @@ function storeImage(
     created_at: now(),
   });
   const path = directPath(dir, filename);
-  const dest = pending ? `${path}.${randomUUID()}.tmp` : path;
+  const dest = pending ? tempPath(path) : path;
   pending?.set(path, dest);
   writeFileSync(dest, buffer, { flag: 'wx' });
   try {
@@ -131,7 +105,7 @@ export class Thumbnails {
   private active = 0;
   constructor(private readonly cache: string) {}
   async get(h: WorkHandle, file: FileRecord, size: (typeof THUMB_SIZES)[number]) {
-    const path = directPath(this.cache, `${file.sha}_${size}.webp`);
+    const path = directPath(this.cache, diskName({ kind: 'thumb', sha: file.sha, size }));
     if (existsSync(path)) return readFileSync(path);
     const hit = this.jobs.get(path);
     if (hit) return hit;
@@ -166,8 +140,11 @@ export class Thumbnails {
     }
   }
 }
+function tempPath(path: string) {
+  return directPath(dirname(path), diskName({ kind: 'temp', filename: basename(path) }));
+}
 function atomicWrite(path: string, bytes: Buffer) {
-  const tmp = `${path}.${randomUUID()}.tmp`;
+  const tmp = tempPath(path);
   writeFileSync(tmp, bytes, { flag: 'wx' });
   try {
     renameSync(tmp, path);

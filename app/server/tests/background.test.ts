@@ -42,7 +42,7 @@ test('uploads binary, patches all backgrounds without history, copies independen
   expect(response.statusCode, response.body).toBe(200);
   expect(rest.putBackground.response.parse(response.json()).background_json).toEqual(imageBackground(sha));
   const name = readdirSync(join(h.dir, 'images'))[0];
-  expect(name).toMatch(/^背景_\d{6}\.jpg$/);
+  expect(name).toMatch(/^background_\d{6}\.jpg$/);
   const image = { ...imageBackground(sha), brightness: 0.67, blur: 12 };
   for (const setting of [{ kind: 'none' }, { kind: 'garden' }, image]) {
     expect((await f.success('patchWork', p, { background_json: setting })).background_json).toEqual(setting);

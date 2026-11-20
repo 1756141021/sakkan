@@ -26,7 +26,7 @@ test('uses the captured version after a switch and returns immutable history lab
   expect(first.selections[0]).toMatchObject({
     version_id: v1,
     version_num: 1,
-    image_refs_json: [join(f.works.get(id).dir, 'images', '山稜_v1.png')],
+    image_refs_json: [join(f.works.get(id).dir, 'images', 'image_v1.png')],
   });
   const wrong = { ...mark, images: [{ item_id, version_id: b.version.id }] };
   expect((await f.call('createMessage', { id }, { ...body, client_key: ulid(), selections: [wrong] })).statusCode).toBe(

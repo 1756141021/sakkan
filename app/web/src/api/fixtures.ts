@@ -1,14 +1,16 @@
-import { DEFAULT_BACKGROUND, type Item, type Version, type WorkSummary } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, workFolderName, type Item, type Version, type WorkSummary } from '@parallel/shared';
 
 let serial = 0;
 export const uid = () => (++serial).toString(16).toUpperCase().padStart(26, '0');
 const now = () => new Date().toISOString();
 export function work(title: string): WorkSummary {
-  const time = now();
+  const id = uid();
+  const created = new Date();
+  const time = created.toISOString();
   return {
-    id: uid(),
+    id,
     title,
-    folder: title.replace(/[<>:"/\\|?*]/g, '_'),
+    folder: workFolderName(created, id),
     created_at: time,
     updated_at: time,
     opened_at: null,

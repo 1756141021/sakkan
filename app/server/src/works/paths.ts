@@ -1,5 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { workFolderName } from '@parallel/shared';
 
 export const programRoot = resolve(import.meta.dirname, '../../../..');
 export function fail(statusCode: number, message: string): never {
@@ -28,7 +30,7 @@ export function environment(input: string) {
   const env = canonical(resolve(input));
   if (inside(realpathSync.native(programRoot), env)) fail(400, '請在你的工作資料夾啟動，或設定 PARALLEL_ENV');
   mkdirSync(env, { recursive: true });
-  const root = directPath(env, 'Parallel作品');
+  const root = directPath(env, 'ParallelWorks');
   mkdirSync(root, { recursive: true });
   const platform = directPath(root, '.parallel');
   mkdirSync(platform, { recursive: true });
@@ -38,27 +40,49 @@ export function environment(input: string) {
   mkdirSync(thumbs, { recursive: true });
   return { root, platform, thumbs };
 }
-export function safeName(name: string) {
-  // Leave room for date, extension and collision suffixes within a 255-byte component.
-  let stem = '';
-  let bytes = 0;
-  for (const char of name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')) {
-    bytes += Buffer.byteLength(char);
-    if (stem.length + char.length > 160 || bytes > 220) break;
-    stem += char;
-  }
-  stem = stem.replace(/[. ]+$/g, '') || '_';
-  // Windows treats device names as reserved even when followed by an extension.
-  return /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(stem) ? `_${stem}` : stem;
+export type ImageName =
+  { kind: 'upload'; original: string } | { kind: 'background' | 'selection' | 'paste'; clock: string };
+type DiskName =
+  | (ImageName & { ext: string })
+  | { kind: 'work'; created: Date; id: string }
+  | { kind: 'thumb'; sha: string; size: number }
+  | { kind: 'temp'; filename: string };
+
+function imageStem(original: string) {
+  // ASCII takes one byte per character; leave room for suffixes and temporary extensions.
+  const stem =
+    original
+      .replace(/[^A-Za-z0-9_-]+/g, '_')
+      .replace(/^_+/, '')
+      .slice(0, 160)
+      .replace(/_+$/, '') || 'image';
+  const device = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i;
+  return device.test(original) || device.test(stem) ? `_${stem}` : stem;
 }
-const two = (n: number) => String(n).padStart(2, '0');
-export function dateParts(date: Date) {
-  const day = `${two(date.getMonth() + 1)}-${two(date.getDate())}`,
-    hour = two(date.getHours()),
-    minute = two(date.getMinutes());
-  return {
-    prefix: `${date.getFullYear()}-${day}_${hour}${minute}_`,
-    title: '未命名',
-    clock: `${hour}${minute}${two(date.getSeconds())}`,
-  };
+export function diskName(input: DiskName, n = 1) {
+  const collision = n === 1 ? '' : `_${n}`;
+  switch (input.kind) {
+    case 'work':
+      return workFolderName(input.created, input.id) + collision;
+    case 'thumb':
+      return `${input.sha}_${input.size}.webp`;
+    case 'temp':
+      return `${input.filename}.${randomUUID()}.tmp`;
+    case 'background':
+      return `background_${input.clock}${collision}.${input.ext}`;
+    case 'selection':
+      return `selection_${input.clock}_${n}.${input.ext}`;
+    case 'paste':
+      return `paste_${input.clock}_v${n}.${input.ext}`;
+    case 'upload': {
+      // A browser can send either path convention regardless of the server's OS.
+      const name = win32.basename(input.original);
+      const originalExt = posix.extname(name);
+      const ext = input.ext === 'jpg' && originalExt.toLowerCase() === '.jpeg' ? 'jpeg' : input.ext;
+      return `${imageStem(posix.basename(name, originalExt))}_v${n}.${ext}`;
+    }
+  }
+}
+export function localClock(date = new Date()) {
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map((v) => String(v).padStart(2, '0')).join('');
 }

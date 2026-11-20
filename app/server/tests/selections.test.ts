@@ -30,7 +30,7 @@ test('whole element and central quarter have normalized rectangles; real PNG sur
   const area = { images, kind: 'area', world_rect_json: { x: -55, y: 320, w: 50, h: 40 }, screenshot: shot };
   const created = await f.success('createMessage', { id }, { ...body, selections: [element, area] });
   const h = f.works.get(id);
-  const absolute = join(h.dir, 'images', '原圖_v1.png');
+  const absolute = join(h.dir, 'images', 'image_v1.png');
   expect(created.selections.map((s) => s.norm_rect_json)).toEqual([
     { x: 0, y: 0, w: 1, h: 1 },
     { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
@@ -39,7 +39,7 @@ test('whole element and central quarter have normalized rectangles; real PNG sur
     expect(s).toMatchObject({ item_id: item.id, version_id: version.id, image_refs_json: [absolute] });
   const files = readdirSync(join(h.dir, 'selections'));
   expect(files).toHaveLength(1);
-  expect(files[0]).toMatch(/^留言_\d{6}_\d+\.png$/);
+  expect(files[0]).toMatch(/^selection_\d{6}_1\.png$/);
   const bytes = readFileSync(join(h.dir, 'selections', files[0]));
   expect(await sharp(bytes).metadata()).toMatchObject({ format: 'png', width: 12, height: 8 });
   expect((await f.call('getBlob', { id, sha: created.selections[0].screenshot_blob })).rawPayload).toEqual(bytes);
@@ -48,11 +48,9 @@ test('whole element and central quarter have normalized rectangles; real PNG sur
   expect((await f.success('getThread', p)).messages[0].selections).toEqual(created.selections);
   expect(
     JSON.parse(String(h.db.prepare('SELECT image_refs_json FROM selections LIMIT 1').get()?.image_refs_json)),
-  ).toEqual(['images/原圖_v1.png']);
-  await f.success('patchWork', { id }, { title: '搬家後' });
-  expect((await f.success('getThread', p)).messages[0].selections[0].image_refs_json).toEqual([
-    join(h.dir, 'images', '原圖_v1.png'),
-  ]);
+  ).toEqual(['images/image_v1.png']);
+  await f.success('patchWork', { id }, { title: '新名稱' });
+  expect((await f.success('getThread', p)).messages[0].selections[0].image_refs_json).toEqual([absolute]);
 });
 
 test('a screenshot reused as a background copies to a new work independently', async ({ f }) => {
@@ -93,8 +91,8 @@ test('area spanning two images has both absolute paths, blank and partial areas 
   const { selections: stored } = await f.success('createMessage', { id }, { ...body, selections });
   const dir = join(f.works.get(id).dir, 'images');
   expect(stored.map((s) => s.image_refs_json)).toEqual([
-    [join(dir, '左_v1.png'), join(dir, '右_v1.png')],
-    [join(dir, '左_v1.png')],
+    [join(dir, 'image_v1.png'), join(dir, 'image_v2.png')],
+    [join(dir, 'image_v1.png')],
     [],
   ]);
   for (const s of stored) expect(s).toMatchObject({ item_id: null, version_id: null, norm_rect_json: null });

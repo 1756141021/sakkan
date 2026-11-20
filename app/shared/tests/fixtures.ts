@@ -25,7 +25,7 @@ const times = { created_at: now, updated_at: now };
 export const work: Work = {
   id,
   title: '草稿',
-  folder: '2026-05-20_1215_草稿',
+  folder: '2026-05-20_1215_9g5fav',
   ...times,
   opened_at: null,
   viewport_json: null,
@@ -36,7 +36,7 @@ export const work: Work = {
 export const workSummary: WorkSummary = { ...work, unread_count: 0, busy: false, has_cover: true };
 export const file: FileRecord = {
   sha,
-  rel_path: 'images/草稿_v1.png',
+  rel_path: 'images/image_v1.png',
   mime: 'image/png',
   width: 300,
   height: 200,

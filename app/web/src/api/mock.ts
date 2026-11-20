@@ -162,7 +162,6 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
       };
     case 'patchWork': {
       const { body } = rest.patchWork.request.parse(input);
-      if (body.title && w.busy) throw Error('agent 正在工作，暫時不能改名');
       Object.assign(w, body);
       if (body.title || body.background_json) updatedWork(w);
       return strip(w);

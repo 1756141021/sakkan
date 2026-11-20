@@ -1,11 +1,16 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ulid } from 'ulid';
 import { rest } from '@parallel/shared';
-import { environment, programRoot, resolveEnv, safeName } from '../src/works/paths.js';
+import { diskName, environment, programRoot, resolveEnv } from '../src/works/paths.js';
 import { test, host } from './fixture.js';
+
+vi.mock('ulid', async (load) => {
+  const actual = await load<typeof import('ulid')>();
+  return { ...actual, ulid: vi.fn(actual.ulid) };
+});
 
 test('rejects program directory including a nonexistent descendant; env arg takes priority', ({ f }) => {
   for (const dir of [programRoot, join(programRoot, 'new-env')])
@@ -30,14 +35,16 @@ test('security checks Host, Origin, single-use login, strict cookie and authoriz
   expect((await f.inject({ url: `/api/works/${ulid()}/events`, headers: { origin: 'null' } })).statusCode).toBe(403);
   await f.success('health');
 });
-test('work lifecycle, filters, viewport, collision suffix, rename guard, agent copy without sessions', async ({
+test('Chinese title and busy-agent rename preserve folder; lifecycle, viewport, agent copy without sessions', async ({
   f,
 }) => {
   const w = await f.success('createWork', {}, { title: '酒杯:.' }),
     p = { id: w.id },
     h = f.works.get(w.id);
-  expect(w.folder).toMatch(/^\d{4}-\d{2}-\d{2}_\d{4}_酒杯_$/);
-  expect((await f.success('createWork', {}, { title: w.title })).folder).toBe(w.folder + '_2');
+  expect(w.title).toBe('酒杯:.');
+  expect(w.folder).toMatch(/^\d{4}-\d{2}-\d{2}_\d{4}_[a-z0-9]{6}$/);
+  expect(w.folder.slice(-6)).toBe(w.id.slice(-6).toLowerCase());
+  expect((await f.success('createWork', {}, { title: w.title })).id).not.toBe(w.id);
   const agent = ulid(),
     session = ulid();
   h.db.prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?)').run(agent, 'pi', 'A', null, 'edit', null, w.created_at);
@@ -45,7 +52,6 @@ test('work lifecycle, filters, viewport, collision suffix, rename guard, agent c
     .prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)')
     .run(session, agent, null, 'S', 'managed', null, w.created_at, w.created_at);
   expect((await f.success('listWorks')).find((x) => x.id === w.id)?.busy).toBe(true);
-  expect((await f.call('patchWork', p, { title: 'x' })).statusCode).toBe(409);
   const copy = await f.success('createWork', {}, { copy_settings_from: w.id });
   const s = await f.success('getWork', { id: copy.id });
   expect(s.sessions).toEqual([]);
@@ -53,10 +59,10 @@ test('work lifecycle, filters, viewport, collision suffix, rename guard, agent c
   expect(s.agents[0].id).not.toBe(agent);
   await f.success('patchWork', p, { viewport_json: { x: 22, y: 11, scale: 2 } });
   expect((await f.success('getWork', p)).seq).toBe(0);
-  h.db.exec("UPDATE sessions SET writer_mode='idle'");
-  const moved = await f.success('patchWork', p, { title: '新作品' });
-  expect(existsSync(join(f.env.root, w.folder))).toBe(false);
-  expect(existsSync(join(f.env.root, moved.folder, 'work.db'))).toBe(true);
+  const renamed = await f.success('patchWork', p, { title: '新作品' });
+  expect(renamed).toMatchObject({ title: '新作品', folder: w.folder });
+  expect(existsSync(join(f.env.root, w.folder, 'work.db'))).toBe(true);
+  expect((await f.success('listWorks')).find((x) => x.id === w.id)).toMatchObject({ title: renamed.title, busy: true });
   await f.success('archiveWork', p);
   expect((await f.success('listWorks', {}, undefined, '?archived=1')).map((x) => x.id)).toEqual([w.id]);
   await f.success('restoreWork', p);
@@ -64,9 +70,26 @@ test('work lifecycle, filters, viewport, collision suffix, rename guard, agent c
   await f.success('revealWork', p);
   expect(f.revealed).toEqual([h.dir]);
 });
-test('keeps portable filename stems for device names with an extension', () => {
-  expect(safeName('con.sketch')).toBe('_con.sketch');
-  expect(safeName('contrast')).toBe('contrast');
+test('uses the local creation minute and lowercase id suffix; occupied folders get a collision suffix', async ({
+  f,
+}) => {
+  vi.setSystemTime(new Date(2026, 10, 20, 15, 30));
+  try {
+    mkdirSync(join(f.env.root, '2026-11-20_1530_k3f9q2'));
+    vi.mocked(ulid).mockReturnValueOnce('01ARZ3NDEKTSV4RRFFQ6K3F9Q2');
+    const created = await f.success('createWork', {}, {});
+    expect(created).toMatchObject({ title: '未命名', folder: '2026-11-20_1530_k3f9q2_2' });
+    expect(existsSync(join(f.env.root, created.folder, 'work.db'))).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+test('keeps reserved device names portable and caps the upload stem at 160 ASCII characters', () => {
+  const image = (original: string) => diskName({ kind: 'upload', original, ext: 'png' });
+  expect(image('con.sketch.png')).toBe('_con_sketch_v1.png');
+  expect(image('NUL.png')).toBe('_NUL_v1.png');
+  expect(image('contrast.png')).toBe('contrast_v1.png');
+  expect(image('a'.repeat(200) + '.png')).toBe('a'.repeat(160) + '_v1.png');
 });
 test('creates long Unicode work names within filesystem component limits', async ({ f }) => {
   const title = '🌷新作品'.repeat(50);

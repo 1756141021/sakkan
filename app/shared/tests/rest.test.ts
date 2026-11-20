@@ -180,10 +180,9 @@ it('allows listing and creating works without options', () => {
   expect(rest.listWorks.request.parse({})).toEqual({});
   expect(rest.createWork.request.parse({ body: {} })).toEqual({ body: {} });
 });
-it('accepts a rename and validates its conflict reason', () => {
+it('accepts a rename without allowing the client to change the folder', () => {
   expect(rest.patchWork.request.parse({ params, body: { title: '新名稱' } }).body.title).toBe('新名稱');
-  expect(rest.patchWork.errors[409].parse({ reason: 'agent 忙碌' }).reason).toBe('agent 忙碌');
-  expect(rest.patchWork.errors[409].safeParse({ latest: f.work }).success).toBe(false);
+  expect(rest.patchWork.request.safeParse({ params, body: { title: '新名稱', folder: 'moved' } }).success).toBe(false);
 });
 it('accepts clipboard images and remote HTTP(S) uploads', () => {
   const parse = (body: unknown) => rest.upload.request.safeParse({ params, body }).success;

@@ -18,7 +18,7 @@ dist/
 
 # runtime data (works, database, thumbnails, token)
 data/
-Parallel作品/
+ParallelWorks/
 
 # local screenshots made during verification
 app/web/screenshots/

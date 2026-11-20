@@ -30,7 +30,7 @@ test('rev, lock, archive/restore, durable undo/redo and branch after undo', asyn
   await f.success('createItem', p, { kind: 'group' });
   expect((await f.success('redo', p)).applied).toBe(false);
 });
-test('4K upload deduplicates original, renders both thumbnails; rename, cover, versions, clipboard', async ({ f }) => {
+test('4K upload deduplicates original, renders both thumbnails; rename, cover, versions', async ({ f }) => {
   const w = await f.success('createWork', {}, { title: 'original' }),
     p = { id: w.id };
   const png = await sharp({ create: { width: 3840, height: 2160, channels: 3, background: '#336699' } })
@@ -50,11 +50,11 @@ test('4K upload deduplicates original, renders both thumbnails; rename, cover, v
     expect(await sharp(response.rawPayload).metadata()).toMatchObject({ width: size, format: 'webp' });
   }
   const db = f.works.get(w.id).db;
-  expect(db.prepare('SELECT rel_path FROM files WHERE sha=?').get(b.sha)?.rel_path).toBe('images/酒杯_v1.png');
+  expect(db.prepare('SELECT rel_path FROM files WHERE sha=?').get(b.sha)?.rel_path).toBe('images/image_v1.png');
   // A work copied from an older Windows install must still open on any OS.
-  db.prepare('UPDATE files SET rel_path=? WHERE sha=?').run('images\\酒杯_v1.png', b.sha);
-  const moved = await f.success('patchWork', p, { title: 'renamed' });
-  expect(readdirSync(join(f.env.root, moved.folder, 'images'))).toEqual(['酒杯_v1.png']);
+  db.prepare('UPDATE files SET rel_path=? WHERE sha=?').run('images\\image_v1.png', b.sha);
+  await f.success('patchWork', p, { title: 'renamed' });
+  expect(readdirSync(join(f.env.root, w.folder, 'images'))).toEqual(['image_v1.png']);
   expect((await f.call('getBlob', b)).rawPayload.equals(png)).toBe(true);
   const { id, item_id, num, created_at, created_by, ...fields } = version;
   const v2 = await f.success('createVersion', i, { ...fields, parent_version_id: id });
@@ -64,8 +64,6 @@ test('4K upload deduplicates original, renders both thumbnails; rename, cover, v
   expect(old.current_version_id).toBe(id);
   await f.success('undo', p);
   expect((await f.success('getWork', p)).items.find((x) => x.id === item.id)?.current_version_id).toBe(v2.id);
-  const clip = await f.upload(w.id, png, 'ignored.png', 'clipboard');
-  expect(clip.json().item.data_json.name).toMatch(/^貼上_\d{6}$/);
   const cover = await f.inject({
     method: 'PUT',
     url: `/api/works/${w.id}/cover`,

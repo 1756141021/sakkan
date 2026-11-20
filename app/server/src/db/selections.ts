@@ -1,7 +1,7 @@
 import { ulid } from 'ulid';
 import { intersection, titleOf, selectionSchema, type Item, type RequestOf, type Selection } from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
-import { dateParts, fail } from '../works/paths.js';
+import { fail, localClock } from '../works/paths.js';
 import { storedPath, cleanScreenshot, putFile, type PendingFiles } from '../blobs/store.js';
 import { decode, getItem, insert } from './records.js';
 
@@ -62,10 +62,10 @@ export function saveSelections(
   shots: Awaited<ReturnType<typeof prepareScreenshots>>,
   pending: PendingFiles,
 ) {
-  const name = `留言_${dateParts(new Date()).clock}`;
+  const clock = localClock();
   return shots.map(({ input, bytes, meta }) => {
     const fields = describe(h, input);
-    const file = putFile(h, bytes, meta, name, 'selection', pending);
+    const file = putFile(h, bytes, { kind: 'selection', clock }, meta, pending);
     const selection = selectionSchema.parse({
       ...fields,
       id: ulid(),

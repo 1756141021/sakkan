@@ -1,12 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ulid } from 'ulid';
 import { DEFAULT_BACKGROUND, type CanvasEvent, type WorkSummary, type Work, agentSchema } from '@parallel/shared';
 import { fileRecord, filePath } from '../blobs/store.js';
 import { openDb, transaction } from '../db/schema.js';
 import { getWork, insert, isBusy, now } from '../db/records.js';
-import { dateParts, directPath, environment, fail, safeName } from './paths.js';
+import { directPath, diskName, environment, fail } from './paths.js';
 
 type Env = ReturnType<typeof environment>;
 export class WorkHandle {
@@ -16,7 +16,7 @@ export class WorkHandle {
   readonly listeners = new Set<(event: CanvasEvent) => void>();
   constructor(
     readonly root: string,
-    public folder: string,
+    readonly folder: string,
     readonly id: string,
   ) {}
   get dir() {
@@ -66,9 +66,10 @@ export class Catalog {
     clearInterval(this.timer);
     for (const h of this.handles.values()) h.close();
   }
-  private folder(base: string, previous?: string) {
-    let name = base;
-    for (let i = 2; name !== previous && existsSync(join(this.env.root, name)); i++) name = `${base}_${i}`;
+  private folder(created: Date, id: string) {
+    const input = { kind: 'work' as const, created, id };
+    let name = diskName(input);
+    for (let i = 2; existsSync(join(this.env.root, name)); i++) name = diskName(input, i);
     return name;
   }
   list(archived = false) {
@@ -134,18 +135,17 @@ export class Catalog {
     if (!this.handles.has(id)) this.list();
     return this.handles.get(id) ?? fail(404, '找不到作品');
   }
-  create(title?: string, source?: string) {
+  create(title = '未命名', source?: string) {
     const previous = source ? this.get(source) : undefined;
     const agents = previous?.agents() ?? [];
     const background = previous?.work.background_json ?? DEFAULT_BACKGROUND;
     const file = previous && background.kind === 'image' ? fileRecord(previous, background.sha) : null;
-    const stamp = new Date(),
-      parts = dateParts(stamp),
-      time = stamp.toISOString();
-    title ??= parts.title;
-    const folder = this.folder(parts.prefix + safeName(title));
+    const stamp = new Date();
+    const time = stamp.toISOString();
+    const id = ulid();
+    const folder = this.folder(stamp, id);
     const work: Work = {
-      id: ulid(),
+      id,
       title,
       folder,
       created_at: time,
@@ -178,22 +178,5 @@ export class Catalog {
     }
     this.handles.set(h.id, h);
     return work;
-  }
-  rollbackRename(h: WorkHandle, folder: string) {
-    h.close();
-    renameSync(h.dir, directPath(this.env.root, folder));
-    h.folder = folder;
-  }
-  rename(h: WorkHandle, title: string) {
-    if (isBusy(h.db)) fail(409, '有 agent 正在做事，請稍後改名');
-    const prefix = dateParts(new Date(h.work.created_at)).prefix;
-    const folder = this.folder(
-      (h.folder.match(/^\d{4}-\d{2}-\d{2}_\d{4}_/)?.[0] ?? prefix) + safeName(title),
-      h.folder,
-    );
-    if (folder === h.folder) return;
-    h.close();
-    renameSync(h.dir, directPath(this.env.root, folder));
-    h.folder = folder;
   }
 }

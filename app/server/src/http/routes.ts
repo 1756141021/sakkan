@@ -3,7 +3,7 @@ import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync } from 'node:fs';
 import { imageBackground, rest, type CanvasEvent } from '@parallel/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
-import { dateParts, directPath, fail } from '../works/paths.js';
+import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
 import { latest, mutation, replay } from '../db/events.js';
 import { addVersion, archiveItem, createItem, patchItem, undoRedo, uploaded } from '../db/canvas.js';
@@ -96,14 +96,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
     const h = works.get(params.id),
       renamed = body.title !== undefined && body.title !== h.work.title;
     if (body.background_json?.kind === 'image') fileRecord(h, body.background_json.sha);
-    const before = h.folder;
-    if (renamed) works.rename(h, body.title!);
-    try {
-      return emitWork(h, { ...body, folder: h.folder }, renamed || body.background_json !== undefined);
-    } catch (error) {
-      if (before !== h.folder) works.rollbackRename(h, before);
-      throw error;
-    }
+    return emitWork(h, body, renamed || body.background_json !== undefined);
   });
   for (const name of ['archiveWork', 'restoreWork'] as const)
     register(app, name, ({ params }) => {
@@ -118,7 +111,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   });
   register(app, 'putBackground', async ({ params, body }) => {
     const h = works.get(params.id);
-    const file = await putFile(h, body, '', `背景_${dateParts(new Date()).clock}`, 'background');
+    const file = await putFile(h, body, { kind: 'background', clock: localClock() });
     return emitWork(h, { background_json: imageBackground(file.sha) }, true);
   });
   register(app, 'putCover', async ({ params, body }) => {
@@ -145,13 +138,15 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
       const h = works.get(params.id);
       h.pending++;
       try {
-        const file =
-          body.kind === 'url'
-            ? await download(body.url)
-            : { ...body, name: body.kind === 'file' ? body.name : `貼上_${dateParts(new Date()).clock}` };
-        const record = await putFile(h, file.bytes, file.mime, file.name);
+        const file = body.kind === 'url' ? await download(body.url) : body;
+        const name =
+          'name' in file
+            ? { kind: 'upload' as const, original: file.name }
+            : { kind: 'paste' as const, clock: localClock() };
+        const record = await putFile(h, file.bytes, name);
         thumbs.enqueue(h, record);
-        return uploaded(h, record, file.name, body.kind === 'url' ? body.url : undefined);
+        const displayName = name.kind === 'paste' ? `貼上_${name.clock}` : name.original;
+        return uploaded(h, record, displayName, body.kind === 'url' ? body.url : undefined);
       } finally {
         h.pending--;
       }

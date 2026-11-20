@@ -32,10 +32,7 @@ export const workEndpoints = {
   listWorks: endpoint('GET', '/api/works', listRequest, z.array(workSummarySchema)),
   createWork: endpoint('POST', '/api/works', z.strictObject({ body: createBody }), workSchema),
   getWork: endpoint('GET', '/api/works/:id', idRequest, snapshot),
-  patchWork: {
-    ...endpoint('PATCH', '/api/works/:id', idRequest.extend({ body: patchBody }), workSchema),
-    errors: { 409: z.strictObject({ reason: z.string() }) },
-  },
+  patchWork: endpoint('PATCH', '/api/works/:id', idRequest.extend({ body: patchBody }), workSchema),
   archiveWork: endpoint('POST', '/api/works/:id/archive', idRequest, workSchema),
   restoreWork: endpoint('POST', '/api/works/:id/restore', idRequest, workSchema),
   revealWork: endpoint('POST', '/api/works/:id/reveal', idRequest, okResponse),
