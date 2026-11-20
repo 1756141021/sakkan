@@ -12,9 +12,11 @@
 | 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`，載入原圖或 1600 縮圖後逐區匯出 PNG，不含背景和選取工具 |
 | 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
 | 圖片標註 | `src/canvas/pen/` | `Brushes` 設定工具、顏色、粗細、文字底色、字級與各作品的顯示偏好；`usePenGesture` 建立圖片子物件；`Strokes` 在畫布和留言截圖使用相同的圖片比例座標 |
+| Agent 改動和歷史 | `src/ui/HistoryMenu.tsx`、`src/api/agentView.ts`、`src/canvas/usePresence.ts` | 歷史按人與步驟復原／重做；衝突時指出後來的步驟。選取、手勢、畫筆、留言選區的物件 id 有變動時和每兩秒回報。 |
+| Agent 備註與「新」字 | `src/canvas/AgentNote.tsx`、`AgentBadge.tsx`、`src/ui/NewMarkSettings.tsx` | 作品眼睛開關同時影響畫布與留言截圖；在作品清單的設定選擇點選清除，或在前景停留 1.5 秒清除。 |
 | 背景 | `src/canvas/Backdrop.tsx`、`src/ui/BackgroundMenu.tsx`、`src/api/background.ts` | 固定背景、三種預覽、選圖、亮度、模糊、七種圖案和深淺滑桿；`gridStyle.ts` 為畫布和縮圖產生同樣的圖案，圖案點選後立即儲存，滑桿放開 400ms 後儲存，切換或新建作品前先存回 |
 | 作品清單和共用介面 | `src/ui/Works.tsx`、`components.tsx`、`tokens.css` | 切換／搜尋／封存作品；圖示按鈕、面板、膠囊、提示與設計變數 |
 
 ## 手動操作 mock
 
-若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。`?fixture=pen` 提供一張可畫標註的原尺寸色稿，`?fixture=ink200` 在同一張圖上放 200 筆自由畫。選中圖片後，在編輯區點工具即可用左鍵畫；文字點一下輸入、Enter 確定，Esc 或再點工具離開。右鍵點筆畫可以改色、改粗細或刪除。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；正式模式忽略這些查詢參數。
+若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=agent` 提供帶「新」字的圖片、備註、標記及混合作者歷史，可試逐步復原和衝突提示。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。`?fixture=pen` 提供一張可畫標註的原尺寸色稿，`?fixture=ink200` 在同一張圖上放 200 筆自由畫。選中圖片後，在編輯區點工具即可用左鍵畫；文字點一下輸入、Enter 確定，Esc 或再點工具離開。右鍵點筆畫可以改色、改粗細或刪除。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；正式模式忽略這些查詢參數。

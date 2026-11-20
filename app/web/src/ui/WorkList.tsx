@@ -3,6 +3,7 @@ import type { WorkSummary } from '@parallel/shared';
 import { ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
 import { lists, newWork, run, useSpace } from '../api/workspace';
 import { Panel } from './components';
+import { useNewMarkSettings } from './NewMarkSettings';
 import { WorkRow } from './WorkRow';
 interface Props {
   current: string;
@@ -19,6 +20,7 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
     [expanded, expand] = useState(false),
     active = useSpace((s) => s.active),
     archived = useSpace((s) => s.archived);
+  const settings = useNewMarkSettings();
   const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     run(lists);
@@ -50,52 +52,57 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
     run(newWork);
   };
   return (
-    <Panel
-      className="work-list"
-      onKeyDown={(e) => {
-        if (editing || menuOpen || e.nativeEvent.isComposing) return;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          highlight(Math.max(-1, Math.min(filtered.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1))));
-        }
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          if (index >= 0 && filtered[index]) choose(filtered[index].id);
-          else if (query && filtered[0]) choose(filtered[0].id);
-          else if (!query) create();
-        }
-      }}
-    >
-      <label className="search">
-        <Search size={14} />
-        <input
-          ref={searchBox}
-          placeholder="搜尋作品"
-          aria-label="搜尋作品"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value);
-            highlight(e.target.value ? 0 : -1);
-          }}
-        />
-      </label>
-      <button className="work-new" onClick={create}>
-        <span>
-          <Plus size={14} />
-        </span>
-        <div>
-          新作品<small>帶上目前的 agent 設定</small>
-        </div>
-      </button>
-      {filtered.map((w, i) => row(w, i))}
-      {archived.length > 0 && (
-        <>
-          <button className="archived-toggle" onClick={() => expand(!expanded)}>
-            已封存（{archived.length}）{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </button>
-          {expanded && archived.filter((w) => w.title.includes(query)).map((w) => row(w))}
-        </>
-      )}
-    </Panel>
+    <>
+      <Panel
+        className="work-list"
+        onKeyDown={(e) => {
+          if (editing || menuOpen || e.nativeEvent.isComposing || (e.target as HTMLElement).closest('.settings-row'))
+            return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            highlight(Math.max(-1, Math.min(filtered.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1))));
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (index >= 0 && filtered[index]) choose(filtered[index].id);
+            else if (query && filtered[0]) choose(filtered[0].id);
+            else if (!query) create();
+          }
+        }}
+      >
+        <label className="search">
+          <Search size={14} />
+          <input
+            ref={searchBox}
+            placeholder="搜尋作品"
+            aria-label="搜尋作品"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              highlight(e.target.value ? 0 : -1);
+            }}
+          />
+        </label>
+        <button className="work-new" onClick={create}>
+          <span>
+            <Plus size={14} />
+          </span>
+          <div>
+            新作品<small>帶上目前的 agent 設定</small>
+          </div>
+        </button>
+        {filtered.map((w, i) => row(w, i))}
+        {archived.length > 0 && (
+          <>
+            <button className="archived-toggle" onClick={() => expand(!expanded)}>
+              已封存（{archived.length}）{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </button>
+            {expanded && archived.filter((w) => w.title.includes(query)).map((w) => row(w))}
+          </>
+        )}
+        {settings.button}
+      </Panel>
+      {settings.panel}
+    </>
   );
 }

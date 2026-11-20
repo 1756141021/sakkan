@@ -4,6 +4,8 @@ import '@fontsource/noto-sans-tc/400.css';
 import './ui/tokens.css';
 import './home.css';
 import './ui/background.css';
+import './ui/agent.css';
+import { AGENT_COLORS } from '@parallel/shared';
 import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
@@ -93,4 +95,6 @@ function App() {
     </main>
   );
 }
+document.documentElement.style.setProperty('--claude-name', AGENT_COLORS['claude-code']);
+document.documentElement.style.setProperty('--pi-name', AGENT_COLORS.pi);
 createRoot(document.getElementById('root')!).render(<App />);

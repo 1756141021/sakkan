@@ -9,6 +9,9 @@ import {
   type Item,
   type Version,
 } from '@parallel/shared';
+import type { ResponseOf } from '@parallel/shared';
+import { MockHistory } from './mockHistory';
+import { seedAgentScene } from './mockAgentScene';
 import { owner } from '../comments/model';
 import { illustration, item, studyNames, uid, version, work } from './fixtures';
 
@@ -21,12 +24,18 @@ const items = new Map<string, Item>(),
 
 const seq = new Map<string, number>(),
   subscribers = new Map<string, Set<(e: CanvasEvent) => void>>();
-const undo = new Map<string, Item[][]>(),
-  redo = new Map<string, Item[][]>();
+let settings: ResponseOf<'getSettings'> = { new_mark: 'click' };
+const working = new Map<string, Set<string>>();
+const history = new MockHistory(
+  items,
+  emit,
+  (actor) => agents.find((a) => a.id === actor.split(':')[1])?.name ?? '妹妹',
+);
 const stamp = () => new Date().toISOString();
 const fixture = new URLSearchParams(location.search).get('fixture');
 const penFixture = fixture === 'pen' || fixture === 'ink200';
-const count = fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : penFixture ? 1 : 0;
+const count =
+  fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : penFixture || fixture === 'agent' ? 1 : 0;
 works.forEach((w, i) => {
   w.updated_at = new Date(Date.now() - i * 3610000).toISOString();
 });
@@ -77,18 +86,23 @@ if (fixture === 'ink200' && first) {
     items.set(s.id, s);
   }
 }
-seedComments(works[0].id, penFixture ? 'six' : fixture, first?.id, first?.current_version_id);
+seedComments(works[0].id, penFixture || fixture === 'agent' ? 'six' : fixture, first?.id, first?.current_version_id);
+if (first && fixture === 'agent') seedAgentScene(first, agents[0], items, history);
 function records(id: string) {
   return [...items.values()].filter((t) => t.work_id === id);
 }
-function signal(id: string) {
+function emit(id: string, e: CanvasEvent) {
   const n = (seq.get(id) ?? 0) + 1;
   seq.set(id, n);
-  subscribers.get(id)?.forEach((fn) => fn({ type: 'snapshot.reset', seq: n, payload: {} }));
-}
-function save(id: string) {
-  undo.set(id, [...(undo.get(id) ?? []), structuredClone(records(id))]);
-  redo.delete(id);
+  const event = eventSchema.parse({ ...e, seq: n });
+  if (event.type === 'agent.status') {
+    const busy = working.get(id) ?? new Set<string>();
+    if (event.payload.state === 'working') busy.add(event.payload.agent_id);
+    else busy.delete(event.payload.agent_id);
+    working.set(id, busy);
+    works.find((w) => w.id === id)!.busy = busy.size > 0;
+  }
+  subscribers.get(id)?.forEach((fn) => fn(event));
 }
 export function listen(id: string, fn: (e: CanvasEvent) => void) {
   const s = subscribers.get(id) ?? new Set();
@@ -102,6 +116,8 @@ export function asset(key: string, p: Record<string, string | number>) {
   return (key === 'getCover' ? covers.get(String(p.id)) : media.get(String(p.sha))) ?? '';
 }
 export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> {
+  if (key === 'getSettings') return settings;
+  if (key === 'patchSettings') return (settings = rest.patchSettings.request.parse(input).body);
   if (key === 'listWorks')
     return works.filter((w) => Boolean(w.archived_at) === Boolean(rest.listWorks.request.parse(input).query?.archived));
   if (key === 'createWork') {
@@ -118,16 +134,36 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
   const { id, item_id } = (input as { params: { id: string; item_id?: string } }).params;
   const w = works.find((row) => row.id === id)!;
   const t = item_id ? items.get(item_id) : undefined;
-  const comment = await commentDispatch(
+  const op = history.dispatch(key, input, id, () => seq.get(id) ?? 0);
+  if (op !== undefined) return op;
+  if (key === 'putPresence') {
+    rest.putPresence.request.parse(input);
+    return { ok: true };
+  }
+  if (key === 'markSeen') {
+    for (const item_id of rest.markSeen.request.parse(input).body.item_ids) {
+      const item = items.get(item_id);
+      if (item?.work_id === id && item.new_by) {
+        item.new_by = null;
+        item.new_at = null;
+        emit(id, { type: 'item.updated', seq: 0, payload: item });
+      }
+    }
+    return { ok: true };
+  }
+  const comment = await discussion(key, input, id);
+  if (comment !== undefined) return comment;
+  const workResult = await workDispatch(key, input, w);
+  if (workResult !== undefined) return workResult;
+  if (key === 'listVersions') return versions.get(item_id!) ?? [];
+  return recordMutation(key, input, id, t);
+}
+function discussion(key: Endpoint, input: unknown, id: string) {
+  return commentDispatch(
     key,
     input,
     id,
-    (e) => {
-      const n = (seq.get(id) ?? 0) + 1;
-      seq.set(id, n);
-      const event = eventSchema.parse({ ...e, seq: n });
-      subscribers.get(id)?.forEach((fn) => fn(event));
-    },
+    (e) => emit(id, e),
     async (url) => {
       const bytes = Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0));
       return (await storeImage(bytes, 'image/png')).sha;
@@ -148,7 +184,9 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
       };
     },
   );
-  if (comment !== undefined) return comment;
+}
+async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[number]) {
+  const id = w.id;
   switch (key) {
     case 'getWork':
       w.opened_at = stamp();
@@ -189,24 +227,23 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
       w.has_cover = true;
       return { ok: true };
     }
-    case 'listVersions':
-      return versions.get(item_id!) ?? [];
-    case 'undo':
-    case 'redo': {
-      const [src, dst] = key === 'undo' ? [undo, redo] : [redo, undo];
-      const snap = src.get(id)?.pop();
-      if (snap) {
-        dst.set(id, [...(dst.get(id) ?? []), structuredClone(records(id))]);
-        records(id).forEach((t) => items.delete(t.id));
-        snap.forEach((t) => items.set(t.id, t));
-        signal(id);
-      }
-      return { applied: !!snap, seq: seq.get(id) ?? 0 };
-    }
   }
+}
+async function recordMutation(key: Endpoint, input: unknown, id: string, t: Item | undefined) {
+  const before = structuredClone(records(id));
   const result = await mutate(key, input, id, t);
-  w.updated_at = stamp();
-  signal(id);
+  const target = t ?? records(id).at(-1);
+  const action =
+    key === 'archiveItem'
+      ? '刪除了'
+      : key === 'restoreItem'
+        ? '還原了'
+        : key === 'createItem' || key === 'upload'
+          ? '放了'
+          : '調整了';
+  history.record(id, 'user', `${action}「${target ? titleOf(target) : '物件'}」`, before, records(id));
+  works.find((w) => w.id === id)!.updated_at = stamp();
+  emit(id, { type: 'snapshot.reset', seq: 0, payload: {} });
   return result;
 }
 async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undefined) {
@@ -215,7 +252,6 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
     case 'patchItem': {
       const { body } = rest.patchItem.request.parse(input);
       if (t!.rev !== body.rev) throw Error('資料已變更，請重新操作');
-      save(id);
       Object.assign(t!, body, { rev: t!.rev + 1, updated_at: stamp() });
       result = t;
       break;
@@ -234,7 +270,6 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
       for (const parent of tree)
         tree.push(...rows.filter((r) => r.parent_id === parent.id && r.archived_at === previous));
       if (tree.some((r) => r.locked)) throw Error('物件已鎖定，請先解鎖');
-      save(id);
       for (const row of tree) {
         row.archived_at = next;
         row.rev++;
@@ -247,14 +282,12 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
         item(id, 'a' + items.size.toString(36).padStart(8, '0')),
         rest.createItem.request.parse(input).body,
       );
-      save(id);
       items.set(n.id, n);
       result = n;
       break;
     }
     case 'createVersion': {
       const b = rest.createVersion.request.parse(input).body;
-      save(id);
       const vs = versions.get(t!.id) ?? [];
       const v = { ...version(t!, b.blob_sha), ...b, num: vs.length + 1 };
       versions.set(t!.id, [...vs, v]);
@@ -275,7 +308,6 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
       n.h = (n.w * v.height) / v.width;
       n.current_version_id = v.id;
       n.data_json.name = body.kind === 'file' ? body.name : '貼上圖片';
-      save(id);
       items.set(n.id, n);
       versions.set(n.id, [v]);
       result = { item: n, version: v };

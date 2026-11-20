@@ -1,0 +1,87 @@
+.settings-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  padding: 8px;
+  font-size: 13px;
+}
+.settings-row:hover,
+.history-row:hover {
+  background: var(--hover);
+}
+.settings-placement {
+  position: absolute;
+  left: min(326px, calc(100vw - 304px));
+  top: 38px;
+}
+.settings-panel {
+  width: min(280px, calc(100vw - 24px));
+  padding: 10px;
+}
+.settings-panel fieldset {
+  border: 0;
+  padding: 8px 0 0;
+  margin: 10px 0 0;
+}
+.settings-panel legend {
+  color: var(--text-soft);
+}
+.settings-panel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+}
+.settings-panel input {
+  accent-color: var(--accent);
+}
+.history-menu {
+  width: min(320px, calc(100vw - 128px));
+}
+.history-scroll {
+  max-height: calc(100vh - 118px);
+  overflow: auto;
+  margin-top: 6px;
+}
+.history-row,
+.step-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.history-row {
+  height: 36px;
+  border-radius: 8px;
+  padding: 0 4px;
+}
+.step-target {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.step-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  flex: 1;
+  font-size: 13px;
+}
+.history-row time,
+.history-row small {
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.history-row .link {
+  font-size: 12px;
+}
+.history-row.undone {
+  opacity: 0.45;
+}
+.history-row.undone .step-title {
+  text-decoration: line-through;
+}

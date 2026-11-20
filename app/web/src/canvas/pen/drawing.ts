@@ -1,23 +1,33 @@
-import { strokeDataSchema, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, strokeDataSchema, type Agent, type StrokeData } from '@parallel/shared';
 import { byZ, isShown, type Tile } from '../geometry';
 
+import { noteLayout } from '../noteLayout';
+import { actorAgent } from '../../api/agentView';
 export type Stroke = { id: string; data: StrokeData };
 export type Drawing = ReturnType<typeof arrangeDrawing>;
-export function arrangeDrawing(items: Tile[], show: boolean) {
+export function arrangeDrawing(items: Tile[], show: boolean, agents: Agent[] = [], showNotes = true) {
   const index = new Map(items.map((t) => [t.id, t]));
   const tiles: Tile[] = [],
     strokes = new Map<string, Stroke[]>();
+  const badges = new Map<string, Tile[]>();
   for (const t of items.filter((t) => t.kind !== 'group' && isShown(t, index)).sort(byZ)) {
+    const agent = actorAgent(t.owner, agents);
+    if (!showNotes && t.owner !== 'user' && (t.kind === 'note' || t.kind === 'stroke')) continue;
+    if (t.kind === 'stroke' && (!t.parent_id || (!show && t.owner === 'user'))) continue;
+    if (t.new_by) {
+      const id = t.kind === 'stroke' ? t.parent_id! : t.id;
+      badges.set(id, [...(badges.get(id) ?? []), t]);
+    }
     if (t.kind !== 'stroke') {
-      tiles.push(t);
+      tiles.push(agent && t.kind === 'note' ? noteLayout(t) : t);
       continue;
     }
-    if (!t.parent_id || (!show && t.owner === 'user')) continue;
+    if (!t.parent_id) continue;
     const data = strokeDataSchema.safeParse(t.data_json);
     if (!data.success || !data.data.points.length) continue;
     const siblings = strokes.get(t.parent_id) ?? [];
-    siblings.push({ id: t.id, data: data.data });
+    siblings.push({ id: t.id, data: agent ? { ...data.data, color: AGENT_COLORS[agent.kind], width: 2 } : data.data });
     strokes.set(t.parent_id, siblings);
   }
-  return { tiles, strokes };
+  return { tiles, strokes, agents, badges };
 }

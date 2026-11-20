@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { intersection, type RequestOf } from '@parallel/shared';
 import { asset } from '../api/client';
+import { NoteLinks } from '../canvas/AgentNote';
 import { TileNode } from '../canvas/TileNode';
 import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
@@ -18,7 +19,7 @@ async function source(id: string, t: Tile, sx: number, sy: number) {
   await img.decode();
   return img;
 }
-async function capture(id: string, mark: Mark, { tiles: ordered, strokes }: Drawing) {
+async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents }: Drawing) {
   const r = mark.world_rect_json,
     { width, height } = captureSize(r, ordered);
   const sx = width / r.w,
@@ -43,10 +44,12 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes }: Draw
           <Stage ref={ref} width={width} height={height}>
             <Layer listening={false}>
               <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
+                {i === 0 && <NoteLinks tiles={ordered} agents={agents} />}
                 {batch.map((t, j) => (
                   <TileNode
                     key={t.id}
                     t={t}
+                    agents={agents}
                     id={id}
                     scale={sx}
                     selected={false}

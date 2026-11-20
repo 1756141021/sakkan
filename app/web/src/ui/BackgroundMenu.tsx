@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
+import { AgentControls } from './HistoryMenu';
+import { useMenu } from './useMenu';
 import { Image, ImagePlus } from 'lucide-react';
 import { gridStyle, patternNames } from './gridStyle';
 import { BACKGROUND_PATTERNS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, type Background } from '@parallel/shared';
@@ -116,31 +118,6 @@ function Options({
     </div>
   );
 }
-function useMenu() {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const area = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOpen(false);
-        button.current?.focus();
-      }
-    };
-    const outside = (e: PointerEvent) => {
-      if (!area.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('keydown', escape, true);
-    document.addEventListener('pointerdown', outside);
-    return () => {
-      document.removeEventListener('keydown', escape, true);
-      document.removeEventListener('pointerdown', outside);
-    };
-  }, [open]);
-  return { open, setOpen, area, button };
-}
 export function BackgroundMenu({ id, setting }: { id: string; setting: Background }) {
   const { open, setOpen, area, button } = useMenu();
   const file = useRef<HTMLInputElement>(null);
@@ -156,6 +133,7 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
   }
   return (
     <div className="view-controls">
+      <AgentControls id={id} />
       <div className="background-control" ref={area}>
         <button
           ref={button}

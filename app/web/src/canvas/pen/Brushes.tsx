@@ -70,7 +70,7 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
         <Swatches
           choices={swatches}
           value={stroke?.color ?? pen.color}
-          disabled={t.locked}
+          disabled={t.locked || (!!stroke && t.owner !== 'user')}
           custom={pen.customColor}
           label="自訂字色或筆色"
           change={(color) => {
@@ -82,7 +82,11 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
           }}
         />
         {!text && (
-          <Weights value={stroke?.width ?? pen.width} disabled={t.locked} change={(width) => change({ width })} />
+          <Weights
+            value={stroke?.width ?? pen.width}
+            disabled={t.locked || (!!stroke && t.owner !== 'user')}
+            change={(width) => change({ width })}
+          />
         )}
         {stroke ? (
           <IconButton

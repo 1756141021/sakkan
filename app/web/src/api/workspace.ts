@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@parallel/shared';
+import { loadSettings, openAgentView, useAgentView } from './agentView';
+import { ApiError } from './apiError';
 import { flushBackground } from './background';
 import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
@@ -122,11 +124,15 @@ function reload(id: string): Promise<void> {
 function receive(id: string, e: CanvasEvent) {
   const scene = get().scene;
   if (scene?.work.id !== id) return;
+  if (e.type !== 'snapshot.reset' && e.seq <= scene.seq) return;
+  // Work snapshots don't contain history or running-agent status. Refresh those even during a reload.
+  if (e.type === 'history.updated' || e.type === 'snapshot.reset')
+    useAgentView.setState((s) => ({ historyRevision: s.historyRevision + 1 }));
+  if (e.type === 'agent.status' || e.type === 'snapshot.reset') run(lists);
   if (pendingReload?.id === id) {
     pendingReload.events.push(e);
     return;
   }
-  if (e.type !== 'snapshot.reset' && e.seq <= scene.seq) return;
   set({ scene: { ...scene, seq: e.seq } });
   if (e.type === 'snapshot.reset' || e.type === 'message.status') {
     if (useComments.getState().threadId) useComments.setState((s) => ({ revision: s.revision + 1 }));
@@ -173,6 +179,7 @@ export async function openWork(id: string) {
     stopEvents?.();
     pendingReload = undefined;
     switchCommentWork(id);
+    openAgentView(id);
     set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
     stopEvents = events(id, scene.seq, (e) => receive(id, e));
     await lists();
@@ -188,6 +195,7 @@ export async function newWork() {
   await openWork(w.id);
 }
 export async function start() {
+  run(loadSettings);
   await lists();
   const w = [...get().active].sort((a, b) => (b.opened_at ?? '').localeCompare(a.opened_at ?? ''))[0];
   if (w) await openWork(w.id);
@@ -237,7 +245,18 @@ export async function remove(id: string, item_id: string) {
 }
 export async function history(key: 'undo' | 'redo') {
   const id = get().scene?.work.id;
-  if (id) await api(key, { params: { id } });
+  if (id) await historyAction(id, () => api(key, { params: { id } }));
+}
+export async function historyAction(id: string, action: () => Promise<unknown>) {
+  try {
+    await action();
+  } catch (e) {
+    if (get().scene?.work.id !== id) return;
+    if (e instanceof ApiError && e.status === 409 && e.conflictId) {
+      useAgentView.setState({ conflict: { work: id, step: e.conflictId } });
+      toast(e.message);
+    } else throw e;
+  }
 }
 export async function upload(id: string, file: File, point: { x: number; y: number }, clipboard: boolean) {
   const bytes = new Uint8Array(await file.arrayBuffer());

@@ -19,15 +19,13 @@
   --bubble-line: rgba(255, 255, 255, 0.12);
   --bubble-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   --send-ink: #16171a;
-  --claude-name: #f0a96a;
-  --pi-name: #6cc79a;
   --size-input: 15px;
   --danger: #ff4d4f;
   --av-user: linear-gradient(140deg, #ffd6e6, #f29bbd);
   --av-user-text: #4a1530;
-  --av-claude: linear-gradient(140deg, #ffe2a8, #f0a96a);
+  --av-claude: linear-gradient(140deg, #ffe2a8, var(--claude-name));
   --av-claude-text: #3d2400;
-  --av-pi: linear-gradient(140deg, #c9f2dc, #6cc79a);
+  --av-pi: linear-gradient(140deg, #c9f2dc, var(--pi-name));
   --av-pi-text: #0f3020;
   --radius-pop: 14px;
   --radius-menu: 12px;

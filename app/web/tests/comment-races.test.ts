@@ -14,7 +14,7 @@ function compose(text: string) {
   useComments.setState({ picking: false }); // recipient chosen
   editDraft({ text, target: { agentId: 'a', sessionId: 's' } });
 }
-const drawing = { tiles: [], strokes: new Map() };
+const drawing = { tiles: [], strokes: new Map(), agents: [], badges: new Map() };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });

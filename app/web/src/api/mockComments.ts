@@ -147,10 +147,12 @@ function notify(d: Detail, s: Session, m: Message, emit: Emit) {
 function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
   if (m.role !== 'user') return;
   setTimeout(() => {
+    emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'working' } });
     m.status = 'claimed';
     emit({ seq: 0, type: 'message.status', payload: { id: m.id, status: 'claimed' } });
   }, 1200);
   setTimeout(() => {
+    emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'idle' } });
     m.status = 'resolved';
     notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit);
   }, 3200);

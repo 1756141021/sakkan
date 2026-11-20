@@ -1,16 +1,18 @@
 import { useBackgroundDraft } from '../api/background';
-import { useMemo } from 'react';
-import { Stage, Layer, Group } from 'react-konva';
+import { CanvasTiles } from './CanvasTiles';
+import { usePresence } from './usePresence';
+import { useAgentView } from '../api/agentView';
+import { useMemo, useState } from 'react';
+import { Stage, Layer } from 'react-konva';
 import { useSpace } from '../api/workspace';
 import { DotGrid } from './DotGrid';
-import { visible, type Scene, type Tile, type View } from './geometry';
+import { type Scene, type Tile, type View } from './geometry';
 import { PenProvider, usePen } from './pen/settings';
 import { arrangeDrawing, type Drawing } from './pen/drawing';
 import { usePenGesture } from './pen/usePenGesture';
 import { textBox } from './pen/textStyle';
 import { naturalSize, screenPoint } from './pen/geometry';
 import { useContextGesture, wheel } from './pointer';
-import { TileNode } from './TileNode';
 import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
 import { ThreadList } from '../comments/ThreadList';
@@ -89,7 +91,13 @@ function Surface({ scene }: { scene: Scene }) {
   const { show } = usePen(),
     pen = usePenGesture(id, tile),
     { size, stage } = surface;
-  const drawing = useMemo(() => arrangeDrawing(scene.items, show), [scene.items, show]);
+  const showNotes = useAgentView((s) => s.hiddenWork !== id),
+    [operating, setOperating] = useState<string | null>(null);
+  usePresence(id, scene.items, selected, operating, pen.active ? selected : null);
+  const drawing = useMemo(
+    () => arrangeDrawing(scene.items, show, scene.agents, showNotes),
+    [scene.items, show, scene.agents, showNotes],
+  );
   const gesture = useContextGesture(drawing.tiles),
     list = useThreadList();
   return (
@@ -115,6 +123,7 @@ function Surface({ scene }: { scene: Scene }) {
           surface.end();
         }}
         onPointerCancel={() => {
+          setOperating(null);
           gesture.cancel();
           pen.cancel();
           surface.end();
@@ -128,22 +137,12 @@ function Surface({ scene }: { scene: Scene }) {
         <DotGrid view={view} setting={setting} />
         <Stage {...size} ref={stage} onPointerDown={surface.down} onWheel={wheel}>
           <Layer>
-            <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
-              {drawing.tiles
-                .filter((t) => visible(t, view, size.width, size.height))
-                .map((t) => (
-                  <TileNode
-                    key={t.id}
-                    t={t}
-                    id={id}
-                    scale={view.scale}
-                    selected={t.id === selected}
-                    strokes={drawing.strokes.get(t.id)}
-                    draft={t.id === selected && pen.active ? pen.draft : undefined}
-                    inking={t.id === selected && pen.active}
-                  />
-                ))}
-            </Group>
+            <CanvasTiles
+              {...{ id, view, size, drawing, selected }}
+              operating={setOperating}
+              draft={pen.draft}
+              inking={!!pen.active}
+            />
           </Layer>
         </Stage>
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>

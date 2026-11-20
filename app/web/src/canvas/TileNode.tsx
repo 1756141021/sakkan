@@ -1,14 +1,16 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
-import { Group, Rect, Image as KImage, Text } from 'react-konva';
+import { Group, Rect } from 'react-konva';
 import { asset } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { token } from '../ui/components';
-import { opacityOf, resolution, titleOf, type Tile } from './geometry';
+import { opacityOf, resolution, type Tile } from './geometry';
 import { Selection } from './Selection';
-import type { StrokeData } from '@parallel/shared';
+import { AgentBadge } from './AgentBadge';
+import { TileContent } from './TileContent';
+import { actorAgent } from '../api/agentView';
+import { AGENT_COLORS, type Agent, type StrokeData } from '@parallel/shared';
 import type { Stroke } from './pen/drawing';
-import { Strokes } from './pen/Strokes';
 const colors = () => ({
   accent: token('accent'),
   soft: token('text-soft'),
@@ -47,25 +49,36 @@ function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group) {
   g.getChildren().forEach((c) => c.scale({ x: 1, y: 1 }));
   run(() => patch(id, t.id, { x: g.x(), y: g.y(), w, h, rev: t.rev }));
 }
+interface TileProps {
+  t: Tile;
+  id: string;
+  scale: number;
+  selected: boolean;
+  agents: Agent[];
+  badges?: Tile[];
+  onScreen?: boolean;
+  selectedMark?: boolean;
+  operating?: (id: string | null) => void;
+  captureImage?: HTMLImageElement | null;
+  strokes?: Stroke[];
+  draft?: StrokeData;
+  inking?: boolean;
+}
 export const TileNode = memo(function TileNode({
   t,
   id,
   scale,
   selected,
   captureImage,
+  agents,
+  badges,
+  onScreen,
+  selectedMark,
+  operating,
   strokes,
   draft,
   inking,
-}: {
-  t: Tile;
-  id: string;
-  scale: number;
-  selected: boolean;
-  captureImage?: HTMLImageElement | null;
-  strokes?: Stroke[];
-  draft?: StrokeData;
-  inking?: boolean;
-}) {
+}: TileProps) {
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
     [palette] = useState(colors);
@@ -81,6 +94,8 @@ export const TileNode = memo(function TileNode({
       : '',
   );
   const image = captureImage ?? preview;
+  const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
+  const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
   return (
     <>
       <Group
@@ -93,9 +108,11 @@ export const TileNode = memo(function TileNode({
         opacity={opacityOf(t)}
         draggable={!t.locked && !inking && captureImage === undefined}
         onDragStart={(e) => {
+          operating?.(t.id);
           e.cancelBubble = true;
         }}
         onDragEnd={(e) => {
+          operating?.(null);
           e.cancelBubble = true;
           run(() => patch(id, t.id, { x: e.target.x(), y: e.target.y(), rev: t.rev }));
         }}
@@ -104,42 +121,41 @@ export const TileNode = memo(function TileNode({
           ref={shape}
           width={t.w}
           height={t.h}
-          fill={palette.placeholder}
+          fill={noteColor ? noteColor + '21' : palette.placeholder}
+          stroke={noteColor ? noteColor + '73' : undefined}
+          strokeWidth={1}
           cornerRadius={10}
           shadowColor={palette.shadow}
           shadowBlur={50}
           shadowOffsetY={18}
-          shadowOpacity={0.5}
+          shadowOpacity={noteColor ? 0 : 0.5}
+          onTransformStart={() => operating?.(t.id)}
           onTransform={() => previewResize(shape.current!, group.current!)}
-          onTransformEnd={() => finishResize(id, t, shape.current!, group.current!)}
+          onTransformEnd={() => {
+            operating?.(null);
+            finishResize(id, t, shape.current!, group.current!);
+          }}
         />
-        {image && <KImage listening={false} image={image} width={t.w} height={t.h} cornerRadius={10} />}
-        {strokes?.length || draft ? <Strokes t={t} strokes={strokes} draft={draft} font={palette.font} /> : null}
-        {t.kind === 'note' && (
-          <Text
-            listening={false}
-            text={String(t.data_json.text ?? '備註')}
-            width={t.w}
-            height={t.h}
-            padding={12}
-            fill={palette.soft}
-            fontFamily={palette.font}
-            fontSize={14}
+        <TileContent
+          t={t}
+          image={image}
+          strokes={strokes}
+          draft={draft}
+          noteAgent={noteAgent || undefined}
+          font={palette.font}
+          soft={palette.soft}
+        />
+        {badges?.length ? (
+          <AgentBadge
+            id={id}
+            t={t}
+            marks={badges}
+            agents={agents}
+            selected={selected || !!selectedMark}
+            visible={!!onScreen}
+            scale={scale}
           />
-        )}
-        <Text
-          name="caption"
-          listening={false}
-          x={0}
-          y={t.h + 8}
-          text={titleOf(t) + (v ? `  ·  v${v.num}` : '')}
-          fontSize={13}
-          fontFamily={palette.font}
-          fill={palette.soft}
-          width={Math.max(t.w, 50)}
-          ellipsis
-          wrap="none"
-        />
+        ) : null}
       </Group>
       {selected && <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} />}
     </>

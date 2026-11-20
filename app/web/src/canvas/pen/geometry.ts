@@ -10,9 +10,11 @@ function rotate(x: number, y: number, degrees: number) {
     s = Math.sin(rad);
   return { x: c * x - s * y, y: s * x + c * y };
 }
+export function localPoint(at: Point, image: ImageRect) {
+  return rotate(at.x - image.x, at.y - image.y, -image.rotation);
+}
 export function imagePoint(p: Point, image: ImageRect, view: View) {
-  const at = world(p, view),
-    local = rotate(at.x - image.x, at.y - image.y, -image.rotation);
+  const local = localPoint(world(p, view), image);
   return { x: unit(local.x / image.w), y: unit(local.y / image.h) };
 }
 export function screenPoint(p: Point, image: ImageRect, view: View) {

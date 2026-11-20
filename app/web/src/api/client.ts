@@ -8,6 +8,7 @@ import {
   type ResponseOf,
 } from '@parallel/shared';
 
+import { ApiError } from './apiError';
 const mock = import.meta.env.VITE_CANVAS_MOCK === '1' ? await import('./mock') : null;
 export function route(key: Endpoint, params: Record<string, string | number> = {}) {
   return rest[key].path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]));
@@ -52,9 +53,11 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    throw new Error(
+    throw new ApiError(
       detail.reason ??
         (response.status === 409 ? '資料已變更，請重新操作' : (detail.message ?? `請求失敗（${response.status}）`)),
+      response.status,
+      detail.conflict_id,
     );
   }
   return endpoint.response.parse(await response.json()) as ResponseOf<K>;
