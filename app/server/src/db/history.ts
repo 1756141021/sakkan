@@ -15,8 +15,9 @@ import { mutation, latest, type Notify } from './events.js';
 import { getItem, insert, now, update } from './records.js';
 import { authorize, type Action } from './permissions.js';
 
+import { applyLayer, type LayerChanges } from './layer-records.js';
 export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev'> & Pick<Partial<Item>, 'archived_at'>;
-type Operation = { id: string; changes: Changes };
+type Operation = { id: string; changes: Changes } | { id: string; layer: string; changes: LayerChanges };
 type Description = {
   kind:
     | 'place'
@@ -29,6 +30,10 @@ type Description = {
     | 'mark'
     | 'arrange'
     | 'change'
+    | 'compose'
+    | 'layerAdd'
+    | 'layerEdit'
+    | 'layerDelete'
     | 'version';
   item: Item;
   count?: number;
@@ -38,6 +43,14 @@ type Description = {
 function summarize({ kind, item, count, version, changes }: Description) {
   const name = `「${titleOf(item)}」`;
   switch (kind) {
+    case 'compose':
+      return `合成了${name} v${version}`;
+    case 'layerAdd':
+      return `給${name}加了圖層`;
+    case 'layerEdit':
+      return `修改了${name}的圖層`;
+    case 'layerDelete':
+      return `刪除了${name}的圖層`;
     case 'place':
       return `放了${name}`;
     case 'duplicate':
@@ -98,6 +111,11 @@ export class Step {
     this.ids.add(id);
     this.forward.push({ id, changes: after });
     this.inverse.unshift({ id, changes: before });
+  }
+  recordLayer(id: string, layer: string, after: LayerChanges, before: LayerChanges) {
+    this.ids.add(id);
+    this.forward.push({ id, layer, changes: after });
+    this.inverse.unshift({ id, layer, changes: before });
   }
   finish() {
     if (!this.description || !this.forward.length) throw new Error('畫布操作缺少歷史');
@@ -167,6 +185,10 @@ function checkConflict(h: WorkHandle, step: HistoryStep) {
   });
 }
 function applyOperation(h: WorkHandle, op: Operation, notify: Notify) {
+  if ('layer' in op) {
+    applyLayer(h, op.layer, op.changes, notify);
+    return;
+  }
   const item = getItem(h.db, h.id, op.id);
   if ('archived_at' in op.changes) {
     apply(h, item, { archived_at: itemSchema.shape.archived_at.parse(op.changes.archived_at) }, notify);

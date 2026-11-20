@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { seqSchema, eventSchema } from '../events.js';
+import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
 import { id } from '../schemas/common.js';
-import { itemSchema } from '../schemas/item.js';
+import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { validateStrokeData } from '../schemas/stroke.js';
 import { emptyRequest, endpoint, idRequest, itemPath, itemRequest, okResponse } from './base.js';
 
@@ -36,7 +37,13 @@ const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) 
 const historyPath = '/api/works/:id/history' as const;
 const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
 const settings = z.strictObject({ new_mark: z.enum(['click', 'seen']) });
+const layerPath = '/api/works/:id/layers/:layer_id' as const;
+const layerRequest = idRequest.extend({ params: idRequest.shape.params.extend({ layer_id: id }) });
+const layerPatch = layerChangesSchema.omit({ archived_at: true }).refine((b) => Object.keys(b).length > 0);
 export const canvasEndpoints = {
+  patchLayer: endpoint('PATCH', layerPath, layerRequest.extend({ body: layerPatch }), imageLayerSchema),
+  archiveLayer: endpoint('DELETE', layerPath, layerRequest, imageLayerSchema),
+  composeLayers: endpoint('POST', `${itemPath}/layers/compose`, itemRequest, versionSchema),
   getSettings: endpoint('GET', '/api/settings', emptyRequest, settings),
   patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settings }), settings),
   putPresence: endpoint('PUT', '/api/works/:id/presence', itemIds, okResponse),

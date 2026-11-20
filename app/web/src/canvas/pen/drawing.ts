@@ -1,11 +1,18 @@
-import { AGENT_COLORS, strokeDataSchema, type Agent, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, strokeDataSchema, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
+import { versionLayers } from '../layerAssets';
 import { byZ, isShown, type Tile } from '../geometry';
 
 import { noteLayout } from '../noteLayout';
 import { actorAgent } from '../../api/agentView';
 export type Stroke = { id: string; data: StrokeData };
 export type Drawing = ReturnType<typeof arrangeDrawing>;
-export function arrangeDrawing(items: Tile[], show: boolean, agents: Agent[] = [], showNotes = true) {
+export function arrangeDrawing(
+  items: Tile[],
+  show: boolean,
+  agents: Agent[] = [],
+  showNotes = true,
+  layers: ImageLayer[] = [],
+) {
   const index = new Map(items.map((t) => [t.id, t]));
   const tiles: Tile[] = [],
     strokes = new Map<string, Stroke[]>();
@@ -29,5 +36,12 @@ export function arrangeDrawing(items: Tile[], show: boolean, agents: Agent[] = [
     siblings.push({ id: t.id, data: agent ? { ...data.data, color: AGENT_COLORS[agent.kind], width: 2 } : data.data });
     strokes.set(t.parent_id, siblings);
   }
-  return { tiles, strokes, agents, badges };
+  const stacks = new Map<string, ImageLayer[]>();
+  for (const l of layers) {
+    const stack = stacks.get(l.item_id) ?? [];
+    stack.push(l);
+    stacks.set(l.item_id, stack);
+  }
+  for (const [id, stack] of stacks) stacks.set(id, versionLayers(stack, index.get(id)?.current_version_id ?? null));
+  return { tiles, strokes, agents, badges, stacks };
 }

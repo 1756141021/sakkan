@@ -6,7 +6,9 @@ import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/lay
 import { authorize } from '../db/permissions.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { id, label, result, type Tool } from './tools.js';
-import { imageInput, importImage } from './image-input.js';
+import { addLayer } from '../db/layers.js';
+import { region } from './read-tools.js';
+import { imageInput, importImage, readImage } from './image-input.js';
 
 const { x, y, w, h: height, rotation } = itemSchema.shape;
 const position = { x: x.optional(), y: y.optional() };
@@ -67,6 +69,13 @@ function imageTools(tool: Tool, h: WorkHandle) {
 
 export function editTools(tool: Tool, h: WorkHandle) {
   imageTools(tool, h);
+  tool(
+    'add_layer',
+    'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',
+    { item_id: id, image: imageInput, name: label, region: region.optional() },
+    async ({ item_id, image, name, region }, actor) =>
+      result(await addLayer(h, actor, item_id, async () => (await readImage(image)).bytes, name, region)),
+  );
   tool(
     'arrange',
     'Move items in one history step. Each entry in moves gives item_id, world x,y and optional w,h. Do not include a group together with its members.' +

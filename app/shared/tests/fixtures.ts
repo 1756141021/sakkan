@@ -113,6 +113,7 @@ export const layer: ImageLayer = {
   blob_sha: sha,
   opacity: 0.5,
   visible: true,
+  archived_at: null,
   created_by: 'user',
   created_at: now,
 };

@@ -16,7 +16,7 @@ const max_size = z
   .max(4096)
   .default(THUMB_SIZES[1])
   .describe('Maximum output edge in pixels (1–4096); small images are not enlarged.');
-const region = selectionSchema.shape.norm_rect_json
+export const region = selectionSchema.shape.norm_rect_json
   .unwrap()
   .refine((r) => r.w > 0 && r.h > 0, 'Region must have positive area');
 async function feedback(
@@ -75,7 +75,7 @@ export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
   );
   tool(
     'view_image',
-    'Read item_id as a WebP preview with original file path. Choose a version number or ID (default: current), max_size, optional normalized {x,y,w,h} crop and annotations=true for visible user marks. Rejects missing images, foreign versions and invalid crops.',
+    'Read item_id with its visible image layers as a WebP preview with original file path. Choose a version number or ID (default: current), max_size, optional normalized {x,y,w,h} crop and annotations=true for visible user marks. Rejects missing images, foreign versions and invalid crops.',
     {
       item_id: id,
       version: z.union([id, z.int().positive()]).optional(),

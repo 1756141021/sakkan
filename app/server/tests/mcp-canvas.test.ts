@@ -9,10 +9,11 @@ import { test } from './fixture.js';
 import { conversation, png } from './discussion-fixture.js';
 import { connect, json, firstText, imageBytes } from './mcp-fixture.js';
 
-test('SDK discovers all 17 tools; only bearer auth is accepted and unknown targets return 404', async ({ f }) => {
+test('SDK discovers all 18 tools; only bearer auth is accepted and unknown targets return 404', async ({ f }) => {
   const { id, agent } = await conversation(f);
   const { client, url, post } = await connect(f, id, agent.id);
   expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
+    'add_layer',
     'add_note',
     'add_version',
     'archive_item',
@@ -66,10 +67,7 @@ test('SDK places paths and base64, lists six images and two layers, and reads cr
   const second = images[1].item.id;
   const group = json(await call('group_items', { item_ids: [item.id, second], title: '日景' }));
   expect(group.kind).toBe('group');
-  const db = f.works.get(id).db;
-  const layer = db.prepare('INSERT INTO image_layers VALUES(?,?,?,?,?,?,?,?,?,?)');
-  for (const [i, name] of ['天空', '雲'].entries())
-    layer.run(ulid(), item.id, version.id, name, String(i), version.blob_sha, 1, 1, 'user', item.created_at);
+  for (const name of ['天空', '雲']) await call('add_layer', { item_id: item.id, image: { path }, name });
   await f.success(
     'createItem',
     { id },

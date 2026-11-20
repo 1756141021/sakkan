@@ -10,6 +10,7 @@ import {
   type Version,
 } from '@parallel/shared';
 import type { ResponseOf } from '@parallel/shared';
+import { MockLayers } from './mockLayers';
 import { MockHistory } from './mockHistory';
 import { seedAgentScene } from './mockAgentScene';
 import { owner } from '../comments/model';
@@ -31,6 +32,7 @@ const history = new MockHistory(
   emit,
   (actor) => agents.find((a) => a.id === actor.split(':')[1])?.name ?? '妹妹',
 );
+const layers = new MockLayers(media, items, versions, history, emit);
 const stamp = () => new Date().toISOString();
 const fixture = new URLSearchParams(location.search).get('fixture');
 const penFixture = fixture === 'pen' || fixture === 'ink200';
@@ -87,7 +89,13 @@ if (fixture === 'ink200' && first) {
   }
 }
 seedComments(works[0].id, penFixture || fixture === 'agent' ? 'six' : fixture, first?.id, first?.current_version_id);
-if (first && fixture === 'agent') seedAgentScene(first, agents[0], items, history);
+if (first && fixture === 'agent') {
+  seedAgentScene(first, agents[0], items, history);
+  layers.seed(
+    first,
+    agents.filter((a) => a.work_id === first.work_id),
+  );
+}
 function records(id: string) {
   return [...items.values()].filter((t) => t.work_id === id);
 }
@@ -151,6 +159,8 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
     }
     return { ok: true };
   }
+  const layer = await layers.dispatch(key, input, id);
+  if (layer !== undefined) return layer;
   const comment = await discussion(key, input, id);
   if (comment !== undefined) return comment;
   const workResult = await workDispatch(key, input, w);
@@ -194,6 +204,7 @@ async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[num
         work: strip(w),
         ...commentSnapshot(id),
         seq: seq.get(id) ?? 0,
+        layers: layers.snapshot(id),
         items: records(id)
           .filter((t) => !t.archived_at)
           .map(summary),
@@ -343,6 +354,8 @@ function summary({ created_at: _, updated_at: __, archived_at: ___, work_id: ___
   const v = versions.get(t.id)?.find((v) => v.id === t.current_version_id);
   return {
     ...t,
-    current_version: v ? { blob_sha: v.blob_sha, num: v.num, mime: v.mime, width: v.width, height: v.height } : null,
+    current_version: v
+      ? { blob_sha: v.blob_sha, num: v.num, mime: v.mime, width: v.width, height: v.height, created_by: v.created_by }
+      : null,
   };
 }

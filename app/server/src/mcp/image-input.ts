@@ -33,7 +33,7 @@ async function localImage(path: string) {
     await file.close();
   }
 }
-export async function importImage(h: WorkHandle, image: z.infer<typeof imageInput>) {
+export async function readImage(image: z.infer<typeof imageInput>) {
   let bytes: Buffer;
   let name: ImageName;
   if ('url' in image) {
@@ -48,5 +48,9 @@ export async function importImage(h: WorkHandle, image: z.infer<typeof imageInpu
     bytes = Buffer.from(image.base64, 'base64');
     name = { kind: 'paste', clock: localClock() };
   }
+  return { bytes, name };
+}
+export async function importImage(h: WorkHandle, image: z.infer<typeof imageInput>) {
+  const { bytes, name } = await readImage(image);
   return putFile(h, bytes, name);
 }

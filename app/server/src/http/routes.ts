@@ -7,6 +7,8 @@ import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
 import { latest, mutation, replay } from '../db/events.js';
 import { addVersion, archiveItem, createItem, patchItem, placeItem } from '../db/canvas.js';
+import { listLayers } from '../db/layer-records.js';
+import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
 import { putPresence, presenceConnection, markSeen } from '../db/runtime.js';
 import { getSettings, saveSettings } from '../works/settings.js';
@@ -37,7 +39,7 @@ function snapshot(h: WorkHandle) {
   const items = h.db
     .prepare(
       `SELECT i.id,i.parent_id,i.kind,i.x,i.y,i.w,i.h,i.rotation,i.z,i.hidden,i.locked,i.owner,i.new_by,i.new_at,i.current_version_id,i.data_json,i.rev,
-    CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height) END current_version_json
+    CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height,'created_by',v.created_by) END current_version_json
     FROM items i LEFT JOIN versions v ON i.current_version_id=v.id WHERE i.archived_at IS NULL ORDER BY i.z,i.id`,
     )
     .all()
@@ -51,6 +53,7 @@ function snapshot(h: WorkHandle) {
     sessions: h.db.prepare('SELECT * FROM sessions').all(),
     items,
     threads: threadSummaries(h),
+    layers: listLayers(h),
     seq: latest(h),
   };
 }
@@ -139,6 +142,11 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   canvasRoutes(app, works, thumbs);
 }
 function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
+  register(app, 'patchLayer', ({ params, body }) => changeLayer(works.get(params.id), params.layer_id, body));
+  register(app, 'archiveLayer', ({ params }) =>
+    changeLayer(works.get(params.id), params.layer_id, { archived_at: now() }),
+  );
+  register(app, 'composeLayers', ({ params }) => composeLayers(works.get(params.id), params.item_id));
   register(app, 'createItem', ({ params, body }) => createItem(works.get(params.id), 'user', body));
   register(app, 'patchItem', ({ params, body }) => patchItem(works.get(params.id), 'user', params.item_id, body));
   for (const name of ['archiveItem', 'restoreItem'] as const)

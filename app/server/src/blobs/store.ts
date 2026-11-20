@@ -7,6 +7,7 @@ import { insert, now } from '../db/records.js';
 import { directPath, diskName, fail, type ImageName } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 
+export const imagePixelLimit = 80_000_000;
 const formats: Record<string, [string, string]> = {
   png: ['image/png', 'png'],
   jpeg: ['image/jpeg', 'jpg'],
@@ -29,10 +30,10 @@ export function storedPath(h: WorkHandle, relative: string) {
 }
 type ImageMetadata = Awaited<ReturnType<typeof inspectImage>>;
 async function inspectImage(buffer: Uint8Array) {
-  const image = sharp(buffer, { limitInputPixels: 80_000_000 });
+  const image = sharp(buffer, { limitInputPixels: imagePixelLimit });
   const meta = await image.metadata().catch(() => fail(400, '無法讀取圖片'));
   const format = formats[meta.format === 'heif' && meta.compression === 'av1' ? 'avif' : meta.format];
-  if (!format || !meta.width || !meta.height || meta.width * meta.height > 80_000_000)
+  if (!format || !meta.width || !meta.height || meta.width * meta.height > imagePixelLimit)
     fail(400, '圖片格式或大小不支援');
 
   return { mime: format[0], ext: format[1], width: meta.width, height: meta.height };
@@ -41,7 +42,7 @@ export async function cleanScreenshot(input: Buffer) {
   const meta = await inspectImage(input);
   if (meta.mime !== 'image/png' || !input.subarray(-pngEndChunk.length).equals(pngEndChunk))
     fail(400, '選區截圖需要完整的 PNG 圖片');
-  const bytes = await sharp(input, { limitInputPixels: 80_000_000 })
+  const bytes = await sharp(input, { limitInputPixels: imagePixelLimit })
     .png()
     .toBuffer()
     .catch(() => fail(400, '無法讀取選區截圖'));
@@ -154,7 +155,7 @@ function atomicWrite(path: string, bytes: Buffer) {
   }
 }
 export async function cover(h: WorkHandle, png: Uint8Array) {
-  const image = sharp(png, { limitInputPixels: 80_000_000 });
+  const image = sharp(png, { limitInputPixels: imagePixelLimit });
   if ((await image.metadata().catch(() => fail(400, '封面需要 PNG 圖片'))).format !== 'png')
     fail(400, '封面需要 PNG 圖片');
   const bytes = await image

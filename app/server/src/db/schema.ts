@@ -52,6 +52,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
      SELECT json_extract(value,'$.id') id FROM json_each(CASE json_type(forward_json) WHEN 'array' THEN forward_json ELSE json_array(json(forward_json)) END)
      UNION SELECT json_extract(value,'$.id') FROM json_each(CASE json_type(inverse_json) WHEN 'array' THEN inverse_json ELSE json_array(json(inverse_json)) END)
    ) WHERE id IS NOT NULL);`,
+  `ALTER TABLE image_layers ADD COLUMN archived_at TEXT;
+   CREATE INDEX layers_by_version ON image_layers(base_version_id,z,id) WHERE archived_at IS NULL;`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -61,6 +61,7 @@ export const imageLayerSchema = z.strictObject({
   blob_sha: sha,
   opacity: z.number().min(0).max(1),
   visible: z.boolean(),
+  archived_at: timestamp.nullable(),
   created_by: actor,
   created_at: timestamp,
 });

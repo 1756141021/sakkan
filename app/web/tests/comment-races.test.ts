@@ -8,7 +8,7 @@ import { work } from '../src/api/fixtures';
 import type { Scene } from '../src/canvas/geometry';
 vi.mock('../src/api/client', () => ({ api: vi.fn(), events: vi.fn() }));
 vi.mock('../src/comments/capture', () => ({ captureSelections: async () => [] }));
-const scene: Scene = { work: work('A'), agents: [], sessions: [], items: [], threads: [], seq: 1 };
+const scene: Scene = { work: work('A'), agents: [], sessions: [], items: [], threads: [], layers: [], seq: 1 };
 function compose(text: string) {
   beginDraft(scene, { x: 0, y: 0 }, [], false);
   useComments.setState({ picking: false }); // recipient chosen

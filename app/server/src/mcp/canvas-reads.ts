@@ -1,6 +1,7 @@
-import { imageLayerSchema, titleOf, type Item } from '@parallel/shared';
+import { listLayers } from '../db/layer-records.js';
+import { titleOf, type Item } from '@parallel/shared';
 import { liveItem } from '../db/item-writes.js';
-import { decode, versions } from '../db/records.js';
+import { versions } from '../db/records.js';
 import { operating } from '../db/runtime.js';
 import type { WorkHandle } from '../works/catalog.js';
 
@@ -14,14 +15,14 @@ export function listCanvas(h: WorkHandle) {
     .prepare(
       `
     WITH version_counts AS (SELECT item_id,count(*) n FROM versions GROUP BY item_id),
-      layers AS (SELECT item_id,count(*) n FROM image_layers GROUP BY item_id),
+      layers AS (SELECT base_version_id,count(*) n FROM image_layers WHERE archived_at IS NULL GROUP BY base_version_id),
       annotations AS (SELECT parent_id,count(*) n FROM items WHERE kind='stroke' AND archived_at IS NULL GROUP BY parent_id),
       feedback AS (SELECT s.item_id,count(DISTINCT m.id) n FROM selections s JOIN messages m ON m.id=s.message_id
         WHERE m.role='user' AND m.status <> 'resolved' GROUP BY s.item_id)
     SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,
       vc.n versions,l.n layers,a.n annotations,f.n feedback FROM items i
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN version_counts vc ON vc.item_id=i.id
-    LEFT JOIN layers l ON l.item_id=i.id LEFT JOIN annotations a ON a.parent_id=i.id LEFT JOIN feedback f ON f.item_id=i.id
+    LEFT JOIN layers l ON l.base_version_id=i.current_version_id LEFT JOIN annotations a ON a.parent_id=i.id LEFT JOIN feedback f ON f.item_id=i.id
     WHERE i.archived_at IS NULL AND i.kind <> 'stroke' ORDER BY i.z,i.id`,
     )
     .all();
@@ -40,10 +41,7 @@ export function listCanvas(h: WorkHandle) {
 }
 export function itemDetail(h: WorkHandle, id: string) {
   const item = liveItem(h, id);
-  const layers = h.db
-    .prepare('SELECT * FROM image_layers WHERE item_id=? ORDER BY z,id')
-    .all(id)
-    .map((row) => imageLayerSchema.parse(decode(row)));
+  const layers = item.current_version_id ? listLayers(h, item.current_version_id) : [];
   const children = h.db
     .prepare('SELECT id,kind FROM items WHERE parent_id=? AND archived_at IS NULL ORDER BY z,id')
     .all(id);

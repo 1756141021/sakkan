@@ -34,7 +34,8 @@ export function visible(t: Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>, v: Vi
 export { titleOf } from '@parallel/shared';
 export const opacityOf = (t: Tile) =>
   typeof t.data_json.opacity === 'number' ? Math.min(1, Math.max(0, t.data_json.opacity)) : 1;
-export const byZ = (a: Tile, b: Tile) => (a.z < b.z ? -1 : a.z > b.z ? 1 : a.id.localeCompare(b.id));
+export const byZ = (a: Pick<Tile, 'z' | 'id'>, b: Pick<Tile, 'z' | 'id'>) =>
+  a.z < b.z ? -1 : a.z > b.z ? 1 : a.id.localeCompare(b.id);
 export function isShown(t: Tile, index: Map<string, Tile>) {
   const seen = new Set<string>();
   let node: Tile | undefined = t;

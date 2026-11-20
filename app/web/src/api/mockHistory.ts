@@ -9,7 +9,8 @@ import {
 } from '@parallel/shared';
 import { ApiError } from './apiError';
 import { uid } from './fixtures';
-type Entry = { row: HistoryStep; before: Item[]; after: Item[] };
+type Extra = { item: string; apply: (redo: boolean) => void };
+type Entry = { row: HistoryStep; before: Item[]; after: Item[]; extra?: Extra };
 export class MockHistory {
   private entries = new Map<string, Entry[]>();
   constructor(
@@ -17,21 +18,22 @@ export class MockHistory {
     private emit: (id: string, e: CanvasEvent) => void,
     private name: (actor: Actor) => string,
   ) {}
-  record(id: string, actor: Actor, summary: string, before: Item[], after: Item[]) {
+  record(id: string, actor: Actor, summary: string, before: Item[], after: Item[], extra?: Extra) {
     const changed = new Set([...before, ...after].map((t) => t.id));
     const previous = new Map(before.map((t) => [t.id, JSON.stringify(t)]));
     for (const t of after) if (JSON.stringify(t) === previous.get(t.id)) changed.delete(t.id);
-    if (!changed.size) return;
+    if (!changed.size && !extra) return;
     const row = {
       id: uid(),
       actor,
       summary,
-      item_ids: [...changed],
+      item_ids: [...new Set([...changed, ...(extra ? [extra.item] : [])])],
       created_at: new Date().toISOString(),
       applied: true,
     };
     const entry = {
       row,
+      extra,
       before: structuredClone(before.filter((t) => changed.has(t.id))),
       after: structuredClone(after.filter((t) => changed.has(t.id))),
     };
@@ -68,7 +70,8 @@ export class MockHistory {
         conflict.row.id,
       );
     }
-    for (const id of entry.row.item_ids) this.items.delete(id);
+    entry.extra?.apply(apply);
+    for (const t of [...entry.before, ...entry.after]) this.items.delete(t.id);
     for (const t of apply ? entry.after : entry.before) this.items.set(t.id, structuredClone(t));
     entry.row.applied = apply;
     this.emit(id, { type: 'history.updated', seq: 0, payload: entry.row });

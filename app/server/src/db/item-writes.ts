@@ -43,7 +43,7 @@ export function liveItem(h: WorkHandle, id: string) {
   if (item.archived_at) fail(409, '請先還原物件');
   return item;
 }
-function newMark(actor: Actor) {
+export function newMark(actor: Actor) {
   return actor === 'user' ? {} : { new_by: actor, new_at: now() };
 }
 export function change(s: Step, item: Item, changes: Changes) {

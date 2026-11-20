@@ -77,7 +77,7 @@ it('PUT presence includes comment images only while the composer is visible and 
   vi.stubGlobal('fetch', sent);
   const w = work('test'),
     t = { ...item(w.id, 'a'), current_version: null };
-  const scene = { work: w, items: [t], agents: [], sessions: [], threads: [], seq: 0 };
+  const scene = { work: w, items: [t], agents: [], sessions: [], threads: [], layers: [], seq: 0 };
   const mark = { kind: 'area' as const, item_id: t.id, world_rect_json: { x: 0, y: 0, w: 10, h: 10 } };
   const start = () => beginDraft(scene, { x: 0, y: 0 }, [mark, mark], false);
   const check = (ids: string[]) => {

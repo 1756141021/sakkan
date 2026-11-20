@@ -43,6 +43,7 @@ export function CanvasTiles({ id, view, size, drawing, selected, operating, draf
               selectedMark={badges?.some((m) => m.id === selected)}
               onScreen={!!badges && !!intersection(t, rect)}
               strokes={drawing.strokes.get(t.id)}
+              layers={drawing.stacks.get(t.id)}
               draft={focused && inking ? draft : undefined}
               inking={focused && inking}
             />

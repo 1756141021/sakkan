@@ -30,6 +30,14 @@ const messageBody = {
 };
 type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
 const examples: Examples = {
+  patchLayer: [
+    { params: { ...params, layer_id: f.id }, body: { opacity: 0.5 } },
+    { params: { ...params, layer_id: f.id }, body: { opacity: 2 } },
+    f.layer,
+    {},
+  ],
+  archiveLayer: [{ params: { ...params, layer_id: f.id } }, byId, f.layer, {}],
+  composeLayers: [byItem, byId, f.version, {}],
   getSettings: [{}, badId, { new_mark: 'click' }, {}],
   patchSettings: [{ body: { new_mark: 'seen' } }, { body: { new_mark: 'x' } }, { new_mark: 'seen' }, {}],
   putPresence: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
@@ -56,6 +64,7 @@ const examples: Examples = {
       sessions: [f.session],
       items: [{ ...summary, current_version: null }],
       threads: [f.threadSummary],
+      layers: [f.layer],
       seq: 0,
     },
     {},

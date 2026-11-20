@@ -3,11 +3,18 @@ import { seqSchema } from '../events.js';
 import { id } from '../schemas/common.js';
 import { threadSummarySchema } from '../schemas/discussion.js';
 import { validateStrokeData } from '../schemas/stroke.js';
-import { itemSchema, versionSchema } from '../schemas/item.js';
+import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { agentSchema, sessionSchema, workSchema, workSummarySchema } from '../schemas/work.js';
 import { endpoint, idRequest, okResponse } from './base.js';
 
-const currentVersion = versionSchema.pick({ blob_sha: true, mime: true, num: true, width: true, height: true });
+const currentVersion = versionSchema.pick({
+  blob_sha: true,
+  mime: true,
+  num: true,
+  width: true,
+  height: true,
+  created_by: true,
+});
 const itemSummary = z
   .strictObject(itemSchema.shape)
   .omit({ created_at: true, updated_at: true, archived_at: true, work_id: true })
@@ -19,6 +26,7 @@ const snapshot = z.strictObject({
   sessions: z.array(sessionSchema),
   threads: z.array(threadSummarySchema),
   items: z.array(itemSummary),
+  layers: z.array(imageLayerSchema),
   seq: seqSchema,
 });
 const listRequest = z.strictObject({ query: z.strictObject({ archived: z.literal('1').optional() }).optional() });

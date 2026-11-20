@@ -2,24 +2,21 @@ import Konva from 'konva';
 import { Group, Layer, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { intersection, type RequestOf } from '@parallel/shared';
-import { asset } from '../api/client';
+import { visibleLayers, intersection, type ImageLayer, type RequestOf } from '@parallel/shared';
+import { imageUrl, loadImage } from '../canvas/layerAssets';
 import { NoteLinks } from '../canvas/AgentNote';
 import { TileNode } from '../canvas/TileNode';
 import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
 import { captureSource, captureSize, type Mark } from './model';
-async function source(id: string, t: Tile, sx: number, sy: number) {
-  const v = t.current_version;
-  if (!v) return null;
-  const size = captureSource(t, sx, sy);
-  const img = new Image();
-  img.src =
-    size === 'original' ? asset('getBlob', { id, sha: v.blob_sha }) : asset('getThumb', { id, sha: v.blob_sha, size });
-  await img.decode();
-  return img;
+async function source(id: string, t: Tile, sx: number, sy: number, layers: ImageLayer[] = []) {
+  const size = captureSource(t, sx, sy),
+    load = (sha: string) => loadImage(imageUrl(id, sha, size));
+  const base = t.current_version ? await load(t.current_version.blob_sha) : null;
+  const overlays = await Promise.all(visibleLayers(layers).map(async (l) => [l.id, await load(l.blob_sha)] as const));
+  return { captureImage: base, captureLayers: new Map(overlays), layers };
 }
-async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents }: Drawing) {
+async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents, stacks }: Drawing) {
   const r = mark.world_rect_json,
     { width, height } = captureSize(r, ordered);
   const sx = width / r.w,
@@ -38,7 +35,7 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents
   try {
     for (let i = 0; i < tiles.length; i += batchSize) {
       const batch = tiles.slice(i, i + batchSize);
-      const imgs = await Promise.all(batch.map((t) => source(id, t, sx, sy)));
+      const imgs = await Promise.all(batch.map((t) => source(id, t, sx, sy, stacks.get(t.id))));
       flushSync(() =>
         root.render(
           <Stage ref={ref} width={width} height={height}>
@@ -54,7 +51,7 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents
                     scale={sx}
                     selected={false}
                     strokes={strokes.get(t.id)}
-                    captureImage={imgs[j]}
+                    {...imgs[j]}
                   />
                 ))}
               </Group>

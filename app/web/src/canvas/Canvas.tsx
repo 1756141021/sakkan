@@ -1,4 +1,5 @@
 import { useBackgroundDraft } from '../api/background';
+import { LayerPanel } from './LayerPanel';
 import { CanvasTiles } from './CanvasTiles';
 import { usePresence } from './usePresence';
 import { useAgentView } from '../api/agentView';
@@ -94,9 +95,19 @@ function Surface({ scene }: { scene: Scene }) {
   const showNotes = useAgentView((s) => s.hiddenWork !== id),
     [operating, setOperating] = useState<string | null>(null);
   usePresence(id, scene.items, operating, pen.drawingId);
+  const [preview, setPreview] = useState<{ id: string; opacity: number } | null>(null);
   const drawing = useMemo(
-    () => arrangeDrawing(scene.items, show, scene.agents, showNotes),
-    [scene.items, show, scene.agents, showNotes],
+    () =>
+      arrangeDrawing(
+        scene.items,
+        show,
+        scene.agents,
+        showNotes,
+        preview
+          ? scene.layers.map((l) => (l.id === preview.id ? { ...l, opacity: preview.opacity } : l))
+          : scene.layers,
+      ),
+    [scene.items, show, scene.agents, showNotes, scene.layers, preview],
   );
   const gesture = useContextGesture(drawing.tiles),
     list = useThreadList();
@@ -150,6 +161,13 @@ function Surface({ scene }: { scene: Scene }) {
         </span>
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
+      <LayerPanel
+        scene={scene}
+        t={tile}
+        layers={selected ? drawing.stacks.get(selected) : undefined}
+        size={size}
+        preview={setPreview}
+      />
       <TextInput pen={pen} t={tile} view={view} />
       <Overlays scene={scene} drawing={drawing} t={tile} view={view} size={size} />
     </>

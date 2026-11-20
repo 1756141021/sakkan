@@ -104,7 +104,7 @@ export function useContextGesture(tiles: Tile[]) {
         r.w = Math.max(1 / view.scale, r.w);
         r.h = Math.max(1 / view.scale, r.h);
       }
-      select(!g.drawing && t ? t.id : null);
+      select(!g.drawing && t ? t.id : null, point(e));
       beginDraft(
         scene,
         g.start,
@@ -130,7 +130,7 @@ export function press(e: Konva.KonvaEventObject<PointerEvent>, id: string) {
     const target = e.target.findAncestor('.annotation', true) ?? tile;
     if (target) run(() => remove(id, target.id()));
   }
-  if (e.evt.button === 0) select(tile?.id() ?? null);
+  if (e.evt.button === 0) select(tile?.id() ?? null, { x: e.evt.clientX, y: e.evt.clientY });
 }
 export function wheel(e: Konva.KonvaEventObject<WheelEvent>) {
   e.evt.preventDefault();

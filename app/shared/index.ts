@@ -1,4 +1,5 @@
 export * from './constants.js';
+export { layerChangesSchema, visibleLayers, compositeParts } from './image-layers.js';
 export { between } from './z-order.js';
 export { workFolderName } from './work-folder-name.js';
 export { bounds, intersection, titleOf } from './selection-geometry.js';

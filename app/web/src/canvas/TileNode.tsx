@@ -1,7 +1,7 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import Konva from 'konva';
 import { Group, Rect } from 'react-konva';
-import { asset } from '../api/client';
+import { imageUrl, useImage } from './layerAssets';
 import { patch, run } from '../api/workspace';
 import { token } from '../ui/components';
 import { opacityOf, resolution, type Tile } from './geometry';
@@ -9,7 +9,7 @@ import { Selection } from './Selection';
 import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
 import { actorAgent } from '../api/agentView';
-import { AGENT_COLORS, type Agent, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
 import type { Stroke } from './pen/drawing';
 const colors = () => ({
   accent: token('accent'),
@@ -19,19 +19,6 @@ const colors = () => ({
   placeholder: token('placeholder'),
   font: token('font-family'),
 });
-function useImage(url: string) {
-  const [source, setSource] = useState<{ url: string; img: HTMLImageElement } | null>(null);
-  useEffect(() => {
-    if (!url) return;
-    const img = new Image();
-    img.onload = () => setSource({ url, img });
-    img.src = url;
-    return () => {
-      img.onload = null;
-    };
-  }, [url]);
-  return source?.url === url ? source.img : undefined;
-}
 function previewResize(s: Konva.Rect, g: Konva.Group) {
   const offset = s.position();
   g.position({ x: g.x() + offset.x, y: g.y() + offset.y });
@@ -60,6 +47,8 @@ interface TileProps {
   selectedMark?: boolean;
   operating?: (id: string | null) => void;
   captureImage?: HTMLImageElement | null;
+  layers?: ImageLayer[];
+  captureLayers?: Map<string, HTMLImageElement>;
   strokes?: Stroke[];
   draft?: StrokeData;
   inking?: boolean;
@@ -70,6 +59,8 @@ export const TileNode = memo(function TileNode({
   scale,
   selected,
   captureImage,
+  captureLayers,
+  layers,
   agents,
   badges,
   onScreen,
@@ -84,15 +75,7 @@ export const TileNode = memo(function TileNode({
     [palette] = useState(colors);
   const v = t.current_version,
     quality = resolution(t.w, scale, devicePixelRatio, selected);
-  const preview = useImage(
-    v && captureImage === undefined
-      ? asset(quality === 'original' ? 'getBlob' : 'getThumb', {
-          id,
-          sha: v.blob_sha,
-          ...(quality === 'original' ? {} : { size: quality }),
-        })
-      : '',
-  );
+  const preview = useImage(v && captureImage === undefined ? imageUrl(id, v.blob_sha, quality) : '');
   const image = captureImage ?? preview;
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
@@ -139,6 +122,7 @@ export const TileNode = memo(function TileNode({
         <TileContent
           t={t}
           image={image}
+          {...{ id, layers, captureLayers, quality }}
           strokes={strokes}
           draft={draft}
           noteAgent={noteAgent || undefined}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { id, label, timestamp } from './schemas/common.js';
-import { itemSchema, versionSchema } from './schemas/item.js';
+import { imageLayerSchema, itemSchema, versionSchema } from './schemas/item.js';
 import { messageSchema, messageStatus, threadSummarySchema } from './schemas/discussion.js';
 import { agentSchema, sessionSchema, workSchema } from './schemas/work.js';
 
@@ -21,6 +21,10 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('item.archived', itemSchema),
   event('item.restored', itemSchema),
   event('version.created', versionSchema),
+  event('layer.created', imageLayerSchema),
+  event('layer.updated', imageLayerSchema),
+  event('layer.archived', imageLayerSchema),
+  event('layer.restored', imageLayerSchema),
   event('thread.updated', threadSummarySchema),
   event('message.created', messageSchema),
   event('message.status', z.strictObject({ id, status: messageStatus })),

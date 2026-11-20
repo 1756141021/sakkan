@@ -10,6 +10,7 @@ const scene: Scene = {
   sessions: [],
   items: [],
   threads: [],
+  layers: [],
   seq: 0,
 };
 const at = { x: 21, y: 45 },

@@ -41,7 +41,7 @@ export function environment(input: string) {
   return { root, platform, thumbs };
 }
 export type ImageName =
-  { kind: 'upload'; original: string } | { kind: 'background' | 'selection' | 'paste'; clock: string };
+  { kind: 'upload'; original: string } | { kind: 'background' | 'selection' | 'layer' | 'paste'; clock: string };
 type DiskName =
   | (ImageName & { ext: string })
   | { kind: 'work'; created: Date; id: string }
@@ -71,7 +71,8 @@ export function diskName(input: DiskName, n = 1) {
     case 'background':
       return `background_${input.clock}${collision}.${input.ext}`;
     case 'selection':
-      return `selection_${input.clock}_${n}.${input.ext}`;
+    case 'layer':
+      return `${input.kind}_${input.clock}_${n}.${input.ext}`;
     case 'paste':
       return `paste_${input.clock}_v${n}.${input.ext}`;
     case 'upload': {

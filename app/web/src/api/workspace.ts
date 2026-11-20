@@ -6,7 +6,7 @@ import { flushBackground } from './background';
 import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
 import { api, events } from './client';
-import { initialView, type Scene, type View } from '../canvas/geometry';
+import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 
 type Notice = { text: string; action?: () => void; label?: string };
@@ -15,6 +15,7 @@ interface State {
   active: WorkSummary[];
   archived: WorkSummary[];
   selected: string | null;
+  selectAt: Point | null;
   view: View;
   notice: Notice | null;
   fading: boolean;
@@ -25,6 +26,7 @@ export const useSpace = create<State>(() => ({
   active: [],
   archived: [],
   selected: null,
+  selectAt: null,
   view: initialView,
   notice: null,
   fading: false,
@@ -46,7 +48,7 @@ export function toast(text: string, action?: () => void, label?: string) {
 export const run = (fn: () => Promise<unknown>) => {
   void fn().catch((e) => toast(e instanceof Error ? e.message : '操作失敗'));
 };
-export const select = (id: string | null) => set({ selected: id });
+export const select = (id: string | null, at?: Point) => set({ selected: id, selectAt: at ?? null });
 export function setCapture(fn: (() => string) | null) {
   capture = fn;
 }
@@ -137,6 +139,17 @@ function receive(id: string, e: CanvasEvent) {
   if (e.type === 'snapshot.reset' || e.type === 'message.status') {
     if (useComments.getState().threadId) useComments.setState((s) => ({ revision: s.revision + 1 }));
     return run(() => reload(id));
+  }
+  if (
+    e.type === 'layer.created' ||
+    e.type === 'layer.updated' ||
+    e.type === 'layer.restored' ||
+    e.type === 'layer.archived'
+  ) {
+    const layers = scene.layers.filter((l) => l.id !== e.payload.id);
+    if (!e.payload.archived_at) layers.push(e.payload);
+    set({ scene: { ...scene, layers, seq: e.seq }, dirty: get().dirty + 1 });
+    return;
   }
   if (e.type === 'version.created') return run(() => reload(id));
   const comments = commentEvent(scene, e);
