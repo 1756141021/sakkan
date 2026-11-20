@@ -12,6 +12,7 @@ import { routes } from './routes.js';
 import { discussionRoutes } from './discussion-routes.js';
 import { AgentRunner } from '../agents/runner.js';
 import { adapters } from '../agents/registry.js';
+import { terminalRoutes } from './terminal-routes.js';
 import { secure } from './security.js';
 
 export async function createServer(
@@ -39,6 +40,7 @@ export async function createServer(
   const runner =
     options.adapters === false ? undefined : new AgentRunner(works, options.adapters ?? adapters, agentToken);
   discussionRoutes(app, works, runner);
+  if (runner) terminalRoutes(app, works, runner);
   mcpRoute(app, works);
   if (options.dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
   else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });

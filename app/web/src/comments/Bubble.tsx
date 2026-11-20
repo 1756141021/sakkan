@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, SquareTerminal } from 'lucide-react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { select } from '../api/workspace';
 import type { Scene, View } from '../canvas/geometry';
@@ -8,14 +8,14 @@ import { useBubbleDrag } from './useBubbleDrag';
 import { type Size } from './model';
 import { Avatar } from './AgentMenu';
 import { useComments, viewThread } from './state';
-function BubbleFaces({ thread: t, agent }: { thread: ThreadSummary; agent: Agent }) {
+function BubbleFaces({ thread: t, agent, attached }: { thread: ThreadSummary; agent: Agent; attached: boolean }) {
   return (
     <>
       <Avatar />
       {t.state === 'working' && <span className="spinner" />}
-      {t.state === 'waiting' && (
+      {(attached || t.state === 'waiting') && (
         <span className="clock">
-          <Clock size={8} />
+          {attached ? <SquareTerminal size={10} aria-label="正在終端使用中" /> : <Clock size={8} />}
         </span>
       )}
       {t.state === 'replied' && <Avatar kind={agent.kind} />}
@@ -69,7 +69,11 @@ export function Bubble({
           }}
           {...handlers}
         >
-          <BubbleFaces thread={t} agent={agent} />
+          <BubbleFaces
+            thread={t}
+            agent={agent}
+            attached={scene.sessions.some((s) => s.id === t.session_id && s.writer_mode === 'attached')}
+          />
         </button>
       </div>
       {opened && (

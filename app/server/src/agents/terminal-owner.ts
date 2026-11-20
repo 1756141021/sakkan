@@ -1,0 +1,120 @@
+import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import type { Agent } from '@parallel/shared';
+import { getAgent, getSession, sessionWriter } from '../db/agents.js';
+import type { WorkHandle } from '../works/catalog.js';
+import { fail } from '../works/paths.js';
+import type { AgentAdapter } from './adapter.js';
+import { terminalFiles } from './terminal-files.js';
+
+export class TerminalOwner {
+  private watching = new Map<string, { h: WorkHandle; id: string }>();
+  private timer?: NodeJS.Timeout;
+  private scan?: Promise<void>;
+  private stopped = false;
+  constructor(
+    private registry: Record<Agent['kind'], AgentAdapter>,
+    private platform: string,
+    private token: string,
+    private active: (h: WorkHandle, id: string) => boolean,
+    private yieldRunner: (h: WorkHandle, id: string) => Promise<void>,
+    private resume: (h: WorkHandle, id: string) => void,
+  ) {}
+  watch(h: WorkHandle, id: string) {
+    this.watching.set(`${h.id}:${id}`, { h, id });
+    this.timer ??= setInterval(() => {
+      this.scan ??= this.poll()
+        .catch(() => console.error('無法檢查終端狀態'))
+        .finally(() => {
+          this.scan = undefined;
+        });
+    }, 2000).unref();
+  }
+  private async poll() {
+    for (const { h, id } of this.watching.values()) {
+      if (this.stopped) return;
+      const before = getSession(h, id);
+      if (h.work.archived_at || !before.native_session_id) {
+        this.watching.delete(`${h.id}:${id}`);
+        continue;
+      }
+      if (await this.occupied(h, id)) await this.yieldRunner(h, id);
+      else if (!this.stopped && before.writer_mode === 'attached') this.resume(h, id);
+    }
+  }
+  private state(h: WorkHandle, id: string) {
+    return h.db.prepare('SELECT * FROM terminal_state WHERE session_id=?').get(id);
+  }
+  private info(h: WorkHandle, id: string) {
+    const session = getSession(h, id),
+      agent = getAgent(h, session.agent_id),
+      state = this.state(h, id);
+    return {
+      agent,
+      adapter: this.registry[agent.kind],
+      session,
+      state,
+      ref: {
+        cwd: dirname(h.root),
+        nativeSessionId: session.native_session_id,
+        directory: join(this.platform, 'agents', agent.id),
+        fresh: !!state?.provisional,
+        heartbeat: Number(state?.heartbeat ?? 0),
+      },
+    };
+  }
+  async occupied(h: WorkHandle, id: string) {
+    const { session, ref, adapter } = this.info(h, id);
+    const found = await adapter.terminalOccupied(ref);
+    if (this.stopped) return true;
+    const state = this.state(h, id),
+      current = getSession(h, id);
+    if (found && session.native_session_id === current.native_session_id) {
+      this.seen(h, id);
+      return true;
+    }
+    if (Number(state?.deadline) > Date.now() || Number(state?.heartbeat) > ref.heartbeat) return true;
+    if (current.writer_mode === 'attached') {
+      sessionWriter(h, id, 'idle', state?.provisional ? null : current.native_session_id);
+      h.db.prepare('DELETE FROM terminal_state WHERE session_id=?').run(id);
+    }
+    return false;
+  }
+  private seen(h: WorkHandle, id: string, pi = false) {
+    h.db
+      .prepare(
+        `INSERT INTO terminal_state(session_id,heartbeat) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET deadline=0, provisional=0,heartbeat=MAX(heartbeat,excluded.heartbeat) WHERE deadline<>0 OR provisional<>0 OR heartbeat<excluded.heartbeat`,
+      )
+      .run(id, pi ? Date.now() : 0);
+    sessionWriter(h, id, 'attached');
+    this.watch(h, id);
+  }
+  async attach(h: WorkHandle, id: string, pi = false) {
+    this.seen(h, id, pi);
+    await this.yieldRunner(h, id);
+  }
+  async handoff(h: WorkHandle, id: string) {
+    if (h.work.archived_at) fail(409, '作品已封存');
+    const { session, agent, adapter, ref, state } = this.info(h, id);
+    if (this.active(h, id) || state?.message_ids_json) fail(409, `${agent.name} 正在做事，做完再交`);
+    ref.fresh ||= !session.native_session_id;
+    ref.nativeSessionId ??= randomUUID();
+    ref.directory = terminalFiles(this.platform, h.id, agent, this.token);
+    const command = adapter.terminalCommand(ref);
+    h.db
+      .prepare(
+        `INSERT INTO terminal_state(session_id,deadline,provisional) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET deadline=excluded.deadline,provisional=excluded.provisional`,
+      )
+      .run(id, Date.now() + 600000, Number(ref.fresh));
+    sessionWriter(h, id, 'attached', ref.nativeSessionId);
+    this.watch(h, id);
+    await this.yieldRunner(h, id);
+    return { command };
+  }
+  async close() {
+    this.stopped = true;
+    clearInterval(this.timer);
+    await this.scan;
+    this.watching.clear();
+  }
+}

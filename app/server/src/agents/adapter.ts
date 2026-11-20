@@ -1,7 +1,8 @@
 import type { Agent } from '@parallel/shared';
 
-type TerminalRef = { cwd: string; nativeSessionId: string | null };
-export type AgentContext = TerminalRef & {
+type SessionRef = { cwd: string; nativeSessionId: string | null };
+export type TerminalRef = SessionRef & { directory: string; fresh: boolean; heartbeat: number };
+export type AgentContext = SessionRef & {
   mcp: { url: string; token: string };
   instructions: string;
   onSessionId(id: string): void;
@@ -21,14 +22,6 @@ export interface AgentAdapter {
   terminalCommand(ref: TerminalRef): string;
   terminalOccupied(ref: TerminalRef): Promise<boolean>;
 }
-export const noTerminal = {
-  terminalCommand(): never {
-    throw new Error('尚不支援交給終端');
-  },
-  async terminalOccupied() {
-    return false;
-  },
-};
 // Only controlled diagnostics may be persisted; provider/SDK errors may contain credentials.
 export class AgentFailure extends Error {}
 export function publicError(error: unknown) {

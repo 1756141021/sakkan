@@ -7,6 +7,7 @@ import type { Scene, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { MarkBox } from './Composer';
 import { MessageText } from './MessageText';
+import { Handoff } from './Handoff';
 import { ThreadFrame } from './ThreadFrame';
 import { CommentInput } from './Input';
 import { selectionLabel, type Rect, type Size } from './model';
@@ -31,6 +32,7 @@ export function ThreadCard({
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [detail]);
+  const session = scene.sessions.find((s) => s.id === t.session_id);
   let n = 0;
   return (
     <>
@@ -47,11 +49,21 @@ export function ThreadCard({
           <>
             <Avatar kind={agent.kind} />
             <span>
-              {agent.name} · {scene.sessions.find((s) => s.id === t.session_id)?.title}
+              {agent.name} · {session?.title}
             </span>
+            <Handoff
+              work={t.work_id}
+              session={t.session_id}
+              busy={
+                session?.writer_mode === 'managed' || (session?.writer_mode === 'attached' && t.state === 'working')
+              }
+            />
           </>
         }
       >
+        {session?.writer_mode === 'attached' && (
+          <div className="terminal-notice">正在終端使用中，畫布的留言會在它回完下一句時交給它</div>
+        )}
         <div className="thread-messages" ref={list}>
           {detail?.messages.map(({ message: m, selections }) => (
             <article key={m.id}>

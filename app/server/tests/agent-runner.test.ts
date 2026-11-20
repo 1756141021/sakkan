@@ -6,7 +6,7 @@ import { PARALLEL_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@parall
 import { createServer } from '../src/http/app.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { claudeAdapter } from '../src/agents/claude.js';
-import { noTerminal, type AgentAdapter, type AgentResult, type AgentInput } from '../src/agents/adapter.js';
+import type { AgentAdapter, AgentResult, AgentInput } from '../src/agents/adapter.js';
 import { threadDetail, threadSummaries } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages } from '../src/db/feedback.js';
 import { getSession } from '../src/db/agents.js';
@@ -19,7 +19,8 @@ function fake(kind: AgentAdapter['kind'] = 'pi') {
     finish.at(-1)?.({ ok: false, text: '', error: '程序已關閉' });
   });
   const adapter: AgentAdapter = {
-    ...noTerminal,
+    terminalCommand: () => 'fake-resume',
+    terminalOccupied: async () => false,
     kind,
     idleMs: kind === 'pi' ? 0 : 600_000,
     open: vi.fn(async () => ({ nativeSessionId: null, run, interrupt: async () => {}, close })),
@@ -225,7 +226,7 @@ test('upgrade skips pre-M4 queued comments once, preserves claimed and never sen
   const first = await f.success('createMessage', { id }, body);
   claimMessages(h, `agent:${agent.id}`, [first.message.id]);
   await f.success('createMessage', { id }, { ...body, client_key: ulid() });
-  h.db.exec('DELETE FROM schema_version WHERE version=(SELECT max(version) FROM schema_version)');
+  h.db.exec('DROP TABLE terminal_state; DELETE FROM schema_version WHERE version>=8');
   const a = fake();
   const s = await reopen(f, a.adapter);
   try {

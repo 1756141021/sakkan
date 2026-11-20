@@ -56,6 +56,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    CREATE INDEX layers_by_version ON image_layers(base_version_id,z,id) WHERE archived_at IS NULL;`,
   `UPDATE messages SET status='skipped' WHERE role='user' AND status='queued';
    INSERT INTO events(type,payload_json,created_at) SELECT 'snapshot.reset','{}',strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE changes()>0;`,
+  `CREATE TABLE IF NOT EXISTS terminal_state(session_id TEXT PRIMARY KEY REFERENCES sessions, deadline INTEGER NOT NULL DEFAULT 0,
+   provisional INTEGER NOT NULL DEFAULT 0, heartbeat INTEGER NOT NULL DEFAULT 0, cursor TEXT, message_ids_json TEXT, reply_count INTEGER);`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -36,8 +36,8 @@ export function Toast() {
   const n = useSpace((s) => s.notice);
   return n ? (
     <div className="toast-wrap">
-      <Pill className="toast" role="status">
-        {n.text}
+      <Pill className={n.command ? 'toast command-toast' : 'toast'} role="status">
+        {n.command ? <code>{n.text}</code> : n.text}
         {n.action && (
           <button className="link" onClick={n.action}>
             {n.label}

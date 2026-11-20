@@ -5,7 +5,6 @@ import { closeChild, startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
   publicError,
-  noTerminal,
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
@@ -13,6 +12,7 @@ import {
 } from './adapter.js';
 import { mcpEnv } from './pi-extension.js';
 
+import { terminalCommand, piSessionFlag } from '../platform/terminal.js';
 type Wire = {
   type: string;
   id?: string;
@@ -123,7 +123,8 @@ class PiProcess {
 }
 export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
   return {
-    ...noTerminal,
+    terminalCommand: (ref) => terminalCommand('pi', ref),
+    terminalOccupied: async (ref) => ref.heartbeat > Date.now() - 30000,
     kind: 'pi',
     idleMs: 0,
     async open(ctx) {
@@ -137,7 +138,7 @@ export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
             ...args,
             '--mode',
             'rpc',
-            ...(ctx.nativeSessionId ? ['--session', ctx.nativeSessionId] : []),
+            ...(ctx.nativeSessionId ? [piSessionFlag(ctx.nativeSessionId), ctx.nativeSessionId] : []),
             '-e',
             bridge,
             '--append-system-prompt',

@@ -116,6 +116,7 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
       ],
     });
     if (m.role === 'user' && i % 3 !== 0) m.status = i % 3 === 1 ? 'claimed' : 'resolved';
+    if (i % 3 === 1) s.writer_mode = 'managed';
     if (i % 3 === 2) reply(d, '可以保留遠山的冷色，讓近處輪廓更清楚。');
   }
 }
@@ -148,11 +149,16 @@ function notify(d: Detail, s: Session, m: Message, emit: Emit) {
 function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
   if (m.role !== 'user') return;
   setTimeout(() => {
+    if (s.writer_mode === 'attached') return;
+    s.writer_mode = 'managed';
+    emit({ seq: 0, type: 'session.updated', payload: s });
     emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'working' } });
     m.status = 'claimed';
     emit({ seq: 0, type: 'message.status', payload: { id: m.id, status: 'claimed' } });
   }, 1200);
   setTimeout(() => {
+    if (s.writer_mode === 'attached') return;
+    s.writer_mode = 'idle';
     emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'idle' } });
     m.status = 'resolved';
     notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit);
@@ -172,6 +178,14 @@ export async function commentDispatch(
       const a = addAgent(id, body.kind, body.name);
       emit({ seq: 0, type: 'agent.updated', payload: a });
       return a;
+    }
+    case 'handoff': {
+      const { params } = rest.handoff.request.parse(input);
+      const s = sessions.find((s) => s.id === params.session_id)!;
+      if (s.writer_mode === 'managed') throw Error('做完這一則再交');
+      s.writer_mode = 'attached';
+      emit({ seq: 0, type: 'session.updated', payload: s });
+      return { command: `claude --resume '${s.id}'` };
     }
     case 'createSession': {
       const { params } = rest.createSession.request.parse(input);

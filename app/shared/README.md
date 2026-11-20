@@ -24,7 +24,9 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 `PARALLEL_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
 
-`agentReply`（POST `/api/agent/works/:id/threads/:thread_id/replies`）要有 `text`，代 subagent 回覆時可附 `author`，回傳 `Message`。路由的 `auth` 欄位供伺服器選擇驗證方式：`agentReply` 為 `bearer`，只認 `Authorization: Bearer <token>`；其他端點為 `cookie`。
+`agentReply`（POST `/api/agent/works/:id/threads/:thread_id/replies`）要有 `text`，代 subagent 回覆時可附 `author`，回傳 `Message`。路由的 `auth` 欄位供伺服器選擇驗證方式：`/api/agent/` 下的端點為 `bearer`，只認 `Authorization: Bearer <token>`；其他端點為 `cookie`。
+
+`rest/agents.ts` 定義終端交接。`handoff` 接受 `{params: {id,session_id}}`，回傳 `{command}`；正在處理留言時回 409。`session.updated` 的 `writer_mode` 是 `managed`（畫布正在執行一輪）、`attached`（終端使用或等待貼上）或 `idle`。`claudeStop` 和 `piSettled` 接收終端這一輪的結果，回下一批畫布留言；`piHeartbeat` 收每 10 秒的心跳。
 
 `putCover` 送原始 PNG 位元組（`body: Uint8Array`），回 `{ok: true}`；`getCover` 取回 WebP 位元組。`getBlob`、`getThumb` 的 `params` 都要帶作品 `id` 及原檔 `sha`，縮圖另帶 `size`；`fileSchema.rel_path` 的值相對於作品資料夾，新原檔以 `/` 分隔，讀取時也支援舊作品的 `\`。
 

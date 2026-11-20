@@ -1,0 +1,185 @@
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { expect, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { test } from './fixture.js';
+import { screenshot } from './discussion-fixture.js';
+import { terminalFixture } from './terminal-fixture.js';
+import extension from '../src/agents/pi-extension.js';
+import { origin, mcpUrl } from '../src/agents/terminal-files.js';
+
+async function shot() {
+  return [
+    {
+      kind: 'area' as const,
+      world_rect_json: { x: 0, y: 0, w: 10, h: 20 },
+      images: [],
+      screenshot: await screenshot(),
+    },
+  ];
+}
+test('Stop returns one block per batch with screenshot paths, posts only its next assistant result, and accepts new work during stop_hook_active', async ({
+  f,
+}) => {
+  const t = await terminalFixture(f, 'claude-code');
+  try {
+    expect((await t.handoff()).statusCode).toBe(200);
+    const session = t.state().native_session_id!;
+    const project = join(t.config, 'projects', 'fake-work');
+    mkdirSync(project, { recursive: true });
+    const dir = join(t.config, 'sessions');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'fake.json'), JSON.stringify({ sessionId: session, pid: process.pid }));
+    const path = join(project, session + '.jsonl');
+    const assistant = (text: string) =>
+      appendFileSync(
+        path,
+        JSON.stringify({
+          sessionId: session,
+          type: 'assistant',
+          uuid: randomUUID(),
+          message: {
+            content: [
+              { type: 'thinking', thinking: 'private' },
+              { type: 'text', text },
+            ],
+          },
+        }) + '\n',
+      );
+    const stop = (active: boolean) =>
+      t.inject(
+        '/api/agent/hooks/claude-stop',
+        { work: t.id, agent: t.agent.id, session, transcript_path: path, stop_hook_active: active },
+        true,
+      );
+    await t.send('first', await shot());
+    await t.send('second');
+    assistant('只留在終端');
+    const r = await stop(false);
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ decision: 'block', reason: expect.stringContaining('first') });
+    expect(r.json().reason).toContain('second');
+    expect(r.json().reason).toContain('screenshot_path');
+    expect(t.messages().map((m) => m.status)).toEqual(['claimed', 'claimed']);
+    expect((await stop(true)).json()).toEqual({});
+    expect((await t.handoff()).statusCode).toBe(409);
+    await t.send('third');
+    assistant('第一批結果');
+    expect((await stop(true)).json().reason).toContain('third');
+    assistant('第二批結果');
+    expect((await stop(true)).json()).toEqual({});
+    expect(t.messages().map((m) => [m.text, m.status])).toEqual([
+      ['first', 'resolved'],
+      ['second', 'resolved'],
+      ['third', 'resolved'],
+      ['第一批結果', null],
+      ['第二批結果', null],
+    ]);
+  } finally {
+    await t.stop();
+  }
+});
+test('Stop script accepts SDK stdin and exits 0 silently with the server offline', async ({ f }) => {
+  const script = fileURLToPath(new URL('../src/agents/claude-stop-hook.ts', import.meta.url));
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', script, 'http://127.0.0.1:1', randomUUID(), randomUUID(), join(f.env.platform, 'token')],
+    { stdio: 'pipe', windowsHide: true },
+  );
+  let out = '',
+    err = '';
+  child.stdout.on('data', (v) => (out += v));
+  child.stderr.on('data', (v) => (err += v));
+  const exited = once(child, 'close');
+  child.stdin.end(
+    JSON.stringify({
+      hook_event_name: 'Stop',
+      session_id: randomUUID(),
+      transcript_path: join(f.dir, 'fake.jsonl'),
+      stop_hook_active: false,
+    }),
+  );
+  expect(await exited).toEqual([0, null]);
+  expect([out, err]).toEqual(['', '']);
+});
+test('pi extension heartbeats every 10s, injects images only once, settles the previous batch and yields after 30s offline', async ({
+  f,
+}) => {
+  const t = await terminalFixture(f, 'pi');
+  type Pi = Parameters<typeof extension>[0];
+  type Handler = Parameters<NonNullable<Pi['on']>>[1];
+  const handlers = new Map<string, Handler>(),
+    sendUserMessage = vi.fn();
+  try {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    await t.handoff();
+    const session = t.state().native_session_id!,
+      file = join(f.dir, 'example.jsonl');
+    const config = { origin, mcpUrl: mcpUrl(t.id, t.agent.id), work: t.id, agent: t.agent.id, tokenPath: t.tokenPath };
+    const request = vi.fn(async (url: URL, init: RequestInit) => {
+      const r = await t.inject(url.pathname, JSON.parse(String(init.body)), true);
+      expect(r.statusCode).toBe(200);
+      return new Response(r.body);
+    });
+    vi.stubGlobal('fetch', request);
+    extension(
+      {
+        registerMcpServer: vi.fn(),
+        sendUserMessage,
+        on: (e, fn) => {
+          handlers.set(e, fn);
+        },
+      },
+      config,
+    );
+    const entry = {
+      id: '1',
+      type: 'message',
+      message: { role: 'assistant', content: [{ type: 'text' as const, text: 'private' }] },
+    };
+    const ctx = {
+      sessionManager: { getBranch: () => [entry], getSessionId: () => session, getSessionFile: () => file },
+    };
+    const emit = (name: string) => handlers.get(name)!({}, ctx);
+    await emit('session_start');
+    expect(t.state().native_session_id).toBe(file);
+    expect(request).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10000);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    const selections = await shot();
+    await t.send('comment', selections);
+    await emit('agent_settled');
+    await emit('agent_settled');
+    expect(sendUserMessage).toHaveBeenCalledOnce();
+    expect(sendUserMessage.mock.calls[0][0]).toEqual([
+      { type: 'text', text: expect.stringContaining('comment') },
+      { type: 'image', data: selections[0].screenshot.split(',')[1], mimeType: 'image/png' },
+    ]);
+    entry.id = '2';
+    entry.message.content[0].text = 'terminal answer';
+    await emit('agent_settled');
+    expect(t.messages().map((m) => [m.text, m.status])).toEqual([
+      ['comment', 'resolved'],
+      ['terminal answer', null],
+    ]);
+    request.mockRejectedValue(new Error('offline'));
+    await emit('agent_settled');
+    await emit('session_shutdown');
+    const calls = request.mock.calls.length;
+    await t.send('pending');
+    await vi.advanceTimersByTimeAsync(29000);
+    expect(t.open).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(request).toHaveBeenCalledTimes(calls);
+    expect(t.open).toHaveBeenCalledOnce();
+    expect(t.open.mock.calls[0][0].nativeSessionId).toBe(file);
+    t.done();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    await t.stop();
+  }
+});

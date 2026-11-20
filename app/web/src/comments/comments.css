@@ -333,6 +333,24 @@
   user-select: none;
   touch-action: none;
 }
+.handoff {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--text-faint);
+  padding: 0;
+  flex: none;
+}
+.handoff:hover:not(:disabled) {
+  color: var(--text);
+}
+.handoff + svg {
+  margin-left: 0 !important;
+}
+.terminal-notice {
+  font-size: 11px;
+  color: var(--text-faint);
+}
 .panel-handle:active {
   cursor: grabbing;
 }

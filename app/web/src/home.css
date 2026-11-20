@@ -130,6 +130,17 @@ small {
     pop var(--panel-time) ease-out,
     leave var(--fade-time) 2.8s forwards;
 }
+.command-toast {
+  animation: none;
+  width: max-content;
+  max-width: min(85vw, 780px);
+  white-space: normal;
+}
+.command-toast code {
+  font: 12px monospace;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
 .link {
   color: var(--accent);
   font-size: var(--font-size-small);

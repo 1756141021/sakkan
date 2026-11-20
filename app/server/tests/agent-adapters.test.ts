@@ -19,12 +19,15 @@ const ctx = () => ({
 const claude = claudeAdapter(() => fixture('claude'));
 const pi = piAdapter(() => ({ command: process.execPath, args: [fixture('pi')] }));
 const input = { text: 'one\u2028two\u2029three', images: [{ mime: 'image/png', base64: 'YWJj' }] };
-it('registers every agent kind with unsupported terminal handoff', async () => {
+it('registers every agent kind with a terminal resume command', async () => {
   for (const kind of AGENT_KINDS) {
     const a = adapters[kind];
     expect(a.kind).toBe(kind);
-    expect(() => a.terminalCommand(ctx())).toThrow('尚不支援');
-    expect(await a.terminalOccupied(ctx())).toBe(false);
+    const ref = { ...ctx(), directory: import.meta.dirname, fresh: false, heartbeat: 0 };
+    expect(a.terminalCommand({ ...ref, nativeSessionId: 'example' })).toContain(
+      kind === 'pi' ? '--session' : '--resume',
+    );
+    expect(await a.terminalOccupied(ref)).toBe(false);
   }
 });
 it('Claude SDK sends MCP credentials on stdin only, denies canUseTool and correlates results across turns', async () => {

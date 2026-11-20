@@ -114,6 +114,20 @@ const examples: Examples = {
     {},
   ],
   patchAgent: [{ ...byAgent, body: { permission: 'edit' } }, { ...byAgent, body: {} }, f.agent, {}],
+  claudeStop: [
+    { body: { work: id, agent: id, session: 'session', transcript_path: '/fake', stop_hook_active: false } },
+    byId,
+    { decision: 'block', reason: 'comment' },
+    { decision: 'allow' },
+  ],
+  piHeartbeat: [{ body: { work: id, agent: id, session: 's', file: null } }, byId, {}, { ok: false }],
+  piSettled: [
+    { body: { work: id, agent: id, session: 's', file: '/fake', cursor: 'entry', text: 'done' } },
+    byId,
+    {},
+    { input: 42 },
+  ],
+  handoff: [{ params: { ...params, session_id: f.id } }, byId, { command: 'pi' }, {}],
   createSession: [byAgent, { ...byAgent, body: { agent_id: f.id } }, f.session, f.agent],
   agentReply: [
     { ...byThread, body: { text: '完成了', author: '助手' } },
@@ -149,9 +163,9 @@ it.each([
     expect(route.request.safeParse({ ...examples[name][0], params: incomplete }).success).toBe(false);
   }
 });
-it('requires Bearer authentication only for the agent reply route', () => {
+it('requires Bearer authentication for agent routes and cookies for browser routes', () => {
   for (const name of Object.keys(rest) as Endpoint[]) {
-    expect(rest[name].auth).toBe(name === 'agentReply' ? 'bearer' : 'cookie');
+    expect(rest[name].auth).toBe(rest[name].path.startsWith('/api/agent/') ? 'bearer' : 'cookie');
   }
   expect([rest.agentReply.method, rest.agentReply.path]).toEqual([
     'POST',

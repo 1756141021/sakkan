@@ -9,7 +9,7 @@ import { api, events } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 
-type Notice = { text: string; action?: () => void; label?: string };
+type Notice = { text: string; command?: boolean; action?: () => void; label?: string };
 interface State {
   scene: Scene | null;
   active: WorkSummary[];
@@ -44,6 +44,10 @@ export function toast(text: string, action?: () => void, label?: string) {
   clearTimeout(toastTimer);
   set({ notice: { text, action, label } });
   toastTimer = setTimeout(() => set({ notice: null }), 3000);
+}
+export function showCommand(text: string) {
+  clearTimeout(toastTimer);
+  set({ notice: { text, command: true, label: '關閉', action: () => set({ notice: null }) } });
 }
 export const run = (fn: () => Promise<unknown>) => {
   void fn().catch((e) => toast(e instanceof Error ? e.message : '操作失敗'));

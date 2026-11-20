@@ -4,15 +4,22 @@ import { threadDetail } from '../db/discussion.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { AgentInput } from './adapter.js';
 
-export async function turnInput(h: WorkHandle, threadId: string, messageId: string): Promise<AgentInput> {
+export async function turnInput(
+  h: WorkHandle,
+  threadId: string,
+  messageId: string,
+  attachImages = true,
+): Promise<AgentInput> {
   const { message, selections } = threadDetail(h, threadId, messageId).messages[0];
   const images: AgentInput['images'] = [];
   const context = [];
   for (const selection of selections) {
     const shot = fileRecord(h, selection.screenshot_blob);
-    images.push({ mime: shot.mime, base64: await readFile(filePath(h, shot), 'base64') });
+    const path = filePath(h, shot);
+    if (attachImages) images.push({ mime: shot.mime, base64: await readFile(path, 'base64') });
     context.push({
-      screenshot: images.length,
+      screenshot: context.length + 1,
+      screenshot_path: path,
       item: selection.item_title,
       item_id: selection.item_id,
       version: selection.version_num,

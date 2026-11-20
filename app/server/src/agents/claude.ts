@@ -5,7 +5,6 @@ import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
-  noTerminal,
   publicError,
   type AgentAdapter,
   type AgentContext,
@@ -13,6 +12,8 @@ import {
   type AgentResult,
 } from './adapter.js';
 
+import { terminalCommand, claudeOccupied } from '../platform/terminal.js';
+const own = new Set<number>();
 const deny = 'Parallel 沒有辦法問妹妹，這一步請改用別的做法，或請她到終端處理';
 function userMessage(input: AgentInput, uuid: ReturnType<typeof randomUUID>, session: string): SDKUserMessage {
   return {
@@ -55,7 +56,15 @@ function openClaude(ctx: AgentContext, path: string) {
       ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ctx.instructions },
       canUseTool: async () => ({ behavior: 'deny', message: deny }),
-      spawnClaudeCodeProcess: ({ command, args, cwd, env }) => (child = startChild(command, args, cwd, env)),
+      spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
+        child = startChild(command, args, cwd, env);
+        const pid = child.pid;
+        if (pid) {
+          own.add(pid);
+          child.once('close', () => own.delete(pid));
+        }
+        return child;
+      },
     },
   });
   let id = ctx.nativeSessionId;
@@ -133,7 +142,8 @@ export function claudeAdapter(
   },
 ): AgentAdapter {
   return {
-    ...noTerminal,
+    terminalCommand: (ref) => terminalCommand('claude-code', ref),
+    terminalOccupied: async (ref) => claudeOccupied(ref.nativeSessionId, own),
     kind: 'claude-code',
     idleMs: 600_000,
     async open(ctx) {

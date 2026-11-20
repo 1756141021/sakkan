@@ -1,11 +1,12 @@
 import { dirname } from 'node:path';
-import { API_PORT, HOST, PARALLEL_AUTHOR, type Actor, type Agent } from '@parallel/shared';
+import { TerminalOwner } from './terminal-owner.js';
+import { mcpUrl } from './terminal-files.js';
+import { PARALLEL_AUTHOR, type Actor, type Agent } from '@parallel/shared';
 import { type Catalog, type WorkHandle } from '../works/catalog.js';
-import { getAgent, getSession, saveNativeSession } from '../db/agents.js';
+import { getAgent, getSession, saveNativeSession, sessionWriter } from '../db/agents.js';
 import { claimMessages, resolveMessages, retainClaim } from '../db/feedback.js';
 import { agentReply } from '../db/discussion.js';
 import { setStatus } from '../db/runtime.js';
-import { agentMcpPath } from '../mcp/route.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentProcess } from './adapter.js';
 import { turnInput } from './input.js';
 import { instructions } from './instructions.js';
@@ -23,6 +24,7 @@ class SessionRunner {
     private sessionId: string,
     private adapter: AgentAdapter,
     private token: string,
+    private owner: TerminalOwner,
     private busy: (working: boolean) => void,
     private release: () => void,
   ) {}
@@ -49,7 +51,13 @@ class SessionRunner {
         if (!row) break;
         const session = getSession(this.h, this.sessionId);
         const ref = { cwd: dirname(this.h.root), nativeSessionId: session.native_session_id };
-        if ((await this.adapter.terminalOccupied(ref)) || this.stopped) return;
+        if (
+          (await this.owner.occupied(this.h, this.sessionId)) ||
+          this.stopped ||
+          getSession(this.h, this.sessionId).writer_mode === 'attached'
+        )
+          return;
+        ref.nativeSessionId = getSession(this.h, this.sessionId).native_session_id;
         const actor = `agent:${session.agent_id}` as const;
         const id = String(row.id);
         if (!claimMessages(this.h, actor, [id]).length) continue;
@@ -65,6 +73,8 @@ class SessionRunner {
     id: string,
     ref: { cwd: string; nativeSessionId: string | null },
   ) {
+    this.running = true;
+    sessionWriter(this.h, this.sessionId, 'managed');
     this.busy(true);
     this.h.pending++;
     try {
@@ -77,8 +87,11 @@ class SessionRunner {
       this.process ??= await this.adapter.open({
         ...ref,
         instructions,
-        mcp: { url: `http://${HOST}:${API_PORT}${agentMcpPath(this.h.id, agentId)}`, token: this.token },
-        onSessionId: (native) => saveNativeSession(this.h, this.sessionId, native),
+        mcp: { url: mcpUrl(this.h.id, agentId), token: this.token },
+        onSessionId: (native) => {
+          saveNativeSession(this.h, this.sessionId, native);
+          this.owner.watch(this.h, this.sessionId);
+        },
       });
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
       const result = await this.process.run(input);
@@ -95,6 +108,8 @@ class SessionRunner {
       await this.drop();
     } finally {
       this.h.pending--;
+      this.running = false;
+      if (getSession(this.h, this.sessionId).writer_mode === 'managed') sessionWriter(this.h, this.sessionId, 'idle');
       this.busy(false);
     }
   }
@@ -118,6 +133,7 @@ class SessionRunner {
     });
     return this.closing;
   }
+  running = false;
   async stop() {
     this.stopped = true;
     await this.drop();
@@ -128,11 +144,28 @@ export class AgentRunner {
   private sessions = new Map<string, SessionRunner>();
   private working = new Map<string, number>();
   private stopped = false;
+  readonly terminal: TerminalOwner;
   constructor(
     private works: Catalog,
     private registry: Record<Agent['kind'], AgentAdapter>,
     private token: string,
-  ) {}
+  ) {
+    this.terminal = new TerminalOwner(
+      registry,
+      works.env.platform,
+      token,
+      (h, id) => !!this.sessions.get(`${h.id}:${id}`)?.running,
+      async (h, id) => {
+        const key = `${h.id}:${id}`,
+          runner = this.sessions.get(key);
+        if (runner) {
+          await runner.stop();
+          if (this.sessions.get(key) === runner) this.sessions.delete(key);
+        }
+      },
+      (h, id) => this.wake(h, id),
+    );
+  }
   private status(h: WorkHandle, agent: string, working: boolean) {
     const key = `${h.id}:${agent}`;
     const next = (this.working.get(key) ?? 0) + (working ? 1 : -1);
@@ -151,8 +184,11 @@ export class AgentRunner {
         id,
         this.registry[agent.kind],
         this.token,
+        this.terminal,
         (w) => this.status(h, agent.id, w),
-        () => this.sessions.delete(key),
+        () => {
+          if (this.sessions.get(key) === runner) this.sessions.delete(key);
+        },
       );
       this.sessions.set(key, runner);
     }
@@ -161,12 +197,20 @@ export class AgentRunner {
   recover() {
     for (const work of this.works.list()) {
       const h = this.works.get(work.id);
+      for (const row of h.db
+        .prepare("SELECT id,writer_mode FROM sessions WHERE native_session_id IS NOT NULL OR writer_mode='managed'")
+        .all()) {
+        const id = String(row.id);
+        if (row.writer_mode === 'managed') sessionWriter(h, id, 'idle');
+        this.terminal.watch(h, id);
+      }
       for (const row of h.db.prepare(`SELECT DISTINCT t.session_id ${queued}`).all())
         this.wake(h, String(row.session_id));
     }
   }
   async close() {
     this.stopped = true;
+    await this.terminal.close();
     await Promise.all([...this.sessions.values()].map((r) => r.stop()));
     this.sessions.clear();
   }

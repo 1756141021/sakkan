@@ -43,6 +43,19 @@ export function patchAgent(h: WorkHandle, id: string, changes: RequestOf<'patchA
     return agent;
   });
 }
+export function sessionWriter(
+  h: WorkHandle,
+  id: string,
+  mode: 'attached' | 'idle' | 'managed',
+  native = getSession(h, id).native_session_id,
+) {
+  const session = getSession(h, id);
+  if (session.writer_mode === mode && session.native_session_id === native) return;
+  mutation(h, (notify) => {
+    update(h.db, 'sessions', id, { writer_mode: mode, native_session_id: native, updated_at: now() });
+    notify({ type: 'session.updated', payload: getSession(h, id) });
+  });
+}
 export function createSession(h: WorkHandle, agentId: string) {
   return mutation(h, (notify) => {
     getAgent(h, agentId);
