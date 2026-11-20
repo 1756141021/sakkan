@@ -75,9 +75,29 @@
   border: 1px solid var(--line);
   margin-bottom: 3px;
 }
-.preview.none {
-  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px);
-  background-size: 9px 9px;
+.pattern-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-soft);
+}
+.pattern-row span {
+  flex: none;
+}
+.pattern-row div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pattern-row button {
+  width: 40px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--canvas-bg);
+}
+.pattern-row button[aria-pressed='true'] {
+  border: 1.5px solid var(--accent);
 }
 .preview.no-image {
   border-style: dashed;

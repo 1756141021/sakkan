@@ -1,6 +1,5 @@
 :root {
   --canvas-bg: #0d1222;
-  --canvas-dot-radius: 1px;
   --grid-fade-time: 150ms;
   --glass: rgba(24, 26, 31, 0.9);
   --glass-filter: blur(14px);

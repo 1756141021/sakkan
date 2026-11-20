@@ -42,6 +42,7 @@ export function Composer({
 }) {
   const draft = useComments((s) => (s.hidden ? null : s.draft)),
     drawing = useComments((s) => s.drawing),
+    picking = useComments((s) => s.picking),
     sending = useComments((s) => s.sending);
   const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
   const anchor =
@@ -68,10 +69,11 @@ export function Composer({
       ))}
       {drawing && <MarkBox n={marks.length + 1} r={drawing} view={view} mode="drawing" />}
       {anchor && !drawing && (
-        <Floating rect={screenRect(anchor, view)} size={size}>
+        <Floating rect={screenRect(anchor, view)} size={size} at={draft?.release} width={picking ? 220 : undefined}>
           {(home) => (
             <>
-              {draft && (
+              {draft && picking && <AgentMenu scene={scene} target={draft.target} context />}
+              {draft && !picking && (
                 <Panel
                   className="composer"
                   aria-label="留言框"
@@ -108,7 +110,7 @@ export function Composer({
                   />
                 </Panel>
               )}
-              {t && <Editor key={t.id} scene={scene} t={t} />}
+              {t && !picking && <Editor key={t.id} scene={scene} t={t} />}
             </>
           )}
         </Floating>

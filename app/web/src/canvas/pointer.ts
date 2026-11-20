@@ -15,6 +15,7 @@ type Gesture = {
   tile?: string;
   inkBounds?: Rect;
   add: boolean;
+  keepPanel: boolean;
   drawing: boolean;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -73,6 +74,7 @@ export function useContextGesture(tiles: Tile[]) {
         start: world(at, useSpace.getState().view),
         tile,
         add: keys.additive(e),
+        keepPanel: !useComments.getState().hidden,
         drawing: false,
         timer: setTimeout(() => draw(g), 200),
       };
@@ -113,6 +115,8 @@ export function useContextGesture(tiles: Tile[]) {
             : [],
         g.add,
         g.drawing ? r : undefined,
+        point(e),
+        g.keepPanel,
       );
     },
     cancel,

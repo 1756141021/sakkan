@@ -1,3 +1,4 @@
+import { useBackgroundDraft } from '../api/background';
 import { useMemo } from 'react';
 import { Stage, Layer, Group } from 'react-konva';
 import { useSpace } from '../api/workspace';
@@ -76,6 +77,9 @@ function Overlays({
   );
 }
 function Surface({ scene }: { scene: Scene }) {
+  const setting = useBackgroundDraft((s) =>
+    s.draft?.id === scene.work.id ? s.draft.setting : scene.work.background_json,
+  );
   const view = useSpace((s) => s.view),
     selected = useSpace((s) => s.selected),
     fading = useSpace((s) => s.fading);
@@ -121,7 +125,7 @@ function Surface({ scene }: { scene: Scene }) {
         }}
         onDrop={surface.drop}
       >
-        <DotGrid view={view} />
+        <DotGrid view={view} setting={setting} />
         <Stage {...size} ref={stage} onPointerDown={surface.down} onWheel={wheel}>
           <Layer>
             <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>

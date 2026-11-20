@@ -3,6 +3,7 @@ import type { Agent, Session, ThreadSummary } from '@parallel/shared';
 import type { Tile } from '../src/canvas/geometry';
 import { canvasShortcuts } from '../src/canvas/shortcuts';
 import {
+  connector,
   splitArea,
   captureSource,
   remainingText,
@@ -23,6 +24,18 @@ const tile = {
   data_json: { name: '山稜' },
   current_version: { num: 2, width: 400, height: 800 },
 } as Tile;
+it('slides the endpoint across adjacent edges on the ray between centers with no corner jump', () => {
+  const p = { x: 0, y: 0 };
+  let previous;
+  for (let y = -320; y <= 320; y++) {
+    const r = { x: 200, y, w: 300, h: 160 },
+      end = connector(p, r);
+    expect(end.x * (y + 80) - end.y * 350).toBeCloseTo(0);
+    expect(Math.min(Math.abs(end.x - r.x), Math.abs(end.y - y), Math.abs(end.y - y - 160))).toBeLessThan(0.00001);
+    if (previous) expect(Math.hypot(end.x - previous.x, end.y - previous.y)).toBeLessThanOrEqual(2);
+    previous = end;
+  }
+});
 it('anchors right, then left, then below and clamps the stack to the viewport', () => {
   expect(panelPosition(r, screen, 200)).toEqual({ left: 312, top: 100, width: 300 });
   expect(panelPosition({ ...r, x: 700 }, screen, 200)).toEqual({ left: 388, top: 100, width: 300 });

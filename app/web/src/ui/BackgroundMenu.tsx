@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, ImagePlus } from 'lucide-react';
-import { IMAGE_BACKGROUND, type Background } from '@parallel/shared';
+import { gridStyle, patternNames } from './gridStyle';
+import { BACKGROUND_PATTERNS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, type Background } from '@parallel/shared';
 import { asset } from '../api/client';
 import { run, useSpace } from '../api/workspace';
 import {
@@ -102,7 +103,9 @@ function Options({
             style={
               kind === 'image' && image
                 ? { backgroundImage: `url("${asset('getBlob', { id, sha: image.sha })}")` }
-                : undefined
+                : kind === 'none'
+                  ? gridStyle(setting, 9)
+                  : undefined
             }
           >
             {kind === 'image' && !image && <ImagePlus size={14} />}
@@ -148,7 +151,7 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
     if (kind === 'image' && !image) return pick();
     if (kind === setting.kind) return;
     if (setting.kind === 'image') rememberImage(id, setting);
-    previewBackground(id, { ...(kind === 'image' ? image! : { kind }), grid: setting.grid });
+    previewBackground(id, { ...(kind === 'image' ? image! : { kind }), grid: setting.grid, pattern: setting.pattern });
     run(flushBackground);
   }
   return (
@@ -170,8 +173,26 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
             <Options {...{ id, setting, image, choose }} />
             {setting.kind === 'image' && <ImageControls image={setting} id={id} pick={pick} />}
             <div className="image-controls">
+              <div className="pattern-row">
+                <span>圖案</span>
+                <div>
+                  {BACKGROUND_PATTERNS.map((pattern) => (
+                    <button
+                      key={pattern}
+                      aria-label={patternNames[pattern]}
+                      title={patternNames[pattern]}
+                      aria-pressed={setting.pattern === pattern}
+                      style={gridStyle({ ...DEFAULT_BACKGROUND, pattern }, 10)}
+                      onClick={() => {
+                        previewBackground(id, { ...setting, pattern });
+                        run(flushBackground);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
               <Slider
-                name="格點"
+                name="深淺"
                 min={0}
                 max={1}
                 step={0.01}

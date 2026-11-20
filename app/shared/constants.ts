@@ -4,7 +4,8 @@ export const API_PORT = 8800;
 export const HTML_PORT = 8801;
 export const DEV_PORT = 5173;
 export const THUMB_SIZES = [320, 1600] as const;
-export const DEFAULT_BACKGROUND = { kind: 'garden', grid: 0.5 } as const;
+export const BACKGROUND_PATTERNS = ['dots', 'lines', 'major', 'cross', 'iso', 'diag', 'paper'] as const;
+export const DEFAULT_BACKGROUND = { kind: 'garden', grid: 0.5, pattern: 'dots' } as const;
 export const IMAGE_BACKGROUND = {
   brightness: { min: 0.2, max: 1, initial: 0.45 },
   blur: { min: 0, max: 24, initial: 0 },

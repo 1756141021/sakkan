@@ -60,17 +60,11 @@ small {
   animation: arrive var(--menu-time) ease-out;
 }
 .dot-grid {
-  display: var(--grid-display, block);
   position: absolute;
   inset: 0;
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--grid-fade-time) linear;
-  background-image: radial-gradient(
-    circle,
-    var(--canvas-dot) var(--canvas-dot-radius),
-    transparent var(--canvas-dot-radius)
-  );
 }
 .dot-grid.active {
   opacity: 1;
@@ -291,7 +285,7 @@ button.danger:hover:enabled {
   flex: none;
   border-radius: var(--radius-thumb);
   overflow: hidden;
-  background: var(--canvas-bg) radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px) 0 0/9px 9px;
+  background-color: var(--canvas-bg);
 }
 .work-thumb img {
   width: 100%;

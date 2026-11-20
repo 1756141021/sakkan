@@ -70,7 +70,7 @@ export function WorkRow({ w, index, current, highlight, editing, choose, finish,
         if (!arch) menu(e);
       }}
     >
-      <div className="work-thumb" style={gridStyle(w.background_json.grid)}>
+      <div className="work-thumb" style={w.has_cover ? undefined : gridStyle(w.background_json, 9)}>
         {w.has_cover && <img alt="" src={asset('getCover', { id: w.id })} />}
       </div>
       <div className="work-copy">

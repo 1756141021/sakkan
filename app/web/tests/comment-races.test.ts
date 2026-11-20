@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CanvasEvent } from '@parallel/shared';
 import { api, events } from '../src/api/client';
-import { openWork, useSpace } from '../src/api/workspace';
+import { cover, flushView, openWork, setCapture, useSpace, viewport } from '../src/api/workspace';
 import { beginDraft, editDraft, resetComments, switchCommentWork, useComments } from '../src/comments/state';
 import { sendDraft } from '../src/comments/sendDraft';
 import { work } from '../src/api/fixtures';
@@ -11,6 +11,7 @@ vi.mock('../src/comments/capture', () => ({ captureSelections: async () => [] })
 const scene: Scene = { work: work('A'), agents: [], sessions: [], items: [], threads: [], seq: 1 };
 function compose(text: string) {
   beginDraft(scene, { x: 0, y: 0 }, [], false);
+  useComments.setState({ picking: false }); // recipient chosen
   editDraft({ text, target: { agentId: 'a', sessionId: 's' } });
 }
 const drawing = { tiles: [], strokes: new Map() };
@@ -19,6 +20,17 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
   resetComments();
   useSpace.setState({ scene });
+});
+it('reopens a hidden draft at the release point, retaining its text and recipient but not the old dragged position', () => {
+  compose('打到一半');
+  editDraft({ panel: { x: 120, y: 30 } });
+  useComments.setState({ hidden: true });
+  beginDraft(scene, { x: 200, y: 150 }, [], false);
+  expect(useComments.getState().draft).toMatchObject({
+    text: '打到一半',
+    target: { agentId: 'a', sessionId: 's' },
+    panel: undefined,
+  });
 });
 it('keeps text typed while sending the composer', async () => {
   compose('送出');
@@ -55,6 +67,58 @@ it('keeps a hidden draft per work but drops a saved draft if its pending send su
   switchCommentWork(scene.work.id);
   expect(useComments.getState().draft).toBeNull();
 });
+it.each([false, true])(
+  'retains drafts through viewport save, cover, thread update, reconnect and work switch (hidden=%s)',
+  async (hidden) => {
+    useSpace.setState({ scene: null });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.mocked(events).mockReturnValue(() => {});
+    const other = { ...scene, work: work('B') };
+    vi.mocked(api).mockImplementation(
+      async (k, request) =>
+        (k === 'getWork'
+          ? 'params' in request && request.params.id === other.work.id
+            ? other
+            : { ...scene, seq: 10 }
+          : []) as never,
+    );
+    await openWork(scene.work.id);
+    compose('保留');
+    useComments.setState({ hidden });
+    const check = () =>
+      expect(useComments.getState()).toMatchObject({
+        hidden,
+        draft: { text: '保留', target: { agentId: 'a', sessionId: 's' } },
+      });
+    const receive = vi.mocked(events).mock.calls[0][2];
+    const view = { x: 80, y: -12, scale: 2 };
+    viewport(view);
+    await flushView();
+    expect(api).toHaveBeenCalledWith(
+      'patchWork',
+      { params: { id: scene.work.id }, body: { viewport_json: view } },
+      true,
+    );
+    receive({ type: 'work.updated', seq: 11, payload: { ...scene.work, viewport_json: view } });
+    check();
+    setCapture(() => 'data:image/png;base64,AA==');
+    try {
+      await cover();
+    } finally {
+      setCapture(null);
+    }
+    expect(vi.mocked(api).mock.calls.some(([k]) => k === 'putCover')).toBe(true);
+    check();
+    receive({ type: 'thread.updated', seq: 12, payload: { id: 't' } } as CanvasEvent);
+    check();
+    receive({ type: 'snapshot.reset', seq: 13, payload: {} });
+    await vi.waitFor(() => expect(useSpace.getState().scene?.seq).toBe(10));
+    check();
+    await openWork(other.work.id);
+    await openWork(scene.work.id);
+    expect(useComments.getState()).toMatchObject({ hidden: true, draft: { text: '保留' } });
+  },
+);
 it('applies reset snapshot then replays events received during fetch', async () => {
   useSpace.setState({ scene: null });
   vi.mocked(api).mockImplementation(async (k) => (k === 'getWork' ? scene : []) as never);

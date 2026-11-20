@@ -1,41 +1,14 @@
-import { ulid } from 'ulid';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { sendReply, setReplyText, useReplies } from './replyDraft';
+import { useLayoutEffect, useRef } from 'react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { useThread } from './useThread';
-import { postMessage } from '../api/discussion';
 import { run } from '../api/workspace';
 import type { Scene, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { MarkBox } from './Composer';
 import { ThreadFrame } from './ThreadFrame';
 import { CommentInput } from './Input';
-import { remainingText, selectionLabel, type Rect, type Size } from './model';
-function useReply(t: ThreadSummary) {
-  const retry = useRef<{ key: string; text: string } | null>(null),
-    [text, setText] = useState(''),
-    [busy, setBusy] = useState(false);
-  const send = () =>
-    run(async () => {
-      if (!text.trim() || busy) return;
-      setBusy(true);
-      try {
-        const sent = (retry.current ??= { key: ulid(), text });
-        await postMessage(t.work_id, {
-          client_key: sent.key,
-          text: sent.text.trim(),
-          selections: [],
-          session_id: t.session_id,
-          anchor_x: t.anchor_x,
-          anchor_y: t.anchor_y,
-        });
-        retry.current = null;
-        setText((current) => remainingText(current, sent.text));
-      } finally {
-        setBusy(false);
-      }
-    });
-  return { text, setText, busy, send };
-}
+import { selectionLabel, type Rect, type Size } from './model';
 export function ThreadCard({
   t,
   agent,
@@ -52,7 +25,7 @@ export function ThreadCard({
   bubble: Rect;
 }) {
   const detail = useThread(t),
-    { text, setText, busy, send } = useReply(t);
+    reply = useReplies((s) => s[t.session_id]);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -108,7 +81,13 @@ export function ThreadCard({
           )}
         </div>
         <div className="thread-reply">
-          <CommentInput value={text} onChange={setText} onSend={send} disabled={busy} placeholder="回覆…" />
+          <CommentInput
+            value={reply?.text ?? ''}
+            onChange={(text) => setReplyText(t.session_id, text)}
+            onSend={() => run(() => sendReply(t))}
+            disabled={reply?.busy ?? false}
+            placeholder="回覆…"
+          />
         </div>
       </ThreadFrame>
     </>

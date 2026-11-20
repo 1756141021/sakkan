@@ -1,8 +1,16 @@
 import { z } from 'zod';
-import { AGENT_KINDS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, PERMISSIONS, WRITER_MODES } from '../constants.js';
+import {
+  AGENT_KINDS,
+  BACKGROUND_PATTERNS,
+  DEFAULT_BACKGROUND,
+  IMAGE_BACKGROUND,
+  PERMISSIONS,
+  WRITER_MODES,
+} from '../constants.js';
 import { id, label, rev, sha, timestamp, timestamps } from './common.js';
 
 const grid = z.number().min(0).max(1).default(DEFAULT_BACKGROUND.grid);
+const texture = { grid, pattern: z.enum(BACKGROUND_PATTERNS).default(DEFAULT_BACKGROUND.pattern) };
 const viewport = z.strictObject({ x: z.number(), y: z.number(), scale: z.number().min(0.1).max(4) });
 const pathPart = z
   .string()
@@ -17,11 +25,11 @@ export const workSchema = z.strictObject({
   opened_at: timestamp.nullable(),
   viewport_json: viewport.nullable(),
   background_json: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('garden'), grid }),
-    z.strictObject({ kind: z.literal('none'), grid }),
+    z.strictObject({ kind: z.literal('garden'), ...texture }),
+    z.strictObject({ kind: z.literal('none'), ...texture }),
     z.strictObject({
       kind: z.literal('image'),
-      grid,
+      ...texture,
       sha,
       brightness: z.number().min(IMAGE_BACKGROUND.brightness.min).max(IMAGE_BACKGROUND.brightness.max),
       blur: z.number().min(IMAGE_BACKGROUND.blur.min).max(IMAGE_BACKGROUND.blur.max),
@@ -35,12 +43,13 @@ export type Work = z.infer<typeof workSchema>;
 export type Background = Work['background_json'];
 export function imageBackground(
   sha: string,
-  grid: number = DEFAULT_BACKGROUND.grid,
+  { grid, pattern }: Pick<Background, 'grid' | 'pattern'> = DEFAULT_BACKGROUND,
 ): Extract<Background, { kind: 'image' }> {
   return {
     kind: 'image',
     sha,
     grid,
+    pattern,
     brightness: IMAGE_BACKGROUND.brightness.initial,
     blur: IMAGE_BACKGROUND.blur.initial,
   };

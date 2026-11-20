@@ -8,11 +8,11 @@
 | 作品與畫布資料 | `src/api/workspace.ts` | 切換作品、儲存視窗、封面、復原、重做、處理快照與即時更新 |
 | 畫布操作 | `src/canvas/Canvas.tsx`、`pointer.ts` | 視窗裁切、平移縮放；`useContextGesture` 統一處理右鍵、加選及 Alt／Option 左鍵畫區；按圖片旋轉後的實際交集分區、排序並編號，框不到圖時保留畫布區域 |
 | 畫布快捷鍵 | `src/canvas/shortcuts.ts`、`src/main.tsx` | 選取後按 Delete 或 Backspace 封存；macOS 按 ⌘Z 復原、⌘⇧Z 重做，Windows 和 Linux 按 Ctrl+Z、Ctrl+Shift+Z。輸入文字時沿用原生編輯操作 |
-| 留言與對話 | `src/comments/Composer.tsx`、`AgentMenu.tsx`、`Bubble.tsx`、`Thread.tsx` | 在選區旁留言、指定 session、拖動氣泡、回覆和已讀；點別處暫藏草稿或關閉對話。`PanelHandle.tsx` 共用留言框與對話卡的把手；`ThreadList.tsx` 在雙擊空白處時列出串摘要，點一列讓氣泡移到中央並開啟對話；`ThreadFrame.tsx` 依 session 記住拖開的對話卡位置；`src/api/commentEvents.ts` 套用即時事件 |
+| 留言與對話 | `src/comments/Composer.tsx`、`AgentMenu.tsx`、`Bubble.tsx`、`Thread.tsx` | 在右鍵或畫區放開處選 agent 和 session，接著在該處留言；單一選擇、加選與叫回草稿時直接打開留言框。`state.ts` 按作品保留未送留言，`replyDraft.ts` 按 session 保留未送回覆，重新整理後清空。可拖動氣泡、回覆和標記已讀。`PanelHandle.tsx` 共用留言框與對話卡的把手；`ThreadList.tsx` 在雙擊空白處時列出串摘要，點一列讓氣泡移到中央並開啟對話；`ThreadFrame.tsx` 依 session 記住拖開的對話卡位置；`src/api/commentEvents.ts` 套用即時事件 |
 | 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`，載入原圖或 1600 縮圖後逐區匯出 PNG，不含背景和選取工具 |
 | 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
 | 圖片標註 | `src/canvas/pen/` | `Brushes` 設定工具、顏色、粗細、文字底色、字級與各作品的顯示偏好；`usePenGesture` 建立圖片子物件；`Strokes` 在畫布和留言截圖使用相同的圖片比例座標 |
-| 背景 | `src/canvas/Backdrop.tsx`、`src/ui/BackgroundMenu.tsx`、`src/api/background.ts` | 固定背景、三種預覽、選圖、亮度、模糊和格點滑桿；放開 400ms 後儲存，切換或新建作品前先存回 |
+| 背景 | `src/canvas/Backdrop.tsx`、`src/ui/BackgroundMenu.tsx`、`src/api/background.ts` | 固定背景、三種預覽、選圖、亮度、模糊、七種圖案和深淺滑桿；`gridStyle.ts` 為畫布和縮圖產生同樣的圖案，圖案點選後立即儲存，滑桿放開 400ms 後儲存，切換或新建作品前先存回 |
 | 作品清單和共用介面 | `src/ui/Works.tsx`、`components.tsx`、`tokens.css` | 切換／搜尋／封存作品；圖示按鈕、面板、膠囊、提示與設計變數 |
 
 ## 手動操作 mock

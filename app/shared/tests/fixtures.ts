@@ -29,7 +29,7 @@ export const work: Work = {
   ...times,
   opened_at: null,
   viewport_json: null,
-  background_json: { kind: 'garden', grid: 0.5 },
+  background_json: { kind: 'garden', grid: 0.5, pattern: 'dots' },
   archived_at: null,
   rev: 1,
 };

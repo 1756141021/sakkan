@@ -25,11 +25,17 @@ test('background migration: list old works read-only, migrate on open, replay ol
   expect(replay(h, 0)[0]).toMatchObject({ type: 'work.updated', payload: { background_json: { kind: 'garden' } } });
 });
 
-test('existing background without grid reads as 0.5 without modifying the stored JSON', async ({ f }) => {
+test('existing background without pattern or grid reads as dots at 0.5 without modifying the stored JSON', async ({
+  f,
+}) => {
   const { id } = await f.success('createWork', {}, {});
   const db = f.works.get(id).db;
   db.prepare('UPDATE works SET background_json=?').run('{"kind":"none"}');
-  expect((await f.success('getWork', { id })).work.background_json).toEqual({ kind: 'none', grid: 0.5 });
+  expect((await f.success('getWork', { id })).work.background_json).toEqual({
+    kind: 'none',
+    grid: 0.5,
+    pattern: 'dots',
+  });
   expect(db.prepare('SELECT background_json FROM works').get()?.background_json).toBe('{"kind":"none"}');
 });
 
@@ -46,13 +52,19 @@ test('uploads binary, patches all backgrounds without history, copies independen
   const put = (payload: Buffer) =>
     f.inject({ method: 'PUT', url: `/api/works/${id}/background`, headers: { 'content-type': 'image/jpeg' }, payload });
   expect((await put(Buffer.from('not an image'))).statusCode).toBe(400);
+  const texture = { pattern: 'cross', grid: 0.63 } as const;
+  await f.success('patchWork', p, { background_json: { kind: 'none', ...texture } });
   const response = await put(bytes);
   expect(response.statusCode, response.body).toBe(200);
-  expect(rest.putBackground.response.parse(response.json()).background_json).toEqual(imageBackground(sha));
+  expect(rest.putBackground.response.parse(response.json()).background_json).toEqual(imageBackground(sha, texture));
   const name = readdirSync(join(h.dir, 'images'))[0];
   expect(name).toMatch(/^background_\d{6}\.jpg$/);
-  const image = { ...imageBackground(sha), brightness: 0.67, blur: 12, grid: 0.8 };
-  for (const setting of [{ kind: 'none', grid: 0 }, { kind: 'garden', grid: 1 }, image]) {
+  const image = { ...imageBackground(sha), brightness: 0.67, blur: 12, grid: 0.8, pattern: 'paper' };
+  for (const setting of [
+    { kind: 'none', grid: 0, pattern: 'major' },
+    { kind: 'garden', grid: 1, pattern: 'iso' },
+    image,
+  ]) {
     expect((await f.success('patchWork', p, { background_json: setting })).background_json).toEqual(setting);
     const copy = await f.success('createWork', {}, { copy_settings_from: id });
     expect(copy.background_json).toEqual(setting);
@@ -66,6 +78,7 @@ test('uploads binary, patches all backgrounds without history, copies independen
   for (const bad of [
     { brightness: 0.19 },
     { brightness: 1.01 },
+    { pattern: 'invalid' },
     { blur: -1 },
     { blur: 25 },
     { grid: -0.01 },
@@ -73,6 +86,6 @@ test('uploads binary, patches all backgrounds without history, copies independen
   ])
     expect((await f.call('patchWork', p, { background_json: { ...image, ...bad } })).statusCode).toBe(400);
   expect((await f.call('patchWork', p, { background_json: { ...image, sha: '0'.repeat(64) } })).statusCode).toBe(404);
-  expect(replay(h, 0).map((e) => e.type)).toEqual(Array(4).fill('work.updated'));
+  expect(replay(h, 0).map((e) => e.type)).toEqual(Array(5).fill('work.updated'));
   expect(h.db.prepare('SELECT COUNT(*) n FROM history').get()?.n).toBe(0);
 });

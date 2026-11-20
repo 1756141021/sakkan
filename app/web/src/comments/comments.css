@@ -134,6 +134,55 @@
   top: calc(100% + 4px);
   left: 0;
 }
+.context-picker {
+  pointer-events: auto;
+}
+.context-agent-menu {
+  position: relative;
+  top: 0;
+  width: 100%;
+  outline: none;
+}
+.context-agent-menu,
+.context-agent-menu .agent-sub {
+  padding: 6px;
+  border-radius: var(--radius-pop);
+  box-shadow: var(--shadow-pop);
+}
+.context-agent-menu .agent-sub {
+  width: 220px;
+}
+.agent-menu.context-agent-menu button {
+  height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.agent-menu.context-agent-menu .comment-avatar {
+  width: 20px;
+  height: 20px;
+}
+.context-agent-menu .branch-row.active > button {
+  background: rgba(255, 255, 255, 0.07);
+}
+.context-agent-menu small,
+.context-agent-menu time {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.context-agent-menu small {
+  display: block;
+  padding: 3px 6px;
+}
+.context-agent-menu time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.context-agent-menu .agent-rows:not(:empty) + .branch-row {
+  border-top: 1px solid var(--line);
+}
+.context-agent-menu .branch-row svg:last-child {
+  color: var(--text-faint);
+}
 .branch-row {
   position: relative;
 }

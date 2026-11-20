@@ -34,7 +34,7 @@ export function useOutsideComments() {
       cancel();
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const s = useComments.getState();
-      if (composer && s.draft && !s.hidden && !inside(el, '.composer'))
+      if (composer && s.draft && !s.picking && !s.hidden && !inside(el, '.composer'))
         useComments.setState({ hidden: true, menu: false });
       if (thread && s.threadId && !inside(el, threadSelector(e.button)))
         useComments.setState({ threadId: null, detail: null });

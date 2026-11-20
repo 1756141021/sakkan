@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PanelHandle, clamp } from './PanelHandle';
 import type { Point } from '../canvas/geometry';
 import { Panel } from '../ui/components';
-import { panelPosition, type Rect, type Size } from './model';
+import { connector, panelPosition, type Rect, type Size } from './model';
 
 function readOffset(key: string): Point | null {
   try {
@@ -11,18 +11,6 @@ function readOffset(key: string): Point | null {
   } catch {
     return null;
   }
-}
-function connector(p: Point, r: Rect) {
-  const x = p.x - r.x,
-    y = p.y - r.y;
-  const vertical = y - clamp(y, r.h),
-    horizontal = x - clamp(x, r.w);
-  return [
-    { x: r.x, y: r.y + r.h / 2, distance: Math.hypot(x, vertical) },
-    { x: r.x + r.w, y: r.y + r.h / 2, distance: Math.hypot(x - r.w, vertical) },
-    { x: r.x + r.w / 2, y: r.y, distance: Math.hypot(y, horizontal) },
-    { x: r.x + r.w / 2, y: r.y + r.h, distance: Math.hypot(y - r.h, horizontal) },
-  ].sort((a, b) => a.distance - b.distance)[0];
 }
 export function ThreadFrame({
   session,
@@ -46,7 +34,7 @@ export function ThreadFrame({
     const el = ref.current!,
       handle = el.querySelector('header')!;
     const measure = () => {
-      setHeight(el.offsetHeight);
+      setHeight(el.getBoundingClientRect().height);
       setHeaderBottom(Math.ceil(handle.getBoundingClientRect().bottom - el.getBoundingClientRect().top));
     };
     measure();

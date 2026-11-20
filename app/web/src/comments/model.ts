@@ -27,6 +27,22 @@ export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
         .map(({ hit, t }) => ({ kind: hit.whole ? 'element' : 'area', item_id: t.id, world_rect_json: hit.world }))
     : [{ kind: 'area', world_rect_json: area }];
 }
+export function popupPosition(at: Point, size: Size, width: number, height: number) {
+  return {
+    left: Math.max(0, Math.min(at.x + 6, size.width - width)),
+    top: Math.max(0, Math.min(at.y + 6, size.height - height)),
+    width,
+  };
+}
+export function connector(p: Point, r: Rect) {
+  const cx = r.x + r.w / 2,
+    cy = r.y + r.h / 2,
+    dx = p.x - cx,
+    dy = p.y - cy;
+  const ratio = Math.max(Math.abs(dx) / (r.w / 2), Math.abs(dy) / (r.h / 2));
+  // The bubble overlaps the card: no exposed segment.
+  return ratio > 1 ? { x: cx + dx / ratio, y: cy + dy / ratio } : p;
+}
 export function panelPosition(r: Rect, size: Size, height: number) {
   const width = Math.min(300, size.width - 24),
     right = r.x + r.w + 12,
@@ -61,21 +77,24 @@ export function owner(mark: Mark, items: Tile[]) {
   });
   return hits.length === 1 && hits[0].hit.norm ? hits[0].t : undefined;
 }
+export function agentSessions(rows: Session[], agentId: string | undefined) {
+  return rows
+    .filter((s) => s.agent_id === agentId)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
+}
 export function defaultTarget(
   agents: Agent[],
   sessions: Session[],
   threads: ThreadSummary[],
   recent?: string | null,
 ): Target {
-  const latest = (rows: Session[]) =>
-    [...rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id))[0];
   const used = [...threads].sort(
     (a, b) => b.last_user_message_at.localeCompare(a.last_user_message_at) || b.id.localeCompare(a.id),
   )[0];
   const session =
     sessions.find((s) => s.id === used?.session_id) ??
     sessions.find((s) => s.id === recent) ??
-    latest(sessions.filter((s) => s.agent_id === agents[0]?.id));
+    agentSessions(sessions, agents[0]?.id)[0];
   return { agentId: session?.agent_id ?? agents[0]?.id ?? null, sessionId: session?.id ?? null };
 }
 export function captureSource(t: Tile, sx: number, sy: number) {

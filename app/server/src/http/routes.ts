@@ -112,7 +112,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   register(app, 'putBackground', async ({ params, body }) => {
     const h = works.get(params.id);
     const file = await putFile(h, body, { kind: 'background', clock: localClock() });
-    return emitWork(h, { background_json: imageBackground(file.sha, h.work.background_json.grid) }, true);
+    return emitWork(h, { background_json: imageBackground(file.sha, h.work.background_json) }, true);
   });
   register(app, 'putCover', async ({ params, body }) => {
     await cover(works.get(params.id), body);

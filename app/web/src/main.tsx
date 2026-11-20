@@ -4,7 +4,6 @@ import '@fontsource/noto-sans-tc/400.css';
 import './ui/tokens.css';
 import './home.css';
 import './ui/background.css';
-import { gridStyle } from './ui/gridStyle';
 import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
@@ -85,7 +84,7 @@ function App() {
     document.title = scene ? `${scene.work.title} – Parallel` : 'Parallel';
   }, [scene?.work.title]);
   return (
-    <main style={gridStyle(setting?.grid)}>
+    <main>
       {scene && setting && <Backdrop id={scene.work.id} setting={setting} />}
       {scene && <Canvas key={scene.work.id} scene={scene} />}
       {scene && setting && <BackgroundMenu key={`background:${scene.work.id}`} id={scene.work.id} setting={setting} />}

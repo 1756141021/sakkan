@@ -10,6 +10,7 @@ type Draft = {
   id: string;
   workId: string;
   point: Point;
+  release: Point;
   frame?: Rect;
   outlines: Rect[];
   panel?: Point;
@@ -21,6 +22,7 @@ type State = {
   draft: Draft | null;
   hidden: boolean;
   drawing: Rect | null;
+  picking: boolean;
   menu: boolean;
   threadId: string | null;
   detail: ResponseOf<'getThread'> | null;
@@ -32,6 +34,7 @@ const initial: State = {
   hidden: false,
   drawing: null,
   menu: false,
+  picking: false,
   threadId: null,
   detail: null,
   revision: 0,
@@ -66,14 +69,22 @@ export function finishDraft(sent: Draft, text: string) {
   else workDrafts.delete(sent.workId);
 }
 export function switchCommentWork(id: string) {
-  const { draft } = useComments.getState();
-  if (draft) workDrafts.set(draft.workId, draft);
+  const { draft, picking } = useComments.getState();
+  if (draft && !picking) workDrafts.set(draft.workId, draft);
   const restored = workDrafts.get(id) ?? null;
   workDrafts.delete(id);
   useComments.setState({ ...initial, draft: restored, hidden: !!restored });
 }
-export function beginDraft(scene: Scene, point: Point, incoming: Mark[], add: boolean, frame?: Rect) {
-  const { draft, sending } = useComments.getState();
+export function beginDraft(
+  scene: Scene,
+  point: Point,
+  incoming: Mark[],
+  add: boolean,
+  frame?: Rect,
+  release: Point = point,
+  keepPanel = false,
+) {
+  const { draft, sending, hidden } = useComments.getState();
   if (sending) return;
   const marks = add && draft ? [...draft.marks] : [];
   for (const mark of incoming)
@@ -95,13 +106,17 @@ export function beginDraft(scene: Scene, point: Point, incoming: Mark[], add: bo
       id: ulid(),
       workId: scene.work.id,
       point,
+      release,
       frame,
       outlines,
-      panel: draft?.panel,
+      panel: !hidden || keepPanel ? draft?.panel : undefined,
       marks,
       target,
       text: draft?.text ?? '',
     },
+    picking:
+      !draft &&
+      !(scene.agents.length === 1 && scene.sessions.filter((s) => s.agent_id === scene.agents[0].id).length <= 1),
     menu: false,
     hidden: false,
     drawing: null,
@@ -116,6 +131,10 @@ export function viewThread(threadId: string | null) {
 }
 export function escapeComments() {
   const s = useComments.getState();
+  if (s.picking) {
+    useComments.setState({ picking: false, draft: null });
+    return 'draft';
+  }
   if (s.menu) useComments.setState({ menu: false });
   else if ((!s.hidden && s.draft) || s.drawing) {
     if (!s.sending) useComments.setState({ draft: s.hidden ? s.draft : null, drawing: null });
