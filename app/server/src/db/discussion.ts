@@ -8,12 +8,14 @@ import {
   selectionSchema,
   threadSchema,
   threadSummarySchema,
+  type Actor,
   type Message,
   type RequestOf,
   type Thread,
 } from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
+import { authorize } from './permissions.js';
 import { getSession } from './agents.js';
 import { publishMessageFiles } from './message-files.js';
 import { latest, mutation, type Notify } from './events.js';
@@ -142,7 +144,15 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
     for (const tmp of pending.values()) rmSync(tmp, { force: true });
   }
 }
-export function agentReply(h: WorkHandle, id: string, fields: RequestOf<'agentReply'>['body']) {
+export function replyActor(h: WorkHandle, id: string, author?: string): Actor {
+  const agentId = getSession(h, getThread(h, id).session_id).agent_id;
+  return author ? `subagent:${agentId}:${author}` : `agent:${agentId}`;
+}
+export function agentReply(h: WorkHandle, actor: Actor, id: string, text: string) {
+  const agent = authorize(h, actor, 'discussion');
+  const author = actor.startsWith('subagent:') ? actor.split(':').slice(2).join(':') : null;
+  if (!agent || agent.id !== getSession(h, getThread(h, id).session_id).agent_id) fail(403, '這個留言串屬於其他 agent');
+  if (!text.trim()) fail(400, '回覆不能空白');
   return mutation(h, (notify) => {
     const time = now();
     const thread = { ...getThread(h, id), unread: true, updated_at: time };
@@ -152,8 +162,8 @@ export function agentReply(h: WorkHandle, id: string, fields: RequestOf<'agentRe
       thread_id: id,
       role: 'agent',
       status: null,
-      author: fields.author ?? null,
-      text: fields.text,
+      author,
+      text,
       created_at: time,
     });
     recordMessage(h, thread, message, notify);

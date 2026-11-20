@@ -44,6 +44,14 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    CREATE INDEX items_by_parent ON items(parent_id);`,
   `CREATE TABLE message_keys(client_key TEXT PRIMARY KEY, message_id TEXT NOT NULL UNIQUE REFERENCES messages);
    ALTER TABLE selections ADD COLUMN item_title TEXT;`,
+  `ALTER TABLE items ADD COLUMN new_by TEXT;
+   ALTER TABLE items ADD COLUMN new_at TEXT;
+   ALTER TABLE history ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+   ALTER TABLE history ADD COLUMN item_ids_json TEXT NOT NULL DEFAULT '[]';
+   UPDATE history SET item_ids_json=(SELECT json_group_array(id) FROM (
+     SELECT json_extract(value,'$.id') id FROM json_each(CASE json_type(forward_json) WHEN 'array' THEN forward_json ELSE json_array(json(forward_json)) END)
+     UNION SELECT json_extract(value,'$.id') FROM json_each(CASE json_type(inverse_json) WHEN 'array' THEN inverse_json ELSE json_array(json(inverse_json)) END)
+   ) WHERE id IS NOT NULL);`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

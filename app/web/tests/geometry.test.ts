@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { world, zoom, resolution, visible, isShown, between, initialView, type Tile } from '../src/canvas/geometry';
+import { between } from '@parallel/shared';
+import { world, zoom, resolution, visible, isShown, initialView, type Tile } from '../src/canvas/geometry';
 describe('infinite canvas', () => {
   it('converts screen coordinates and keeps the pixel under the cursor stationary', () => {
     const p = { x: 200, y: 120 },

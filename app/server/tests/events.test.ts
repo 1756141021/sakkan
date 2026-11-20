@@ -45,14 +45,15 @@ test('SSE replays, remains live across rename, honors Last-Event-ID, resets larg
     }
   }
   expect((await next('?after=0')).type).toBe('item.created');
+  expect((await next('?after=1')).type).toBe('history.updated');
   expect(
     (
-      await next('?after=0', '1', async () => {
+      await next('?after=0', '2', async () => {
         await f.success('patchWork', p, { title: 'rename' });
       })
     ).type,
   ).toBe('work.updated');
   h.db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
     INSERT INTO events(type,payload_json,created_at) SELECT 'snapshot.reset','{}',datetime('now') FROM n`);
-  expect(await next('?after=0')).toEqual({ seq: 1002, type: 'snapshot.reset', payload: {} });
+  expect(await next('?after=0')).toEqual({ seq: 1003, type: 'snapshot.reset', payload: {} });
 });

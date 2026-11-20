@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { seqSchema, eventSchema } from '../events.js';
+import { historyStepSchema } from '../schemas/history.js';
+import { id } from '../schemas/common.js';
 import { itemSchema } from '../schemas/item.js';
 import { validateStrokeData } from '../schemas/stroke.js';
-import { endpoint, idRequest, itemPath, itemRequest } from './base.js';
+import { emptyRequest, endpoint, idRequest, itemPath, itemRequest, okResponse } from './base.js';
 
 const itemFields = z
   .strictObject(itemSchema.shape)
@@ -29,7 +31,34 @@ const eventsRequest = idRequest.extend({
   headers: z.strictObject({ 'last-event-id': seqParam.optional() }).optional(),
 });
 const historyResult = z.strictObject({ applied: z.boolean(), seq: seqSchema });
+const historyErrors = { 409: z.strictObject({ reason: z.string(), conflict_id: id.optional() }) };
+const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) }) });
+const historyPath = '/api/works/:id/history' as const;
+const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
+const settings = z.strictObject({ new_mark: z.enum(['click', 'seen']) });
 export const canvasEndpoints = {
+  getSettings: endpoint('GET', '/api/settings', emptyRequest, settings),
+  patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settings }), settings),
+  putPresence: endpoint('PUT', '/api/works/:id/presence', itemIds, okResponse),
+  markSeen: endpoint('POST', '/api/works/:id/items/seen', itemIds, okResponse),
+  listHistory: endpoint(
+    'GET',
+    historyPath,
+    idRequest.extend({
+      query: z
+        .strictObject({ before: id.optional(), limit: seqParam.pipe(z.int().min(1).max(100)).optional() })
+        .optional(),
+    }),
+    z.array(historyStepSchema),
+  ),
+  revert: {
+    ...endpoint('POST', `${historyPath}/:history_id/revert`, historyRequest, historyResult),
+    errors: historyErrors,
+  },
+  reapply: {
+    ...endpoint('POST', `${historyPath}/:history_id/reapply`, historyRequest, historyResult),
+    errors: historyErrors,
+  },
   createItem: endpoint('POST', '/api/works/:id/items', idRequest.extend({ body: createItem }), itemSchema),
   patchItem: {
     ...endpoint('PATCH', itemPath, itemRequest.extend({ body: patchItem }), itemSchema),
@@ -37,8 +66,8 @@ export const canvasEndpoints = {
   },
   archiveItem: endpoint('DELETE', itemPath, itemRequest, itemSchema),
   restoreItem: endpoint('POST', `${itemPath}/restore`, itemRequest, itemSchema),
-  undo: endpoint('POST', '/api/works/:id/undo', idRequest, historyResult),
-  redo: endpoint('POST', '/api/works/:id/redo', idRequest, historyResult),
+  undo: { ...endpoint('POST', '/api/works/:id/undo', idRequest, historyResult), errors: historyErrors },
+  redo: { ...endpoint('POST', '/api/works/:id/redo', idRequest, historyResult), errors: historyErrors },
   // A streamed response validates one SSE data frame at a time.
   events: endpoint('GET', '/api/works/:id/events', eventsRequest, eventSchema),
 };

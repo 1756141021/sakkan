@@ -5,7 +5,7 @@ import { fail } from '../works/paths.js';
 import { mutation } from './events.js';
 import { insert, now, update } from './records.js';
 
-function getAgent(h: WorkHandle, id: string) {
+export function getAgent(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM agents WHERE id=?').get(id) ?? fail(404, '找不到 agent');
   return agentSchema.parse({ ...row, work_id: h.id });
 }

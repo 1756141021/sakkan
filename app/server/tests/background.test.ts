@@ -5,13 +5,14 @@ import { expect } from 'vitest';
 import sharp from 'sharp';
 import { DEFAULT_BACKGROUND, imageBackground, rest } from '@parallel/shared';
 import { replay } from '../src/db/events.js';
+import { dropAgentColumns } from './agent-fixture.js';
 import { test } from './fixture.js';
 
 test('background migration: list old works read-only, migrate on open, replay old work events', async ({ f }) => {
   const w = await f.success('createWork', {}, {});
   const h = f.works.get(w.id);
   await f.success('patchWork', { id: w.id }, { title: '舊作品' });
-  h.db.exec(`ALTER TABLE works DROP COLUMN background_json;
+  h.db.exec(`${dropAgentColumns} ALTER TABLE works DROP COLUMN background_json;
     UPDATE events SET payload_json=json_remove(payload_json,'$.background_json');
     DROP TABLE message_keys;
     ALTER TABLE selections DROP COLUMN item_title;

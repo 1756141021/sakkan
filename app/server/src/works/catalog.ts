@@ -5,6 +5,7 @@ import { ulid } from 'ulid';
 import { DEFAULT_BACKGROUND, type CanvasEvent, type WorkSummary, type Work, agentSchema } from '@parallel/shared';
 import { fileRecord, filePath } from '../blobs/store.js';
 import { openDb, transaction } from '../db/schema.js';
+import { agentBusy } from '../db/runtime.js';
 import { getWork, insert, isBusy, now } from '../db/records.js';
 import { directPath, diskName, environment, fail } from './paths.js';
 
@@ -122,6 +123,7 @@ export class Catalog {
         existing?.close();
         this.handles.set(summary.id, new WorkHandle(this.env.root, folder, summary.id));
       }
+      summary.busy ||= agentBusy(this.handles.get(summary.id)!);
       if (!!summary.archived_at === archived) found.push(summary);
     }
     for (const [id, h] of this.handles)

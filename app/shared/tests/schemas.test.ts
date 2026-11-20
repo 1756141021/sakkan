@@ -94,7 +94,15 @@ const payloads = {
   'message.status': { id: f.id, status: 'resolved' },
   'session.updated': f.session,
   'agent.updated': f.agent,
-  'agent.status': { agent_id: f.id, status: 'working' },
+  'agent.status': { agent_id: f.id, state: 'working' },
+  'history.updated': {
+    id: f.id,
+    actor: 'user',
+    created_at: f.now,
+    applied: true,
+    summary: '放了「草稿」',
+    item_ids: [f.id],
+  },
   'snapshot.reset': {},
 } satisfies Record<(typeof eventNames)[number], unknown>;
 describe('SSE', () => {

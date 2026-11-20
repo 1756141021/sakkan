@@ -30,6 +30,13 @@ const messageBody = {
 };
 type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
 const examples: Examples = {
+  getSettings: [{}, badId, { new_mark: 'click' }, {}],
+  patchSettings: [{ body: { new_mark: 'seen' } }, { body: { new_mark: 'x' } }, { new_mark: 'seen' }, {}],
+  putPresence: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
+  markSeen: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
+  listHistory: [{ params, query: { before: f.id, limit: '50' } }, { params, query: { limit: '-1' } }, [], {}],
+  revert: [{ params: { ...params, history_id: f.id } }, byId, { applied: true, seq: 1 }, {}],
+  reapply: [{ params: { ...params, history_id: f.id } }, byId, { applied: true, seq: 2 }, {}],
   health: [{}, { extra: 1 }, { ok: true }, { ok: false }],
   listWorks: [{ query: { archived: '1' } }, { query: { archived: '0' } }, [f.workSummary], [f.work]],
   createWork: [{ body: { title: '草稿', copy_settings_from: f.id } }, { body: { copy_agents_from: f.id } }, f.work, {}],

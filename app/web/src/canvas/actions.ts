@@ -1,7 +1,7 @@
-import type { RequestOf } from '@parallel/shared';
+import { between, type RequestOf } from '@parallel/shared';
 import { api } from '../api/client';
 import { patch, select } from '../api/workspace';
-import { between, byZ, type Scene, type Tile } from './geometry';
+import { byZ, type Scene, type Tile } from './geometry';
 export const update = (scene: Scene, t: Tile, fields: Omit<RequestOf<'patchItem'>['body'], 'rev'>) =>
   patch(scene.work.id, t.id, { rev: t.rev, ...fields });
 async function reorder(scene: Scene, t: Tile, at: number) {

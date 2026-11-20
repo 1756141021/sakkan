@@ -1,0 +1,75 @@
+import { expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from './fixture.js';
+import { scene } from './agent-fixture.js';
+import { setStatus } from '../src/db/runtime.js';
+import { latest, replay } from '../src/db/events.js';
+import { Catalog } from '../src/works/catalog.js';
+import { agentReply } from '../src/db/discussion.js';
+import { claimMessages, resolveMessages } from '../src/db/feedback.js';
+
+test('settings default to click; atomic updates persist across works and reject unknown values', async ({ f }) => {
+  expect(await f.success('getSettings')).toEqual({ new_mark: 'click' });
+  await f.success('patchSettings', {}, { new_mark: 'seen' });
+  await f.success('createWork', {}, {});
+  expect(await f.success('getSettings')).toEqual({ new_mark: 'seen' });
+  expect((await f.call('patchSettings', {}, { new_mark: 'always' })).statusCode).toBe(400);
+  expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({ new_mark: 'seen' });
+  expect(readdirSync(f.env.platform).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+});
+
+test('agent status emits working and idle, combines multiple agents with session busy, and resets on restart', async ({
+  f,
+}) => {
+  const { id, h, actor, agent, session } = await scene(f),
+    seq = latest(h);
+  const other = await f.success('createAgent', { id }, { name: '助手', kind: 'claude-code' });
+  setStatus(h, actor, 'working', '上色');
+  expect((await f.success('listWorks'))[0].busy).toBe(true);
+  const restarted = new Catalog(f.env);
+  try {
+    expect(restarted.list()[0].busy).toBe(false);
+  } finally {
+    restarted.close();
+  }
+  setStatus(h, `agent:${other.id}`, 'working');
+  setStatus(h, actor, 'idle');
+  expect((await f.success('listWorks'))[0].busy).toBe(true);
+  setStatus(h, `agent:${other.id}`, 'idle');
+  expect((await f.success('listWorks'))[0].busy).toBe(false);
+  expect(
+    replay(h, seq)
+      .filter((e) => e.type === 'agent.status')
+      .map((e) => e.payload),
+  ).toEqual([
+    { agent_id: agent.id, state: 'working', text: '上色' },
+    { agent_id: other.id, state: 'working' },
+    { agent_id: agent.id, state: 'idle' },
+    { agent_id: other.id, state: 'idle' },
+  ]);
+  h.db.prepare("UPDATE sessions SET writer_mode='managed' WHERE id=?").run(session.id);
+  expect((await f.success('listWorks'))[0].busy).toBe(true);
+});
+
+test('view agents claim, reply and resolve their own feedback only', async ({ f }) => {
+  const { id, h, actor, sub, body, permission } = await scene(f);
+  await permission('view');
+  const { thread, message } = await f.success('createMessage', { id }, body),
+    ids = [message.id];
+  const other = await f.success('createAgent', { id }, { kind: 'pi', name: '另一位' });
+  const outsider = `agent:${other.id}` as const;
+  for (const action of [
+    () => agentReply(h, outsider, thread.id, '文字'),
+    () => claimMessages(h, outsider, ids),
+    () => resolveMessages(h, outsider, ids),
+  ])
+    expect(action).toThrow(expect.objectContaining({ statusCode: 403 }));
+  expect(claimMessages(h, actor, ids)).toEqual(ids);
+  expect(claimMessages(h, actor, ids)).toEqual([]);
+  expect((await f.success('getWork', { id })).threads[0].state).toBe('working');
+  expect(agentReply(h, sub, thread.id, '完成')).toMatchObject({ role: 'agent', author: '小助手', text: '完成' });
+  expect(resolveMessages(h, sub, ids)).toEqual(ids);
+  expect(claimMessages(h, actor, ids)).toEqual([]);
+  expect((await f.success('getThread', { id, thread_id: thread.id })).messages[0].message.status).toBe('resolved');
+});

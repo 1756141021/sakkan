@@ -6,7 +6,10 @@ import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
 import { latest, mutation, replay } from '../db/events.js';
-import { addVersion, archiveItem, createItem, patchItem, undoRedo, uploaded } from '../db/canvas.js';
+import { addVersion, archiveItem, createItem, patchItem, placeItem } from '../db/canvas.js';
+import { undoRedo, listHistory } from '../db/history.js';
+import { putPresence, presenceConnection, markSeen } from '../db/runtime.js';
+import { getSettings, saveSettings } from '../works/settings.js';
 import { cover, filePath, fileRecord, putFile, Thumbnails } from '../blobs/store.js';
 import { download } from '../blobs/download.js';
 
@@ -33,7 +36,7 @@ function snapshot(h: WorkHandle) {
   update(h.db, 'works', h.id, { opened_at: now() });
   const items = h.db
     .prepare(
-      `SELECT i.id,i.parent_id,i.kind,i.x,i.y,i.w,i.h,i.rotation,i.z,i.hidden,i.locked,i.owner,i.current_version_id,i.data_json,i.rev,
+      `SELECT i.id,i.parent_id,i.kind,i.x,i.y,i.w,i.h,i.rotation,i.z,i.hidden,i.locked,i.owner,i.new_by,i.new_at,i.current_version_id,i.data_json,i.rev,
     CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height) END current_version_json
     FROM items i LEFT JOIN versions v ON i.current_version_id=v.id WHERE i.archived_at IS NULL ORDER BY i.z,i.id`,
     )
@@ -79,15 +82,24 @@ function stream(h: WorkHandle, after: number | undefined, reply: FastifyReply) {
   };
   const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 15_000).unref();
   h.listeners.add(send);
+  presenceConnection(h);
   res.once('close', () => {
     clearInterval(heartbeat);
     h.listeners.delete(send);
+    presenceConnection(h);
     h.touched = Date.now();
   });
   for (const event of events) send(event);
 }
 export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder) {
   discussionRoutes(app, works);
+  register(app, 'getSettings', () => getSettings(works.env.platform));
+  register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
+  register(app, 'putPresence', ({ params, body }) => putPresence(works.get(params.id), body.item_ids));
+  register(app, 'markSeen', ({ params, body }) => markSeen(works.get(params.id), body.item_ids));
+  register(app, 'listHistory', ({ params, query }) => listHistory(works.get(params.id), query?.before, query?.limit));
+  for (const name of ['revert', 'reapply'] as const)
+    register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'revert', params.history_id));
   register(app, 'health', () => ({ ok: true }));
   register(app, 'listWorks', ({ query }) => works.list(query?.archived === '1'));
   register(app, 'createWork', ({ body }) => works.create(body.title, body.copy_settings_from));
@@ -127,10 +139,12 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   canvasRoutes(app, works, thumbs);
 }
 function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
-  register(app, 'createItem', ({ params, body }) => createItem(works.get(params.id), body));
-  register(app, 'patchItem', ({ params, body }) => patchItem(works.get(params.id), params.item_id, body));
+  register(app, 'createItem', ({ params, body }) => createItem(works.get(params.id), 'user', body));
+  register(app, 'patchItem', ({ params, body }) => patchItem(works.get(params.id), 'user', params.item_id, body));
   for (const name of ['archiveItem', 'restoreItem'] as const)
-    register(app, name, ({ params }) => archiveItem(works.get(params.id), params.item_id, name === 'archiveItem'));
+    register(app, name, ({ params }) =>
+      archiveItem(works.get(params.id), 'user', params.item_id, name === 'archiveItem'),
+    );
   register(
     app,
     'upload',
@@ -146,14 +160,22 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
         const record = await putFile(h, file.bytes, name);
         thumbs.enqueue(h, record);
         const displayName = name.kind === 'paste' ? `貼上_${name.clock}` : name.original;
-        return uploaded(h, record, displayName, body.kind === 'url' ? body.url : undefined);
+        return placeItem(h, 'user', record, {
+          x: 0,
+          title: displayName,
+          sourceUrl: body.kind === 'url' ? body.url : undefined,
+        });
       } finally {
         h.pending--;
       }
     },
     uploadBody,
   );
-  register(app, 'createVersion', ({ params, body }) => addVersion(works.get(params.id), params.item_id, body));
+  register(
+    app,
+    'createVersion',
+    ({ params, body }) => addVersion(works.get(params.id), 'user', params.item_id, body).version,
+  );
   register(app, 'listVersions', ({ params }) => {
     const h = works.get(params.id);
     getItem(h.db, h.id, params.item_id);
@@ -171,7 +193,7 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
     return thumbs.get(h, fileRecord(h, params.sha), params.size);
   });
   for (const name of ['undo', 'redo'] as const)
-    register(app, name, ({ params }) => undoRedo(works.get(params.id), name === 'undo'));
+    register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'undo'));
   register(app, 'events', ({ params, query, headers }, reply) =>
     stream(works.get(params.id), headers?.['last-event-id'] ?? query?.after, reply),
   );

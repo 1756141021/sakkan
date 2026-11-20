@@ -49,7 +49,7 @@ describe('shared REST and SSE transport', () => {
     expect(first.url).toContain('after=7');
     const status = (seq: number) =>
       new MessageEvent('agent.status', {
-        data: JSON.stringify({ type: 'agent.status', seq, payload: { agent_id: id, status: 'idle' } }),
+        data: JSON.stringify({ type: 'agent.status', seq, payload: { agent_id: id, state: 'idle' } }),
       });
     first.dispatchEvent(status(8));
     first.dispatchEvent(status(8));

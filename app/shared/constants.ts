@@ -12,6 +12,7 @@ export const IMAGE_BACKGROUND = {
 } as const;
 export const PERMISSIONS = ['view', 'edit', 'full'] as const;
 export const AGENT_KINDS = ['claude-code', 'pi'] as const;
+export const AGENT_COLORS = { 'claude-code': '#f5c27a', pi: '#9be0c0' } as const;
 export const WRITER_MODES = ['idle', 'managed', 'attached'] as const;
 export const ITEM_KINDS = ['image', 'note', 'html', 'stroke', 'group'] as const;
 export const RELATIONS = ['edit_from', 'composite_part', 'style_ref'] as const;

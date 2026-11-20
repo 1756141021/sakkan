@@ -4,6 +4,12 @@ import { itemSchema, versionSchema } from './schemas/item.js';
 import { messageSchema, messageStatus, threadSummarySchema } from './schemas/discussion.js';
 import { agentSchema, sessionSchema, workSchema } from './schemas/work.js';
 
+import { historyStepSchema } from './schemas/history.js';
+export const agentStatusSchema = z.strictObject({
+  agent_id: id,
+  state: z.enum(['working', 'idle']),
+  text: label.optional(),
+});
 export const seqSchema = z.int().nonnegative();
 function event<const T extends string, P extends z.ZodType>(type: T, payload: P) {
   return z.strictObject({ type: z.literal(type), seq: seqSchema, payload });
@@ -20,7 +26,8 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('message.status', z.strictObject({ id, status: messageStatus })),
   event('session.updated', sessionSchema),
   event('agent.updated', agentSchema),
-  event('agent.status', z.strictObject({ agent_id: id, status: label })),
+  event('agent.status', agentStatusSchema),
+  event('history.updated', historyStepSchema),
   event('snapshot.reset', z.strictObject({})),
 ]);
 export type CanvasEvent = z.infer<typeof eventSchema>;

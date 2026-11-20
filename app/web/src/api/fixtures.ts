@@ -38,6 +38,8 @@ export function item(work_id: string, z: string): Item {
     hidden: false,
     locked: false,
     owner: 'user',
+    new_by: null,
+    new_at: null,
     current_version_id: null,
     data_json: {},
     rev: 0,

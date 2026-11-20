@@ -1,4 +1,5 @@
 export * from './constants.js';
+export { between } from './z-order.js';
 export { workFolderName } from './work-folder-name.js';
 export { bounds, intersection, titleOf } from './selection-geometry.js';
 export * from './schemas/work.js';

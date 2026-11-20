@@ -18,6 +18,8 @@ export const itemSchema = z
     hidden: z.boolean(),
     locked: z.boolean(),
     owner: actor,
+    new_by: actor.nullable().default(null),
+    new_at: timestamp.nullable().default(null),
     current_version_id: id.nullable(),
     data_json: jsonObject,
     rev,
