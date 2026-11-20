@@ -8,7 +8,7 @@ export function Floating({
 }: {
   rect: Rect;
   size: Size;
-  children: ReactNode;
+  children: (position: ReturnType<typeof panelPosition>) => ReactNode;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -21,9 +21,10 @@ export function Floating({
     o.observe(el);
     return () => o.disconnect();
   }, []);
+  const home = panelPosition(rect, size, height);
   return (
-    <div className={'comment-stack ' + className} ref={ref} style={panelPosition(rect, size, height)}>
-      {children}
+    <div className={'comment-stack ' + className} ref={ref} style={home}>
+      {children(home)}
     </div>
   );
 }

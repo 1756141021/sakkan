@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { id, label, timestamp } from './schemas/common.js';
 import { itemSchema, versionSchema } from './schemas/item.js';
-import { messageSchema, messageStatus, threadSchema } from './schemas/discussion.js';
+import { messageSchema, messageStatus, threadSummarySchema } from './schemas/discussion.js';
 import { agentSchema, sessionSchema, workSchema } from './schemas/work.js';
 
 export const seqSchema = z.int().nonnegative();
@@ -15,7 +15,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('item.archived', itemSchema),
   event('item.restored', itemSchema),
   event('version.created', versionSchema),
-  event('thread.updated', threadSchema),
+  event('thread.updated', threadSummarySchema),
   event('message.created', messageSchema),
   event('message.status', z.strictObject({ id, status: messageStatus })),
   event('session.updated', sessionSchema),

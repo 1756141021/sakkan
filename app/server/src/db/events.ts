@@ -29,6 +29,9 @@ export function replay(h: WorkHandle, after: number) {
     .all(after)
     .map((row) => {
       const payload = JSON.parse(String(row.payload_json));
+      // Older thread events lack a preview; reconnecting clients need a fresh snapshot.
+      if (row.type === 'thread.updated' && !('last_message' in payload))
+        return eventSchema.parse({ seq: row.seq, type: 'snapshot.reset', payload: {} });
       // A copied folder has a fresh work id but retains the original event log.
       if ('work_id' in payload) payload.work_id = h.id;
       if (row.type === 'work.updated') {

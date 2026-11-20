@@ -11,6 +11,8 @@ type Draft = {
   workId: string;
   point: Point;
   frame?: Rect;
+  outlines: Rect[];
+  panel?: Point;
   marks: Mark[];
   target: Target;
   text: string;
@@ -47,7 +49,18 @@ export function finishDraft(sent: Draft, text: string) {
   const current = active?.id === sent.id ? active : workDrafts.get(sent.workId);
   if (current?.id !== sent.id) return;
   const rest = remainingText(current.text, text);
-  const next = rest ? { ...current, id: ulid(), text: rest, marks: [], frame: undefined, pending: undefined } : null;
+  const next = rest
+    ? {
+        ...current,
+        id: ulid(),
+        text: rest,
+        marks: [],
+        outlines: [],
+        frame: undefined,
+        panel: undefined,
+        pending: undefined,
+      }
+    : null;
   if (current === active) useComments.setState({ draft: next, sending: false });
   else if (next) workDrafts.set(sent.workId, next);
   else workDrafts.delete(sent.workId);
@@ -66,18 +79,40 @@ export function beginDraft(scene: Scene, point: Point, incoming: Mark[], add: bo
   for (const mark of incoming)
     if (mark.kind !== 'element' || !marks.some((m) => m.kind === 'element' && m.item_id === mark.item_id))
       marks.push(mark);
+  const outlines = add && draft ? [...draft.outlines] : [];
+  if (
+    frame &&
+    (incoming.length > 1 ||
+      incoming.some(
+        ({ world_rect_json: r }) => r.x !== frame.x || r.y !== frame.y || r.w !== frame.w || r.h !== frame.h,
+      ))
+  )
+    outlines.push(frame);
   const target =
     draft?.target ?? defaultTarget(scene.agents, scene.sessions, scene.threads, recentSession(scene.work.id));
   useComments.setState({
-    draft: { id: ulid(), workId: scene.work.id, point, frame, marks, target, text: draft?.text ?? '' },
+    draft: {
+      id: ulid(),
+      workId: scene.work.id,
+      point,
+      frame,
+      outlines,
+      panel: draft?.panel,
+      marks,
+      target,
+      text: draft?.text ?? '',
+    },
     menu: false,
     hidden: false,
     drawing: null,
   });
 }
-export function editDraft(fields: Partial<Pick<Draft, 'text' | 'target' | 'marks' | 'pending'>>) {
+export function editDraft(fields: Partial<Pick<Draft, 'text' | 'target' | 'marks' | 'pending' | 'panel'>>) {
   const { draft } = useComments.getState();
   if (draft) useComments.setState({ draft: { ...draft, ...fields } });
+}
+export function viewThread(threadId: string | null) {
+  useComments.setState({ threadId, hidden: true, menu: false, detail: null });
 }
 export function escapeComments() {
   const s = useComments.getState();

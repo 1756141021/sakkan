@@ -4,6 +4,7 @@ import { expect } from 'vitest';
 import { ulid } from 'ulid';
 import { rest, type CanvasEvent } from '@parallel/shared';
 import { test, host } from './fixture.js';
+import { replay } from '../src/db/events.js';
 import { conversation } from './discussion-fixture.js';
 
 test('merges a session into one thread, keeps its anchor and first 16 Unicode characters', async ({ f }) => {
@@ -21,8 +22,19 @@ test('merges a session into one thread, keeps its anchor and first 16 Unicode ch
   expect(second.thread).toMatchObject({ id: first.thread.id, anchor_x: 40, anchor_y: -12 });
   const snap = await f.success('getWork', { id });
   expect(snap.threads).toEqual([
-    { ...second.thread, last_user_message_at: second.message.created_at, agent_id: agent.id, state: 'waiting' },
+    {
+      ...second.thread,
+      last_user_message_at: second.message.created_at,
+      agent_id: agent.id,
+      state: 'waiting',
+      last_message: { role: 'user', text: second.message.text, created_at: second.message.created_at },
+    },
   ]);
+  const handle = f.works.get(id);
+  handle.db
+    .prepare("UPDATE events SET payload_json=json_remove(payload_json,'$.last_message') WHERE type='thread.updated'")
+    .run();
+  expect(replay(handle, 0).filter((e) => e.type === 'snapshot.reset')).toHaveLength(2);
   expect(snap.sessions[0]).toMatchObject({ id: session.id, title });
   const params = { id, thread_id: first.thread.id };
   const changed = await f.success('patchThread', params, { anchor_x: 30, anchor_y: 80 });
@@ -84,7 +96,7 @@ test('waiting, working and replied snapshots; agent bearer only, ordinary routes
   expect(await state()).toBe('working');
   const params = { id, thread_id: first.thread.id };
   const url = rest.agentReply.path.replace(':id', id).replace(':thread_id', first.thread.id);
-  const payload = { text: '已經完成', author: '小助手' };
+  const payload = { text: '🌷'.repeat(79) + '完成', author: '小助手' };
   expect((await f.call('agentReply', params, payload)).statusCode).toBe(401);
   const opts = { url, method: 'POST' as const, payload };
   expect((await f.app.inject({ ...opts, headers: { host } })).statusCode).toBe(401);
@@ -105,7 +117,12 @@ test('waiting, working and replied snapshots; agent bearer only, ordinary routes
   const message = rest.agentReply.response.parse(reply.json());
   expect(message).toMatchObject({ ...payload, role: 'agent', status: null });
   expect(events.map((e) => e.type)).toEqual(['session.updated', 'thread.updated', 'message.created']);
-  expect(await state()).toBe('replied');
+  const summary = (await f.success('getWork', { id })).threads[0];
+  expect(summary).toMatchObject({
+    state: 'replied',
+    last_message: { role: 'agent', text: '🌷'.repeat(79) + '完', created_at: message.created_at },
+  });
+  expect(events[1].payload).toEqual(summary);
   const detail = await f.success('getThread', params);
   expect(detail.thread.unread).toBe(true);
   expect(detail.messages[1]).toEqual({ message, selections: [] });

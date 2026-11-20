@@ -13,9 +13,15 @@ export const threadSchema = z.strictObject({
 });
 export type Thread = z.infer<typeof threadSchema>;
 
+export const MESSAGE_PREVIEW_LENGTH = 80;
 export const threadSummarySchema = threadSchema.extend({
   agent_id: id,
   last_user_message_at: timestamp,
+  last_message: z.strictObject({
+    role: z.enum(['user', 'agent']),
+    text: z.string().refine((s) => Array.from(s).length <= MESSAGE_PREVIEW_LENGTH),
+    created_at: timestamp,
+  }),
   state: z.enum(['waiting', 'working', 'replied']),
 });
 export type ThreadSummary = z.infer<typeof threadSummarySchema>;

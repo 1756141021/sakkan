@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { GripHorizontal } from 'lucide-react';
+import { PanelHandle, clamp } from './PanelHandle';
 import type { Point } from '../canvas/geometry';
 import { Panel } from '../ui/components';
 import { panelPosition, type Rect, type Size } from './model';
 
-const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
 function readOffset(key: string): Point | null {
   try {
     const p = JSON.parse(localStorage.getItem(key) ?? 'null');
@@ -25,52 +24,6 @@ function connector(p: Point, r: Rect) {
     { x: r.x + r.w / 2, y: r.y + r.h, distance: Math.hypot(y - r.h, horizontal) },
   ].sort((a, b) => a.distance - b.distance)[0];
 }
-function useThreadHandle(
-  key: string,
-  origin: Point,
-  offset: Point | null,
-  place: (p: Point | null) => Point,
-  setOffset: (p: Point | null) => void,
-) {
-  const drag = useRef<{ id: number; start: Point; from: Point; next: Point | null } | null>(null);
-  return {
-    onPointerDown(e: React.PointerEvent<HTMLElement>) {
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { id: e.pointerId, start: { x: e.clientX, y: e.clientY }, from: place(offset), next: null };
-    },
-    onPointerMove(e: React.PointerEvent<HTMLElement>) {
-      const d = drag.current;
-      if (d?.id !== e.pointerId) return;
-      const at = place({
-        x: d.from.x + e.clientX - d.start.x - origin.x,
-        y: d.from.y + e.clientY - d.start.y - origin.y,
-      });
-      d.next = { x: at.x - origin.x, y: at.y - origin.y };
-      setOffset(d.next);
-    },
-    onPointerCancel() {
-      drag.current = null;
-      setOffset(readOffset(key));
-    },
-    onPointerUp(e: React.PointerEvent<HTMLElement>) {
-      const d = drag.current;
-      if (d?.id !== e.pointerId) return;
-      drag.current = null;
-      if (!d.next) return;
-      const at = place(d.next),
-        home = place(null);
-      try {
-        if (at.x === home.x && at.y === home.y) {
-          localStorage.removeItem(key);
-          setOffset(null);
-        } else localStorage.setItem(key, JSON.stringify(d.next));
-      } catch {
-        setOffset(null);
-      }
-    },
-  };
-}
 export function ThreadFrame({
   session,
   bubble,
@@ -88,11 +41,10 @@ export function ThreadFrame({
   const [offset, setOffset] = useState(() => readOffset(key)),
     [height, setHeight] = useState(0),
     [headerBottom, setHeaderBottom] = useState(0);
-  const ref = useRef<HTMLDivElement>(null),
-    header = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!,
-      handle = header.current!;
+      handle = el.querySelector('header')!;
     const measure = () => {
       setHeight(el.offsetHeight);
       setHeaderBottom(Math.ceil(handle.getBoundingClientRect().bottom - el.getBoundingClientRect().top));
@@ -112,20 +64,29 @@ export function ThreadFrame({
   const { x: left, y: top } = place(offset);
   const center = { x: bubble.x + bubble.w / 2, y: bubble.y + bubble.h / 2 };
   const end = connector(center, { x: left, y: top, w: width, h: height });
-  const handle = useThreadHandle(key, bubble, offset, place, setOffset);
+  const relative = (p: Point) => ({ x: p.x - bubble.x, y: p.y - bubble.y });
+  function finish(at: Point) {
+    try {
+      if (at.x === home.left && at.y === home.top) {
+        localStorage.removeItem(key);
+        setOffset(null);
+      } else localStorage.setItem(key, JSON.stringify(relative(at)));
+    } catch {
+      setOffset(null);
+    }
+  }
   return (
     <>
-      {offset && (left !== home.left || top !== home.top) && (
+      {offset && (
         <svg aria-hidden="true" className="thread-line">
           <line x1={center.x} y1={center.y} x2={end.x} y2={end.y} />
         </svg>
       )}
       <div ref={ref} className="comment-stack thread-stack" style={{ left, top, width }}>
         <Panel className="thread-card" aria-label="對話卡">
-          <header ref={header} {...handle}>
+          <PanelHandle move={(p) => setOffset(relative(p))} finish={finish} cancel={() => setOffset(readOffset(key))}>
             {title}
-            <GripHorizontal size={14} />
-          </header>
+          </PanelHandle>
           {children}
         </Panel>
       </div>

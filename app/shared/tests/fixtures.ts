@@ -126,6 +126,7 @@ export const thread: Thread = {
 export const threadSummary: ThreadSummary = {
   ...thread,
   last_user_message_at: now,
+  last_message: { role: 'user', text: '請調整明度', created_at: now },
   agent_id: agent.id,
   state: 'waiting',
 };

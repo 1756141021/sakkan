@@ -6,6 +6,7 @@ import { canvasShortcuts } from '../canvas/shortcuts';
 import { Panel } from '../ui/components';
 import { AgentMenu } from './AgentMenu';
 import { CommentInput } from './Input';
+import { PanelHandle } from './PanelHandle';
 import { Floating } from './Floating';
 import { sendDraft } from './sendDraft';
 import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Rect, type Size } from './model';
@@ -48,6 +49,14 @@ export function Composer({
   const send = () => run(() => sendDraft(marks, artwork));
   return (
     <>
+      {draft?.outlines.map((frame, i) => {
+        const { x, y, w, h } = screenRect(frame, view);
+        return (
+          <svg key={i} className="original-frame" aria-hidden="true" style={{ left: x, top: y, width: w, height: h }}>
+            <rect width="100%" height="100%" />
+          </svg>
+        );
+      })}
       {marks.map((m, i) => (
         <MarkBox
           key={i}
@@ -60,38 +69,48 @@ export function Composer({
       {drawing && <MarkBox n={marks.length + 1} r={drawing} view={view} mode="drawing" />}
       {anchor && !drawing && (
         <Floating rect={screenRect(anchor, view)} size={size}>
-          {draft && (
-            <Panel className="composer" aria-label="留言框">
-              <AgentMenu scene={scene} target={draft.target} />
-              {marks.length > 0 && (
-                <div className="comment-tags">
-                  {marks.map((m, i) => (
-                    <span key={i}>
-                      {deletedMark(m, scene.items) ? (
-                        <del>#{i + 1} 這張圖已刪除</del>
-                      ) : (
-                        selectionLabel(
-                          i + 1,
-                          m.kind,
-                          owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
-                        )
-                      )}
-                    </span>
-                  ))}
-                </div>
+          {(home) => (
+            <>
+              {draft && (
+                <Panel
+                  className="composer"
+                  aria-label="留言框"
+                  style={draft.panel ? { left: draft.panel.x - home.left, top: draft.panel.y - home.top } : undefined}
+                >
+                  <PanelHandle move={(panel) => editDraft({ panel })} cancel={() => editDraft({ panel: undefined })}>
+                    <AgentMenu scene={scene} target={draft.target} />
+                  </PanelHandle>
+                  {marks.length > 0 && (
+                    <div className="comment-tags">
+                      {marks.map((m, i) => (
+                        <span key={i}>
+                          {deletedMark(m, scene.items) ? (
+                            <del>#{i + 1} 這張圖已刪除</del>
+                          ) : (
+                            selectionLabel(
+                              i + 1,
+                              m.kind,
+                              owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
+                            )
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <CommentInput
+                    focusKey={draft.point}
+                    value={draft.text}
+                    onChange={(text) => editDraft({ text })}
+                    onSend={send}
+                    disabled={!draft.target.agentId || sending}
+                    placeholder={marks.length ? '這裡哪裡要改？' : '想跟 agent 說什麼？'}
+                    hint={`Enter 送出　${canvasShortcuts().addLabel}＋右鍵 加選`}
+                  />
+                </Panel>
               )}
-              <CommentInput
-                focusKey={draft.point}
-                value={draft.text}
-                onChange={(text) => editDraft({ text })}
-                onSend={send}
-                disabled={!draft.target.agentId || sending}
-                placeholder={marks.length ? '這裡哪裡要改？' : '想跟 agent 說什麼？'}
-                hint={`Enter 送出　${canvasShortcuts().addLabel}＋右鍵 加選`}
-              />
-            </Panel>
+              {t && <Editor key={t.id} scene={scene} t={t} />}
+            </>
           )}
-          {t && <Editor key={t.id} scene={scene} t={t} />}
         </Floating>
       )}
     </>

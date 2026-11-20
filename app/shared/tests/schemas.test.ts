@@ -89,7 +89,7 @@ const payloads = {
   'item.archived': { ...f.item, archived_at: f.now },
   'item.restored': f.item,
   'version.created': f.version,
-  'thread.updated': f.thread,
+  'thread.updated': f.threadSummary,
   'message.created': f.message,
   'message.status': { id: f.id, status: 'resolved' },
   'session.updated': f.session,

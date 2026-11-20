@@ -1,5 +1,6 @@
 import {
   DEFAULT_SESSION_TITLE as newSessionTitle,
+  MESSAGE_PREVIEW_LENGTH,
   rest,
   type Agent,
   type CanvasEvent,
@@ -118,31 +119,29 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
     if (i % 3 === 2) reply(d, '可以保留遠山的冷色，讓近處輪廓更清楚。');
   }
 }
+function summary(d: Detail): ThreadSummary {
+  const { role, text, created_at, status } = d.messages.at(-1)!.message;
+  return {
+    ...d.thread,
+    last_message: { role, created_at, text: Array.from(text).slice(0, MESSAGE_PREVIEW_LENGTH).join('') },
+    last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
+    agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
+    state: role === 'agent' ? 'replied' : status === 'claimed' ? 'working' : 'waiting',
+  };
+}
 export function commentSnapshot(id: string) {
   const own = agents.filter((a) => a.work_id === id);
   return {
     agents: own,
     sessions: sessions.filter((s) => own.some((a) => a.id === s.agent_id)),
-    threads: details
-      .filter((d) => d.thread.work_id === id)
-      .map((d) => {
-        const m = d.messages.at(-1)?.message;
-        const state: ThreadSummary['state'] =
-          m?.role === 'agent' ? 'replied' : m?.status === 'claimed' ? 'working' : 'waiting';
-        return {
-          ...d.thread,
-          last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
-          agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
-          state,
-        };
-      }),
+    threads: details.filter((d) => d.thread.work_id === id).map(summary),
   };
 }
 function notify(d: Detail, s: Session, m: Message, emit: Emit) {
   s.updated_at = stamp();
   d.thread.updated_at = s.updated_at;
   emit({ seq: 0, type: 'session.updated', payload: s });
-  emit({ seq: 0, type: 'thread.updated', payload: d.thread });
+  emit({ seq: 0, type: 'thread.updated', payload: summary(d) });
   emit({ seq: 0, type: 'message.created', payload: m });
 }
 function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
@@ -183,7 +182,7 @@ export async function commentDispatch(
       const { params, body } = rest.patchThread.request.parse(input);
       const d = details.find((d) => d.thread.id === params.thread_id)!;
       Object.assign(d.thread, body, { updated_at: stamp() });
-      emit({ seq: 0, type: 'thread.updated', payload: d.thread });
+      emit({ seq: 0, type: 'thread.updated', payload: summary(d) });
       return d.thread;
     }
     case 'createMessage': {

@@ -3,7 +3,7 @@ import type { WorkSummary } from '@parallel/shared';
 import { gridStyle } from './gridStyle';
 import { asset } from '../api/client';
 import { restore, run } from '../api/workspace';
-function edited(time: string, now = new Date()) {
+export function edited(time: string, now = new Date()) {
   const date = new Date(time),
     min = (+now - +date) / 60000,
     clock = date.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });

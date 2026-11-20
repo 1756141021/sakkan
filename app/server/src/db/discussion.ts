@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { ulid } from 'ulid';
 import {
   DEFAULT_SESSION_TITLE,
+  MESSAGE_PREVIEW_LENGTH,
   titleOf,
   messageSchema,
   selectionSchema,
@@ -49,22 +50,25 @@ export function threadDetail(h: WorkHandle, id: string) {
     });
   return { thread, messages };
 }
-export function threadSummaries(h: WorkHandle) {
+export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
     .prepare(
-      `SELECT t.*,s.agent_id,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' ELSE 'waiting' END state
+      `SELECT t.*,s.agent_id, json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' ELSE 'waiting' END state
     FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.rowid=(
-      SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ORDER BY t.rowid`,
+      SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ${id ? 'WHERE t.id=?' : ''} ORDER BY t.rowid`,
     )
-    .all()
-    .map((row) => threadSummarySchema.parse({ ...decode(row), work_id: h.id }));
+    .all(...(id ? [id] : []))
+    .map((row) => {
+      const { last_message_json: last_message, ...fields } = decode(row);
+      return threadSummarySchema.parse({ ...fields, work_id: h.id, last_message });
+    });
 }
 export function patchThread(h: WorkHandle, id: string, fields: RequestOf<'patchThread'>['body']) {
   return mutation(h, (notify) => {
     getThread(h, id);
     update(h.db, 'threads', id, { ...fields, updated_at: now() });
     const thread = getThread(h, id);
-    notify({ type: 'thread.updated', payload: thread });
+    notify({ type: 'thread.updated', payload: threadSummaries(h, id)[0] });
     return thread;
   });
 }
@@ -75,7 +79,7 @@ function recordMessage(h: WorkHandle, thread: Thread, message: Message, notify: 
     ...(rename ? { title: Array.from(message.text).slice(0, 16).join('') } : {}),
   });
   notify({ type: 'session.updated', payload: getSession(h, thread.session_id) });
-  notify({ type: 'thread.updated', payload: thread });
+  notify({ type: 'thread.updated', payload: threadSummaries(h, thread.id)[0] });
   notify({ type: 'message.created', payload: message });
 }
 function previousMessage(h: WorkHandle, key: string) {

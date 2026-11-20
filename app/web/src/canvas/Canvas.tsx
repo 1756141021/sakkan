@@ -12,6 +12,8 @@ import { useContextGesture, wheel } from './pointer';
 import { TileNode } from './TileNode';
 import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
+import { ThreadList } from '../comments/ThreadList';
+import { useThreadList } from '../comments/useThreadList';
 import { Bubble } from '../comments/Bubble';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
@@ -84,13 +86,18 @@ function Surface({ scene }: { scene: Scene }) {
     pen = usePenGesture(id, tile),
     { size, stage } = surface;
   const drawing = useMemo(() => arrangeDrawing(scene.items, show), [scene.items, show]);
-  const gesture = useContextGesture(drawing.tiles);
+  const gesture = useContextGesture(drawing.tiles),
+    list = useThreadList();
   return (
     <>
       <div
         className={
           'surface ' + (fading ? 'fading ' : '') + (surface.dragging ? 'dragging' : pen.active ? 'inking' : '')
         }
+        onDoubleClick={(e) => {
+          const at = { x: e.clientX, y: e.clientY };
+          if (e.button === 0 && stage.current && !stage.current.getIntersection(at)) list.show(at);
+        }}
         onPointerDownCapture={(e) => {
           gesture.down(e, stage.current);
           if (!e.isPropagationStopped()) pen.down(e, stage.current);
@@ -139,6 +146,7 @@ function Surface({ scene }: { scene: Scene }) {
           把圖片拖進來，或按右鍵跟 agent 說話
         </span>
       </div>
+      {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
       <TextInput pen={pen} t={tile} view={view} />
       <Overlays scene={scene} drawing={drawing} t={tile} view={view} size={size} />
     </>
