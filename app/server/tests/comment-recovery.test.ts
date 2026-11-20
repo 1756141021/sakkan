@@ -29,7 +29,7 @@ test('browser credential cannot authorize an agent reply', async ({ f }) => {
 });
 test('browser login survives server restart', async ({ f }) => {
   await f.app.close();
-  const restarted = await createServer(f.env);
+  const restarted = await createServer(f.env, { adapters: false });
   try {
     expect(
       (await restarted.app.inject({ url: '/api/health', headers: { host, cookie: `parallel=${f.cookie}` } }))

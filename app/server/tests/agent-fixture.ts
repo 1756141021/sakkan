@@ -19,7 +19,7 @@ export function versionFields(v: Version) {
 }
 export const dropAgentColumns = `DROP INDEX layers_by_version;
   ALTER TABLE image_layers DROP COLUMN archived_at;
-  DELETE FROM schema_version WHERE version=7;
+  DELETE FROM schema_version WHERE version>=7;
   ALTER TABLE history DROP COLUMN item_ids_json;
   ALTER TABLE history DROP COLUMN summary;
   ALTER TABLE items DROP COLUMN new_by;

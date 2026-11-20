@@ -13,6 +13,7 @@ async function fixture() {
   const env = environment(dir),
     revealed: string[] = [];
   const server = await createServer(env, {
+    adapters: false,
     reveal: async (dir) => {
       revealed.push(dir);
     },

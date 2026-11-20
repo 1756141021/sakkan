@@ -126,7 +126,8 @@ function summary(d: Detail): ThreadSummary {
     last_message: { role, created_at, text: Array.from(text).slice(0, MESSAGE_PREVIEW_LENGTH).join('') },
     last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
     agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
-    state: role === 'agent' ? 'replied' : status === 'claimed' ? 'working' : 'waiting',
+    state:
+      role === 'agent' ? 'replied' : status === 'claimed' ? 'working' : status === 'skipped' ? 'skipped' : 'waiting',
   };
 }
 export function commentSnapshot(id: string) {

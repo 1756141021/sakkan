@@ -26,13 +26,13 @@ function getThread(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM threads WHERE id=?').get(id) ?? fail(404, '找不到留言串');
   return threadSchema.parse({ ...decode(row), work_id: h.id });
 }
-export function threadDetail(h: WorkHandle, id: string) {
+export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
   const thread = getThread(h, id);
   const selections = h.db
     .prepare(
-      `SELECT s.*,v.num version_num FROM selections s LEFT JOIN versions v ON v.id=s.version_id JOIN messages m ON m.id=s.message_id WHERE m.thread_id=? ORDER BY s.rowid`,
+      `SELECT s.*,v.num version_num FROM selections s LEFT JOIN versions v ON v.id=s.version_id JOIN messages m ON m.id=s.message_id WHERE m.thread_id=? ${messageId ? 'AND m.id=?' : ''} ORDER BY s.rowid`,
     )
-    .all(id);
+    .all(id, ...(messageId ? [messageId] : []));
   const byMessage = new Map<string, ReturnType<typeof selectionSchema.parse>[]>();
   for (const row of selections) {
     const fields = decode(row);
@@ -44,8 +44,8 @@ export function threadDetail(h: WorkHandle, id: string) {
     byMessage.set(selection.message_id, group);
   }
   const messages = h.db
-    .prepare('SELECT * FROM messages WHERE thread_id=? ORDER BY rowid')
-    .all(id)
+    .prepare(`SELECT * FROM messages WHERE thread_id=? ${messageId ? 'AND id=?' : ''} ORDER BY rowid`)
+    .all(id, ...(messageId ? [messageId] : []))
     .map((row) => {
       const message = messageSchema.parse(row);
       return { message, selections: byMessage.get(message.id) ?? [] };
@@ -55,7 +55,7 @@ export function threadDetail(h: WorkHandle, id: string) {
 export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
     .prepare(
-      `SELECT t.*,s.agent_id, json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' ELSE 'waiting' END state
+      `SELECT t.*,s.agent_id, json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' WHEN m.status='skipped' THEN 'skipped' ELSE 'waiting' END state
     FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.rowid=(
       SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ${id ? 'WHERE t.id=?' : ''} ORDER BY t.rowid`,
     )

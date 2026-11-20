@@ -7,10 +7,11 @@ import { toolsFor } from './tools.js';
 import { readTools } from './read-tools.js';
 import { editTools } from './edit-tools.js';
 
+export const agentMcpPath = (work = ':work_id', agent = ':agent_id') => `/mcp/works/${work}/agents/${agent}`;
 export function mcpRoute(app: FastifyInstance, works: Catalog) {
   app.route<{ Params: { work_id: string; agent_id: string } }>({
     method: ['POST', 'GET', 'DELETE'],
-    url: '/mcp/works/:work_id/agents/:agent_id',
+    url: agentMcpPath(),
     config: { auth: 'bearer' },
     handler: async (request, reply) => {
       const h = works.get(request.params.work_id);

@@ -54,6 +54,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    ) WHERE id IS NOT NULL);`,
   `ALTER TABLE image_layers ADD COLUMN archived_at TEXT;
    CREATE INDEX layers_by_version ON image_layers(base_version_id,z,id) WHERE archived_at IS NULL;`,
+  `UPDATE messages SET status='skipped' WHERE role='user' AND status='queued';
+   INSERT INTO events(type,payload_json,created_at) SELECT 'snapshot.reset','{}',strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE changes()>0;`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -12,6 +12,13 @@ export function getAgent(h: WorkHandle, id: string) {
 export function getSession(h: WorkHandle, id: string) {
   return sessionSchema.parse(h.db.prepare('SELECT * FROM sessions WHERE id=?').get(id) ?? fail(404, '找不到 session'));
 }
+export function saveNativeSession(h: WorkHandle, id: string, native: string) {
+  if (getSession(h, id).native_session_id === native) return;
+  mutation(h, (notify) => {
+    update(h.db, 'sessions', id, { native_session_id: native, updated_at: now() });
+    notify({ type: 'session.updated', payload: getSession(h, id) });
+  });
+}
 export function createAgent(h: WorkHandle, fields: RequestOf<'createAgent'>['body']) {
   return mutation(h, (notify) => {
     const agent = agentSchema.parse({

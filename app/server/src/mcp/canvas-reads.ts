@@ -18,7 +18,7 @@ export function listCanvas(h: WorkHandle) {
       layers AS (SELECT base_version_id,count(*) n FROM image_layers WHERE archived_at IS NULL GROUP BY base_version_id),
       annotations AS (SELECT parent_id,count(*) n FROM items WHERE kind='stroke' AND archived_at IS NULL GROUP BY parent_id),
       feedback AS (SELECT s.item_id,count(DISTINCT m.id) n FROM selections s JOIN messages m ON m.id=s.message_id
-        WHERE m.role='user' AND m.status <> 'resolved' GROUP BY s.item_id)
+        WHERE m.role='user' AND m.status IN ('queued','claimed') GROUP BY s.item_id)
     SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,
       vc.n versions,l.n layers,a.n annotations,f.n feedback FROM items i
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN version_counts vc ON vc.item_id=i.id

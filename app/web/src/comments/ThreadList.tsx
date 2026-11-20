@@ -10,7 +10,7 @@ import './thread-list.css';
 function Status({ thread: t }: { thread: ThreadSummary }) {
   if (t.state === 'waiting') return <Clock size={12} aria-label="排隊中" />;
   if (t.state === 'working') return <i className="spinner" aria-label="處理中" />;
-  return t.unread ? <i className="dot" aria-label="未讀回覆" /> : null;
+  return t.state === 'replied' && t.unread ? <i className="dot" aria-label="未讀回覆" /> : null;
 }
 function nextRow(root: HTMLElement, step: number) {
   const buttons = Array.from(root.querySelectorAll('button'));

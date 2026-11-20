@@ -22,6 +22,8 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 `createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`createSession`（POST 至同一 agent 的 `/sessions`）不用帶 `body`，也可給 `{}`，回傳 `Session`。
 
+`PARALLEL_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
+
 `agentReply`（POST `/api/agent/works/:id/threads/:thread_id/replies`）要有 `text`，代 subagent 回覆時可附 `author`，回傳 `Message`。路由的 `auth` 欄位供伺服器選擇驗證方式：`agentReply` 為 `bearer`，只認 `Authorization: Bearer <token>`；其他端點為 `cookie`。
 
 `putCover` 送原始 PNG 位元組（`body: Uint8Array`），回 `{ok: true}`；`getCover` 取回 WebP 位元組。`getBlob`、`getThumb` 的 `params` 都要帶作品 `id` 及原檔 `sha`，縮圖另帶 `size`；`fileSchema.rel_path` 的值相對於作品資料夾，新原檔以 `/` 分隔，讀取時也支援舊作品的 `\`。

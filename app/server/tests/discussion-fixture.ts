@@ -1,11 +1,11 @@
 import { ulid } from 'ulid';
 import sharp from 'sharp';
-import { rest, type RequestOf } from '@parallel/shared';
+import { rest, type Agent, type RequestOf } from '@parallel/shared';
 import type { TestEnv } from './fixture.js';
 
-export async function conversation(f: TestEnv) {
+export async function conversation(f: TestEnv, kind: Agent['kind'] = 'pi') {
   const { id } = await f.success('createWork', {}, {});
-  const agent = await f.success('createAgent', { id }, { kind: 'pi', name: '畫師' });
+  const agent = await f.success('createAgent', { id }, { kind, name: '畫師' });
   const session = await f.success('createSession', { id, agent_id: agent.id });
   const body: RequestOf<'createMessage'>['body'] = {
     client_key: ulid(),

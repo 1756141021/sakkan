@@ -16,7 +16,6 @@ import { cover, filePath, fileRecord, putFile, Thumbnails } from '../blobs/store
 import { download } from '../blobs/download.js';
 
 import { register } from './register.js';
-import { discussionRoutes } from './discussion-routes.js';
 import { threadSummaries } from '../db/discussion.js';
 async function uploadBody(req: FastifyRequest) {
   if (!req.isMultipart()) return req.body;
@@ -95,7 +94,6 @@ function stream(h: WorkHandle, after: number | undefined, reply: FastifyReply) {
   for (const event of events) send(event);
 }
 export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder) {
-  discussionRoutes(app, works);
   register(app, 'getSettings', () => getSettings(works.env.platform));
   register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
   register(app, 'putPresence', ({ params, body }) => putPresence(works.get(params.id), body.item_ids));

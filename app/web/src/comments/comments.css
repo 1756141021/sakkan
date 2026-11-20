@@ -370,6 +370,15 @@
 .thread-messages small {
   color: var(--text-soft);
 }
+.thread-messages .parallel-message,
+.thread-messages .parallel-message small {
+  color: var(--text-faint);
+}
+.parallel-message small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .thread-messages .author-claude-code {
   color: var(--claude-name);
 }

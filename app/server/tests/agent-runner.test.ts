@@ -1,0 +1,257 @@
+import { randomUUID, createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { expect, vi } from 'vitest';
+import { ulid } from 'ulid';
+import { PARALLEL_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@parallel/shared';
+import { createServer } from '../src/http/app.js';
+import { AgentRunner } from '../src/agents/runner.js';
+import { claudeAdapter } from '../src/agents/claude.js';
+import { noTerminal, type AgentAdapter, type AgentResult, type AgentInput } from '../src/agents/adapter.js';
+import { threadDetail, threadSummaries } from '../src/db/discussion.js';
+import { claimMessages, resolveMessages } from '../src/db/feedback.js';
+import { getSession } from '../src/db/agents.js';
+import { conversation, uploadImage, screenshot } from './discussion-fixture.js';
+import { test, host, type TestEnv } from './fixture.js';
+function fake(kind: AgentAdapter['kind'] = 'pi') {
+  const finish: ((r: AgentResult) => void)[] = [];
+  const run = vi.fn((_i: AgentInput) => new Promise<AgentResult>((r) => finish.push(r)));
+  const close = vi.fn(async () => {
+    finish.at(-1)?.({ ok: false, text: '', error: '程序已關閉' });
+  });
+  const adapter: AgentAdapter = {
+    ...noTerminal,
+    kind,
+    idleMs: kind === 'pi' ? 0 : 600_000,
+    open: vi.fn(async () => ({ nativeSessionId: null, run, interrupt: async () => {}, close })),
+  };
+  return { adapter, run, close, finish, done: (i: number, text = '完成') => finish[i]({ ok: true, text }) };
+}
+const registry = (a: AgentAdapter) => ({ 'claude-code': a, pi: a });
+async function reopen(f: TestEnv, a: AgentAdapter) {
+  await f.app.close();
+  const s = await createServer(f.env, { adapters: registry(a) });
+  s.recoverQueued();
+  return {
+    ...s,
+    async send(id: string, body: RequestOf<'createMessage'>['body']) {
+      const r = await s.app.inject({
+        url: `/api/works/${id}/messages`,
+        method: 'POST',
+        headers: { host, cookie: `parallel=${f.cookie}` },
+        payload: body,
+      });
+      expect(r.statusCode, r.body).toBe(200);
+      return rest.createMessage.response.parse(r.json());
+    },
+  };
+}
+test('submitted comments run one at a time in order, post results, resolve and publish working/idle', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  const h = s.works.get(id);
+  const states: string[] = [];
+  h.listeners.add((e: CanvasEvent) => {
+    if (e.type === 'agent.status') states.push(e.payload.state);
+  });
+  try {
+    const first = await s.send(id, body);
+    await s.send(id, { ...body, text: '第二', client_key: ulid() });
+    expect(a.run).toHaveBeenCalledTimes(1);
+    const messages = () => threadDetail(h, first.thread.id).messages.map((m) => m.message);
+    expect(messages().map((m) => m.status)).toEqual(['claimed', 'queued']);
+    a.done(0);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(2));
+    expect(a.run.mock.calls.map(([i]) => i.text.split('\n\n').at(-1))).toEqual([body.text, '第二']);
+    a.done(1, '第二個結果');
+    await vi.waitFor(() => expect(a.close).toHaveBeenCalledTimes(2));
+    expect(messages().map((m) => m.status)).toEqual(['resolved', 'resolved', null, null]);
+    expect(threadSummaries(h)[0]).toMatchObject({
+      state: 'replied',
+      unread: true,
+      last_message: { text: '第二個結果' },
+    });
+    expect(states).toEqual(['working', 'idle', 'working', 'idle']);
+  } finally {
+    await s.app.close();
+  }
+});
+test('a reply from the MCP reply service during this turn suppresses only its automatic reply', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  const h = s.works.get(id);
+  try {
+    const { thread } = await s.send(id, body);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledOnce());
+    const [context] = vi.mocked(a.adapter.open).mock.calls[0];
+    const response = await s.app.inject({
+      method: 'POST',
+      url: new URL(context.mcp.url).pathname,
+      headers: { host, authorization: `Bearer ${context.mcp.token}`, accept: 'application/json, text/event-stream' },
+      payload: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'reply', arguments: { thread_id: thread.id, text: '工具回覆', author: 'ink' } },
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().result.isError).not.toBe(true);
+    a.done(0, '重複結果');
+    await vi.waitFor(() => expect(a.close).toHaveBeenCalledOnce());
+    const rows = threadDetail(h, thread.id).messages;
+    expect(rows.map((r) => r.message.text)).toEqual([body.text, '工具回覆']);
+    expect(rows[0].message.status).toBe('resolved');
+  } finally {
+    await s.app.close();
+  }
+});
+test('failed turn posts a Parallel explanation, leaves the comment claimed and returns idle', async ({ f }) => {
+  const { id, body, agent } = await conversation(f);
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  const h = s.works.get(id);
+  try {
+    const { thread, message } = await s.send(id, body);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalled());
+    resolveMessages(h, `agent:${agent.id}`, [message.id]);
+    a.finish[0]({ text: '', ok: false, error: '找不到 pi 指令' });
+    await vi.waitFor(() => expect(a.close).toHaveBeenCalledOnce());
+    const rows = threadDetail(h, thread.id).messages;
+    expect(rows[0].message.status).toBe('claimed');
+    expect(rows[1].message).toMatchObject({ author: PARALLEL_AUTHOR, text: '找不到 pi 指令' });
+    expect(s.works.list()[0].busy).toBe(false);
+  } finally {
+    await s.app.close();
+  }
+});
+test('passes stored screenshots in selection order, historical version, normalized region and absolute originals', async ({
+  f,
+}) => {
+  const { id, body } = await conversation(f);
+  const { version, item } = await uploadImage(f, id, 'flower.png');
+  const shot = await screenshot();
+  const sel = {
+    kind: 'element' as const,
+    item_id: item.id,
+    images: [{ item_id: item.id, version_id: version.id }],
+    world_rect_json: { x: 0, y: 0, w: 100, h: 80 },
+    screenshot: shot,
+  };
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  try {
+    const msg = await s.send(id, {
+      ...body,
+      selections: [
+        sel,
+        { kind: 'area', images: [], world_rect_json: { x: 999, y: 999, w: 2, h: 2 }, screenshot: shot },
+      ],
+    });
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalled());
+    const [input] = a.run.mock.calls[0];
+    const info = JSON.parse(input.text.split('\n\n')[0]);
+    expect(info).toMatchObject({
+      work: s.works.get(id).work.title,
+      thread_id: msg.thread.id,
+      message_id: msg.message.id,
+    });
+    expect(info.selections[0]).toMatchObject({
+      item: 'flower.png',
+      item_id: item.id,
+      version: 1,
+      version_id: version.id,
+      normalized_rect: { x: 0, y: 0, w: 1, h: 1 },
+      originals: msg.selections[0].image_refs_json,
+    });
+    expect(info.selections.map((r: { screenshot: number }) => r.screenshot)).toEqual([1, 2]);
+    expect(input.images.map((i) => createHash('sha256').update(Buffer.from(i.base64, 'base64')).digest('hex'))).toEqual(
+      msg.selections.map((sel) => sel.screenshot_blob),
+    );
+    a.done(0);
+  } finally {
+    await s.app.close();
+  }
+});
+test('idle Claude closes after ten minutes and shutdown closes active processes', async ({ f }) => {
+  const { id, body } = await conversation(f, 'claude-code');
+  const a = fake('claude-code');
+  const s = await reopen(f, a.adapter);
+  try {
+    await s.send(id, body);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalled());
+    vi.useFakeTimers();
+    a.done(0);
+    await vi.advanceTimersByTimeAsync(599999);
+    expect(a.close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(a.close).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+    await s.send(id, { ...body, client_key: ulid() });
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(2));
+  } finally {
+    vi.useRealTimers();
+    await s.app.close();
+  }
+  expect(a.close).toHaveBeenCalledTimes(2);
+});
+test('restart recovers queued only from active works and persists Claude system/init before result', async ({ f }) => {
+  const { id, body, agent } = await conversation(f, 'claude-code');
+  const old = await f.success('createMessage', { id }, body);
+  claimMessages(f.works.get(id), `agent:${agent.id}`, [old.message.id]);
+  const queued = await f.success('createMessage', { id }, { ...body, client_key: ulid(), text: 'wait-for-interrupt' });
+  const other = await conversation(f);
+  await f.success('createMessage', { id: other.id }, other.body);
+  await f.success('archiveWork', { id: other.id });
+  const adapter = claudeAdapter(() => fileURLToPath(new URL('./fake-claude.mjs', import.meta.url)));
+  const open = vi.spyOn(adapter, 'open');
+  const s = await reopen(f, adapter);
+  const h = s.works.get(id);
+  try {
+    await vi.waitFor(() =>
+      expect(getSession(h, body.session_id).native_session_id).toBe('8ec62bb8-15a5-40d8-afbc-4c31158c4401'),
+    );
+    expect(open).toHaveBeenCalledOnce();
+    expect(threadDetail(h, queued.thread.id).messages.map((m) => m.message.status)).toEqual(['claimed', 'claimed']);
+    expect(s.works.get(other.id).db.prepare('SELECT status FROM messages').get()?.status).toBe('queued');
+  } finally {
+    await s.app.close();
+  }
+});
+test('upgrade skips pre-M4 queued comments once, preserves claimed and never sends skipped', async ({ f }) => {
+  const { id, body, agent } = await conversation(f);
+  const h = f.works.get(id);
+  const first = await f.success('createMessage', { id }, body);
+  claimMessages(h, `agent:${agent.id}`, [first.message.id]);
+  await f.success('createMessage', { id }, { ...body, client_key: ulid() });
+  h.db.exec('DELETE FROM schema_version WHERE version=(SELECT max(version) FROM schema_version)');
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  try {
+    const work = s.works.get(id);
+    expect(threadDetail(work, first.thread.id).messages.map((m) => m.message.status)).toEqual(['claimed', 'skipped']);
+    expect(threadSummaries(work)[0].state).toBe('skipped');
+    expect(a.run).not.toHaveBeenCalled();
+    await s.send(id, { ...body, client_key: ulid() });
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledOnce());
+    a.done(0);
+  } finally {
+    await s.app.close();
+  }
+});
+test('occupied terminal leaves queued comment untouched', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const first = await f.success('createMessage', { id }, body);
+  const a = fake();
+  a.adapter.terminalOccupied = vi.fn(async () => true);
+  const r = new AgentRunner(f.works, registry(a.adapter), randomUUID());
+  try {
+    r.recover();
+    await vi.waitFor(() => expect(a.adapter.terminalOccupied).toHaveBeenCalled());
+    expect(a.run).not.toHaveBeenCalled();
+    expect(threadDetail(f.works.get(id), first.thread.id).messages[0].message.status).toBe('queued');
+  } finally {
+    await r.close();
+  }
+});

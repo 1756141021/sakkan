@@ -6,6 +6,7 @@ import { run } from '../api/workspace';
 import type { Scene, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { MarkBox } from './Composer';
+import { MessageText } from './MessageText';
 import { ThreadFrame } from './ThreadFrame';
 import { CommentInput } from './Input';
 import { selectionLabel, type Rect, type Size } from './model';
@@ -54,10 +55,7 @@ export function ThreadCard({
         <div className="thread-messages" ref={list}>
           {detail?.messages.map(({ message: m, selections }) => (
             <article key={m.id}>
-              <small className={m.role === 'agent' ? `author-${agent.kind}` : ''}>
-                {m.role === 'user' ? '妹妹' : (m.author ?? agent.name)}
-              </small>
-              <p>{m.text}</p>
+              <MessageText message={m} agent={agent} />
               {selections.length > 0 && (
                 <div className="comment-tags">
                   {selections.map((mark) => {

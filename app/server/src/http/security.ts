@@ -60,5 +60,5 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
       .setCookie('parallel', browser, { httpOnly: true, sameSite: 'strict', path: '/' })
       .redirect('/');
   });
-  return loginPath;
+  return { loginPath, agentToken: token };
 }

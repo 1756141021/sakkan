@@ -36,7 +36,12 @@ export function Bubble({
   scene: Scene;
   size: Size;
 }) {
-  const labels = { waiting: '排隊中，等 agent 來拿', working: '處理中', replied: t.unread ? '有未讀回覆' : '已回覆' };
+  const labels = {
+    skipped: '未送出',
+    waiting: '排隊中，等 agent 來拿',
+    working: '處理中',
+    replied: t.unread ? '有未讀回覆' : '已回覆',
+  };
   const button = useRef<HTMLButtonElement>(null),
     [dimensions, setDimensions] = useState({ w: 0, h: 0 });
   const opened = useComments((s) => s.threadId === t.id);

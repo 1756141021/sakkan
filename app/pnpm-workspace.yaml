@@ -2,5 +2,8 @@ packages:
   - shared
   - server
   - web
+# Parallel drives the locally installed Claude Code executable.
+ignoredOptionalDependencies:
+  - '@anthropic-ai/claude-agent-sdk-*'
 onlyBuiltDependencies:
   - esbuild
