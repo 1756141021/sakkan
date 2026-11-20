@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import type { WorkSummary } from '@parallel/shared';
+import { gridStyle } from './gridStyle';
 import { asset } from '../api/client';
 import { restore, run } from '../api/workspace';
 function edited(time: string, now = new Date()) {
@@ -69,7 +70,9 @@ export function WorkRow({ w, index, current, highlight, editing, choose, finish,
         if (!arch) menu(e);
       }}
     >
-      <div className="work-thumb">{w.has_cover && <img alt="" src={asset('getCover', { id: w.id })} />}</div>
+      <div className="work-thumb" style={gridStyle(w.background_json.grid)}>
+        {w.has_cover && <img alt="" src={asset('getCover', { id: w.id })} />}
+      </div>
       <div className="work-copy">
         {editing ? <NameInput name={w.title} finish={finish} /> : <span>{w.title}</span>}
         <small>{edited(w.updated_at)}</small>

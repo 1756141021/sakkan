@@ -120,6 +120,35 @@ test('area spanning two images has both absolute paths, blank and partial areas 
   expect(norm.h).toBeCloseTo(0.5);
 });
 
+test('bound areas validate the rotated image, clamp coordinates and keep only its refs', async ({ f }) => {
+  const { id, body } = await conversation(f),
+    a = await uploadImage(f, id, '左.png'),
+    b = await uploadImage(f, id, '右.png', 'red');
+  await f.success('patchItem', { id, item_id: a.item.id }, { rev: a.item.rev, rotation: 90 });
+  const mark = {
+    kind: 'area',
+    item_id: a.item.id,
+    images: [a, b].map((row) => ({ item_id: row.item.id, version_id: row.version.id })),
+    world_rect_json: { x: -100, y: 25, w: 80, h: 100 },
+    screenshot: await screenshot(),
+  };
+  const result = await f.success('createMessage', { id }, { ...body, selections: [mark] });
+  const s = result.selections[0];
+  expect(s).toMatchObject({
+    item_id: a.item.id,
+    version_id: a.version.id,
+    image_refs_json: [join(f.works.get(id).dir, 'images', 'image_v1.png')],
+  });
+  for (const [key, value] of Object.entries({ x: 0.25, y: 0.25, w: 0.75, h: 0.75 }))
+    expect(s.norm_rect_json?.[key as 'x' | 'y' | 'w' | 'h']).toBeCloseTo(value);
+  const invalid = await f.call(
+    'createMessage',
+    { id },
+    { ...body, client_key: ulid(), selections: [{ ...mark, world_rect_json: { x: 10, y: 10, w: 5, h: 5 } }] },
+  );
+  expect(invalid.statusCode).toBe(400);
+});
+
 test('URL upload records original URL alongside local image path for a non-image element', async ({ f }) => {
   const { id, body } = await conversation(f);
   const url = 'https://example.org/image.png';

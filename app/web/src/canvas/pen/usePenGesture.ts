@@ -7,12 +7,24 @@ import { useComments } from '../../comments/state';
 import type { Point, Tile } from '../geometry';
 import { appendPoint, imagePoint, naturalSize, simplifyPen } from './geometry';
 import { usePen } from './settings';
+import { fontRatio } from './textStyle';
 
 type Moving = { pointer: number; tile: Tile; data: Exclude<StrokeData, { tool: 'text' }> };
-type Label = { tile: Tile; point: Point; color: string; width: number };
+type Label = { tile: Tile; point: Point; color: string; width: number; background: string | null; fontSize: number };
 const at = (e: PointerEvent, t: Tile) => imagePoint({ x: e.clientX, y: e.clientY }, t, useSpace.getState().view);
+function textData(label: Label, text: string): StrokeData {
+  return {
+    tool: 'text',
+    color: label.color,
+    width: label.width,
+    points: [label.point.x, label.point.y],
+    text: text.trim(),
+    background: label.background,
+    font_size: fontRatio(label.fontSize, naturalSize(label.tile).height),
+  };
+}
 export function usePenGesture(id: string, tile?: Tile) {
-  const { tool, setTool, color, width, show } = usePen();
+  const { tool, setTool, color, width, show, background, fontSize } = usePen();
   const moving = useRef<Moving | null>(null),
     [draft, setDraft] = useState<Moving['data']>(),
     [label, setLabel] = useState<Label | null>(null);
@@ -35,6 +47,7 @@ export function usePenGesture(id: string, tile?: Tile) {
         e.key === 'Escape' &&
         !e.isComposing &&
         !useComments.getState().menu &&
+        (!useComments.getState().draft || useComments.getState().hidden) &&
         !document.querySelector('.work-list,.background-menu')
       ) {
         e.preventDefault();
@@ -65,7 +78,7 @@ export function usePenGesture(id: string, tile?: Tile) {
       e.stopPropagation();
       const point = at(e, tile);
       if (tool === 'text') {
-        setLabel({ tile, point, color, width });
+        setLabel({ tile, point, color, width, background, fontSize });
         return;
       }
       const data = { tool, color, width, points: [point.x, point.y] };
@@ -92,10 +105,7 @@ export function usePenGesture(id: string, tile?: Tile) {
       if ((data.tool === 'pen' || data.points.length >= 4) && active && m.tile.id === tile?.id) save(m.tile, data);
     },
     commitText(text: string) {
-      if (label && active && label.tile.id === tile?.id && text.trim()) {
-        const { point, color, width } = label;
-        save(tile, { tool: 'text', color, width, points: [point.x, point.y], text: text.trim() });
-      }
+      if (label && active && label.tile.id === tile?.id && text.trim()) save(tile, textData(label, text));
       setLabel(null);
     },
   };

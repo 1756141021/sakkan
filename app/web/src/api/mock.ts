@@ -175,7 +175,7 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
     case 'putBackground': {
       const { body } = rest.putBackground.request.parse(input);
       const { sha } = await storeImage(body);
-      w.background_json = imageBackground(sha);
+      w.background_json = imageBackground(sha, w.background_json.grid);
       updatedWork(w);
       return strip(w);
     }

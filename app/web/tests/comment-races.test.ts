@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { CanvasEvent } from '@parallel/shared';
 import { api, events } from '../src/api/client';
 import { openWork, useSpace } from '../src/api/workspace';
-import { beginDraft, editDraft, resetComments, useComments } from '../src/comments/state';
+import { beginDraft, editDraft, resetComments, switchCommentWork, useComments } from '../src/comments/state';
 import { sendDraft } from '../src/comments/sendDraft';
 import { work } from '../src/api/fixtures';
 import type { Scene } from '../src/canvas/geometry';
@@ -10,7 +10,7 @@ vi.mock('../src/api/client', () => ({ api: vi.fn(), events: vi.fn() }));
 vi.mock('../src/comments/capture', () => ({ captureSelections: async () => [] }));
 const scene: Scene = { work: work('A'), agents: [], sessions: [], items: [], threads: [], seq: 1 };
 function compose(text: string) {
-  beginDraft(scene, { x: 0, y: 0 }, null, false);
+  beginDraft(scene, { x: 0, y: 0 }, [], false);
   editDraft({ text, target: { agentId: 'a', sessionId: 's' } });
 }
 const drawing = { tiles: [], strokes: new Map() };
@@ -38,6 +38,22 @@ it('does not clear a new draft when an old request returns to the same work', as
   result.resolve(undefined as never);
   await sending;
   expect(useComments.getState().draft?.text).toBe('新');
+});
+it('keeps a hidden draft per work but drops a saved draft if its pending send succeeds elsewhere', async () => {
+  compose('保留');
+  switchCommentWork('B');
+  expect(useComments.getState().draft).toBeNull();
+  switchCommentWork(scene.work.id);
+  expect(useComments.getState()).toMatchObject({ hidden: true, draft: { text: '保留' } });
+  const result = Promise.withResolvers<never>();
+  vi.mocked(api).mockReturnValue(result.promise);
+  const sending = sendDraft([], drawing);
+  await vi.waitFor(() => expect(api).toHaveBeenCalled());
+  switchCommentWork('B');
+  result.resolve(undefined as never);
+  await sending;
+  switchCommentWork(scene.work.id);
+  expect(useComments.getState().draft).toBeNull();
 });
 it('applies reset snapshot then replays events received during fetch', async () => {
   useSpace.setState({ scene: null });

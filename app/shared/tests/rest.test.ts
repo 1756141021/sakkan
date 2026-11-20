@@ -153,11 +153,12 @@ it('allows text alone or multiple selections and rejects server-owned fields', (
     rest.createMessage.request.safeParse({ params, body: { ...messageBody, selections } }).success;
   const element = { ...selectionInput, kind: 'element', item_id: f.item.id };
   expect(accepts([])).toBe(true);
+  expect(accepts([{ ...selectionInput, item_id: f.id }])).toBe(true);
   expect(accepts([element, selectionInput])).toBe(true);
   for (const invalid of [
     { ...selectionInput, kind: 'element' },
     { ...selectionInput, kind: 'point' },
-    { ...selectionInput, item_id: f.id },
+    { ...selectionInput, item_id: null },
     { ...element, version_id: f.id },
     { ...element, norm_rect_json: null },
     { ...element, image_refs_json: [] },

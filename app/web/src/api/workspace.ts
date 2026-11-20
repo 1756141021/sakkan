@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@parallel/shared';
 import { flushBackground } from './background';
 import { commentEvent } from './commentEvents';
-import { resetComments, useComments } from '../comments/state';
+import { switchCommentWork, useComments } from '../comments/state';
 import { api, events } from './client';
 import { initialView, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
@@ -172,7 +172,7 @@ export async function openWork(id: string) {
     const scene = await api('getWork', { params: { id } });
     stopEvents?.();
     pendingReload = undefined;
-    resetComments();
+    switchCommentWork(id);
     set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
     stopEvents = events(id, scene.seq, (e) => receive(id, e));
     await lists();

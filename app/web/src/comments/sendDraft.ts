@@ -3,8 +3,8 @@ import { newSession, postMessage } from '../api/discussion';
 import { select, toast, useSpace } from '../api/workspace';
 import type { Drawing } from '../canvas/pen/drawing';
 import { captureSelections } from './capture';
-import { deletedMark, remainingText, type Mark } from './model';
-import { editDraft, useComments } from './state';
+import { deletedMark, type Mark } from './model';
+import { editDraft, finishDraft, useComments } from './state';
 
 export async function sendDraft(marks: Mark[], drawing: Drawing) {
   const { draft, sending } = useComments.getState();
@@ -43,15 +43,8 @@ export async function sendDraft(marks: Mark[], drawing: Drawing) {
       editDraft({ pending: request });
     }
     await postMessage(id, request.body);
-    if (active()) {
-      const current = useComments.getState().draft!;
-      const text = remainingText(current.text, request.text);
-      select(null);
-      useComments.setState({
-        draft: text ? { ...current, id: ulid(), text, marks: [], pending: undefined } : null,
-        sending: false,
-      });
-    }
+    if (active()) select(null);
+    finishDraft(draft, request.text);
   } finally {
     if (active()) useComments.setState({ sending: false });
   }

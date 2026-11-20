@@ -1,6 +1,6 @@
 export * from './constants.js';
 export { workFolderName } from './work-folder-name.js';
-export { intersection, titleOf } from './selection-geometry.js';
+export { bounds, intersection, titleOf } from './selection-geometry.js';
 export * from './schemas/work.js';
 export * from './schemas/item.js';
 export { strokeDataSchema, type StrokeData } from './schemas/stroke.js';

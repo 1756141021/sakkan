@@ -48,7 +48,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
   if (t.kind === 'stroke')
     return (
       <Panel className="editor" aria-label="編輯區">
-        <Brushes id={scene.work.id} t={t} />
+        <Brushes id={scene.work.id} t={t} parent={scene.items.find((i) => i.id === t.parent_id)} />
       </Panel>
     );
   const commit = () => {

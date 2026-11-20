@@ -8,23 +8,24 @@ export type Target = { agentId: string | null; sessionId: string | null };
 export type Size = { width: number; height: number };
 export const remainingText = (current: string, sent: string) =>
   current.startsWith(sent) ? current.slice(sent.length) : current;
-export const deletedMark = (m: Mark, items: Tile[]) => m.kind === 'element' && !items.some((t) => t.id === m.item_id);
+export const deletedMark = (m: Mark, items: Tile[]) => !!m.item_id && !items.some((t) => t.id === m.item_id);
 export const agentNames = { 'claude-code': 'Claude Code', pi: 'pi' };
 export const screen = (p: Point, v: View) => ({ x: v.x + p.x * v.scale, y: v.y + p.y * v.scale });
 export const screenRect = (r: Rect, v: View): Rect => ({ ...screen(r, v), w: r.w * v.scale, h: r.h * v.scale });
 export function box(a: Point, b: Point): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
 }
-export function bounds(t: Tile): Rect {
-  const a = (t.rotation * Math.PI) / 180;
-  const dx = t.w * Math.cos(a),
-    dy = t.w * Math.sin(a),
-    ex = -t.h * Math.sin(a),
-    ey = t.h * Math.cos(a);
-  return box(
-    { x: t.x + Math.min(0, dx, ex, dx + ex), y: t.y + Math.min(0, dy, ey, dy + ey) },
-    { x: t.x + Math.max(0, dx, ex, dx + ex), y: t.y + Math.max(0, dy, ey, dy + ey) },
-  );
+export { bounds } from '@parallel/shared';
+export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
+  const hits = tiles.flatMap((t) => {
+    const hit = t.kind === 'image' && intersection(t, area);
+    return hit ? [{ hit, t }] : [];
+  });
+  return hits.length
+    ? hits
+        .sort((a, b) => a.hit.outer.y - b.hit.outer.y || a.hit.outer.x - b.hit.outer.x || a.t.id.localeCompare(b.t.id))
+        .map(({ hit, t }) => ({ kind: hit.whole ? 'element' : 'area', item_id: t.id, world_rect_json: hit.world }))
+    : [{ kind: 'area', world_rect_json: area }];
 }
 export function panelPosition(r: Rect, size: Size, height: number) {
   const width = Math.min(300, size.width - 24),
@@ -52,7 +53,7 @@ export function selectionLabel(
   return `#${n} ${name}${version ? ` v${version}` : ''}${kind === 'area' ? ' 的區域' : ''}`;
 }
 export function owner(mark: Mark, items: Tile[]) {
-  if (mark.kind === 'element') return items.find((t) => t.id === mark.item_id);
+  if (mark.item_id) return items.find((t) => t.id === mark.item_id);
   const r = mark.world_rect_json;
   const hits = items.flatMap((t) => {
     const hit = t.kind === 'image' && intersection(t, r);

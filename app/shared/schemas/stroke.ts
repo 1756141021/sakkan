@@ -8,7 +8,17 @@ const fields = {
 };
 export const strokeDataSchema = z.discriminatedUnion('tool', [
   z.strictObject({ tool: z.enum(['pen', 'ellipse', 'arrow']), ...fields }),
-  z.strictObject({ tool: z.literal('text'), ...fields, text: z.string().min(1) }),
+  z.strictObject({
+    tool: z.literal('text'),
+    ...fields,
+    text: z.string().min(1),
+    font_size: z.number().positive().optional(),
+    background: z
+      .string()
+      .regex(/^#[\da-f]{6}$/i)
+      .nullable()
+      .optional(),
+  }),
 ]);
 export type StrokeData = z.infer<typeof strokeDataSchema>;
 

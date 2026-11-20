@@ -1,8 +1,9 @@
 import { memo } from 'react';
-import { Arrow, Circle, Ellipse, Group, Line, Text } from 'react-konva';
+import { Arrow, Circle, Ellipse, Group, Line } from 'react-konva';
 import type { StrokeData } from '@parallel/shared';
 import type { Tile } from '../geometry';
 import type { Stroke } from './drawing';
+import { InkText } from './InkText';
 import { arrowHead, naturalSize } from './geometry';
 
 function Ink({
@@ -28,21 +29,7 @@ function Ink({
     hitStrokeWidth: Math.max(10, data.width),
     perfectDrawEnabled: false,
   };
-  if (data.tool === 'text')
-    return (
-      <Text
-        id={id}
-        name={style.name}
-        x={x}
-        y={y}
-        text={data.text}
-        fontFamily={font}
-        fontSize={14}
-        fontStyle={data.width > 3 ? 'bold' : 'normal'}
-        fill={data.color}
-        wrap="none"
-      />
-    );
+  if (data.tool === 'text') return <InkText id={id} data={data} x={x} y={y} height={height} font={font} />;
   if (data.tool === 'ellipse')
     return (
       <Ellipse

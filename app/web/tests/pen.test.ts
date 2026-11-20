@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { arrowHead, imagePoint, screenPoint, simplifyPen } from '../src/canvas/pen/geometry';
+import { fontPixels, fontRatio } from '../src/canvas/pen/textStyle';
+import { strokeDataSchema } from '@parallel/shared';
 describe('image annotations', () => {
+  it('renders old text at 14 image pixels without a background and round trips a new font size', () => {
+    const data = strokeDataSchema.parse({ tool: 'text', text: '亮度', color: '#ffff00', width: 3, points: [0, 0] });
+    if (data.tool !== 'text') throw Error('expected text');
+    expect(fontPixels(data.font_size, 800)).toBe(14);
+    expect(data.background ?? null).toBeNull();
+    expect(fontPixels(fontRatio(72, 800), 800)).toBe(72);
+  });
   const rect = { x: 40, y: -20, w: 320, h: 90, rotation: 37 },
     view = { x: -123, y: 90, scale: 2.8 };
   it('round trips image fractions through rotation, pan and zoom', () => {

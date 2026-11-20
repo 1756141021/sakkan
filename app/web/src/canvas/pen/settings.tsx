@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { StrokeData } from '@parallel/shared';
 import { token } from '../../ui/components';
+import { fontRange } from './textStyle';
 
 type Tool = StrokeData['tool'];
 function useSettings(work: string) {
@@ -14,7 +15,11 @@ function useSettings(work: string) {
   });
   const [tool, setTool] = useState<Tool | null>(null),
     [color, setColor] = useState(() => token('yellow')),
-    [width, setWidth] = useState(3);
+    [width, setWidth] = useState(3),
+    [fontSize, setFontSize] = useState(fontRange.initial),
+    [background, setBackground] = useState<string | null>(null),
+    [customColor, setCustomColor] = useState<string | null>(null),
+    [customBackground, setCustomBackground] = useState<string | null>(null);
   function visibility(value: boolean) {
     setShow(value);
     if (!value) setTool(null);
@@ -24,7 +29,24 @@ function useSettings(work: string) {
       /* Keep the in-memory choice when storage is unavailable. */
     }
   }
-  return { show, visibility, tool, setTool, color, setColor, width, setWidth };
+  return {
+    show,
+    visibility,
+    tool,
+    setTool,
+    color,
+    setColor,
+    width,
+    setWidth,
+    fontSize,
+    setFontSize,
+    background,
+    setBackground,
+    customColor,
+    setCustomColor,
+    customBackground,
+    setCustomBackground,
+  };
 }
 const PenContext = createContext<ReturnType<typeof useSettings> | null>(null);
 export function PenProvider({ id, children }: { id: string; children: ReactNode }) {

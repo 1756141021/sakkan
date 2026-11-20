@@ -68,7 +68,10 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes }: Draw
       world_rect_json: r,
       screenshot: canvas.toDataURL('image/png'),
       images: tiles.flatMap((t) =>
-        t.kind === 'image' && t.current_version && t.current_version_id
+        t.kind === 'image' &&
+        t.current_version &&
+        t.current_version_id &&
+        (mark.kind !== 'area' || !mark.item_id || mark.item_id === t.id)
           ? [{ item_id: t.id, version_id: t.current_version_id }]
           : [],
       ),
@@ -82,7 +85,9 @@ export async function captureSelections(id: string, marks: Mark[], drawing: Draw
   for (const m of marks) {
     const fields = await capture(id, m, drawing);
     selections.push(
-      m.kind === 'element' ? { ...fields, kind: 'element', item_id: m.item_id! } : { ...fields, kind: 'area' },
+      m.kind === 'element'
+        ? { ...fields, kind: 'element', item_id: m.item_id! }
+        : { ...fields, kind: 'area', item_id: m.item_id },
     );
   }
   return selections;

@@ -14,7 +14,7 @@ const selectionFields = selectionSchema.pick({ world_rect_json: true }).extend({
     .refine((rows) => new Set(rows.map((r) => r.item_id)).size === rows.length),
 });
 const selectionInput = z.discriminatedUnion('kind', [
-  selectionFields.extend({ kind: z.literal('area') }),
+  selectionFields.extend({ kind: z.literal('area'), item_id: selectionSchema.shape.item_id.unwrap().optional() }),
   selectionFields.extend({ kind: z.literal('element'), item_id: selectionSchema.shape.item_id.unwrap() }),
 ]);
 const anchor = threadSchema.pick({ anchor_x: true, anchor_y: true });

@@ -9,10 +9,13 @@ type Input = RequestOf<'createMessage'>['body']['selections'][number];
 function describe(h: WorkHandle, input: Input) {
   const rect = input.world_rect_json;
   let item: Item | undefined;
-  if (input.kind === 'element') {
+  if (input.item_id) {
     item = getItem(h.db, h.id, input.item_id);
     if (item.archived_at) fail(404, '選取的物件已封存');
   }
+  const boundArea = input.kind === 'area' ? item : undefined;
+  const clipped = boundArea ? intersection(boundArea, rect)?.clipped : undefined;
+  if (boundArea && (boundArea.kind !== 'image' || !clipped)) fail(400, '選區和指定的圖片沒有交集');
   const query = h.db.prepare(
     `SELECT i.*,v.num,f.rel_path,v.gen_meta_json FROM items i JOIN versions v ON v.item_id=i.id JOIN files f ON f.sha=v.blob_sha WHERE i.id=? AND v.id=? AND i.kind='image'`,
   );
@@ -20,18 +23,22 @@ function describe(h: WorkHandle, input: Input) {
   const images = input.images.map(({ item_id, version_id }) => {
     const row = query.get(item_id, version_id) ?? fail(400, '截圖版本不屬於這張圖');
     const data = decode(row);
-    refs.add(String(row.rel_path));
-    const url = data.gen_meta_json?.source_url;
-    if (typeof url === 'string' && /^https?:\/\//i.test(url)) refs.add(url);
+    if (!boundArea || boundArea.id === item_id) {
+      refs.add(String(row.rel_path));
+      const url = data.gen_meta_json?.source_url;
+      if (typeof url === 'string' && /^https?:\/\//i.test(url)) refs.add(url);
+    }
     return {
       id: item_id,
       version_id,
       num: Number(row.num),
       title: titleOf({ kind: 'image', data_json: data.data_json }),
-      norm: intersection(
-        { x: Number(row.x), y: Number(row.y), w: Number(row.w), h: Number(row.h), rotation: Number(row.rotation) },
-        rect,
-      )?.norm,
+      norm: item
+        ? undefined
+        : intersection(
+            { x: Number(row.x), y: Number(row.y), w: Number(row.w), h: Number(row.h), rotation: Number(row.rotation) },
+            rect,
+          )?.norm,
     };
   });
   const single = images.length === 1 && images[0].norm ? images[0] : undefined;
@@ -44,7 +51,7 @@ function describe(h: WorkHandle, input: Input) {
     version_id: image?.version_id ?? null,
     version_num: image?.num ?? null,
     world_rect_json: rect,
-    norm_rect_json: item ? (item.kind === 'image' ? { x: 0, y: 0, w: 1, h: 1 } : null) : (single?.norm ?? null),
+    norm_rect_json: clipped ?? (item?.kind === 'image' ? { x: 0, y: 0, w: 1, h: 1 } : (single?.norm ?? null)),
     image_refs_json: [...refs],
   };
 }

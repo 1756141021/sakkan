@@ -14,6 +14,43 @@ import {
 import { Panel, Pill } from './components';
 
 type ImageSetting = Extract<Background, { kind: 'image' }>;
+function Slider({
+  name,
+  value,
+  min,
+  max,
+  step,
+  change,
+  percent,
+}: {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  change: (n: number) => void;
+  percent?: boolean;
+}) {
+  return (
+    <label className="opacity">
+      {name}
+      <input
+        type="range"
+        aria-label={name}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => change(e.target.valueAsNumber)}
+        onPointerUp={releaseBackground}
+        onPointerCancel={releaseBackground}
+        onBlur={releaseBackground}
+        onKeyUp={releaseBackground}
+      />
+      <span>{percent ? `${Math.round(value * 100)}%` : `${value}px`}</span>
+    </label>
+  );
+}
 function ImageControls({ id, image, pick }: { id: string; image: ImageSetting; pick: () => void }) {
   return (
     <div className="image-controls">
@@ -24,23 +61,16 @@ function ImageControls({ id, image, pick }: { id: string; image: ImageSetting; p
         const brightness = field === 'brightness';
         const name = brightness ? '亮度' : '模糊';
         return (
-          <label className="opacity" key={field}>
-            {name}
-            <input
-              type="range"
-              aria-label={name}
-              min={IMAGE_BACKGROUND[field].min}
-              max={IMAGE_BACKGROUND[field].max}
-              step={brightness ? 0.01 : 1}
-              value={image[field]}
-              onChange={(e) => previewBackground(id, { ...image, [field]: e.target.valueAsNumber })}
-              onPointerUp={releaseBackground}
-              onPointerCancel={releaseBackground}
-              onBlur={releaseBackground}
-              onKeyUp={releaseBackground}
-            />
-            <span>{brightness ? `${Math.round(image.brightness * 100)}%` : `${image.blur}px`}</span>
-          </label>
+          <Slider
+            key={field}
+            name={name}
+            min={IMAGE_BACKGROUND[field].min}
+            max={IMAGE_BACKGROUND[field].max}
+            step={brightness ? 0.01 : 1}
+            value={image[field]}
+            percent={brightness}
+            change={(n) => previewBackground(id, { ...image, [field]: n })}
+          />
         );
       })}
     </div>
@@ -118,7 +148,7 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
     if (kind === 'image' && !image) return pick();
     if (kind === setting.kind) return;
     if (setting.kind === 'image') rememberImage(id, setting);
-    previewBackground(id, kind === 'image' ? image! : { kind });
+    previewBackground(id, { ...(kind === 'image' ? image! : { kind }), grid: setting.grid });
     run(flushBackground);
   }
   return (
@@ -139,6 +169,17 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
             <header>背景</header>
             <Options {...{ id, setting, image, choose }} />
             {setting.kind === 'image' && <ImageControls image={setting} id={id} pick={pick} />}
+            <div className="image-controls">
+              <Slider
+                name="格點"
+                min={0}
+                max={1}
+                step={0.01}
+                value={setting.grid}
+                percent
+                change={(grid) => previewBackground(id, { ...setting, grid })}
+              />
+            </div>
           </Panel>
         )}
         <input

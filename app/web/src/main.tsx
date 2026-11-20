@@ -4,6 +4,8 @@ import '@fontsource/noto-sans-tc/400.css';
 import './ui/tokens.css';
 import './home.css';
 import './ui/background.css';
+import { gridStyle } from './ui/gridStyle';
+import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
 import { flushBackground, useBackgroundDraft } from './api/background';
@@ -14,6 +16,7 @@ import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
 import { Toast } from './ui/components';
 function App() {
+  useOutsideComments();
   const scene = useSpace((s) => s.scene);
   const draft = useBackgroundDraft((s) => s.draft);
   const setting = draft && draft.id === scene?.work.id ? draft.setting : scene?.work.background_json;
@@ -82,7 +85,7 @@ function App() {
     document.title = scene ? `${scene.work.title} – Parallel` : 'Parallel';
   }, [scene?.work.title]);
   return (
-    <main>
+    <main style={gridStyle(setting?.grid)}>
       {scene && setting && <Backdrop id={scene.work.id} setting={setting} />}
       {scene && <Canvas key={scene.work.id} scene={scene} />}
       {scene && setting && <BackgroundMenu key={`background:${scene.work.id}`} id={scene.work.id} setting={setting} />}

@@ -39,11 +39,12 @@ export function Composer({
   size: Size;
   t?: Tile;
 }) {
-  const draft = useComments((s) => s.draft),
+  const draft = useComments((s) => (s.hidden ? null : s.draft)),
     drawing = useComments((s) => s.drawing),
     sending = useComments((s) => s.sending);
   const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
-  const anchor = marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
+  const anchor =
+    draft?.frame ?? marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
   const send = () => run(() => sendDraft(marks, artwork));
   return (
     <>

@@ -2,9 +2,10 @@ import type Konva from 'konva';
 import type { PointerEvent as UiPointer } from 'react';
 import { useEffect, useRef } from 'react';
 import { remove, run, select, viewport, useSpace } from '../api/workspace';
+import { clickDistance } from '../comments/useOutsideComments';
 import { beginDraft, useComments } from '../comments/state';
-import { bounds, box, type Rect } from '../comments/model';
-import { world, zoom, type Point } from './geometry';
+import { bounds, box, splitArea, type Rect } from '../comments/model';
+import { world, zoom, type Point, type Tile } from './geometry';
 import { canvasShortcuts } from './shortcuts';
 
 type Gesture = {
@@ -18,7 +19,7 @@ type Gesture = {
   timer: ReturnType<typeof setTimeout>;
 };
 const point = (e: UiPointer) => ({ x: e.clientX, y: e.clientY });
-export function useContextGesture() {
+export function useContextGesture(tiles: Tile[]) {
   const gesture = useRef<Gesture | null>(null);
   const cancel = () => {
     if (gesture.current) clearTimeout(gesture.current.timer);
@@ -55,8 +56,9 @@ export function useContextGesture() {
       if (useComments.getState().sending) return;
       const at = point(e),
         hit = stage.getIntersection(at),
-        tile = (hit?.hasName('annotation') ? hit : hit?.findAncestor('.tile', true))?.id();
-      const inkRect = hit?.hasName('annotation') ? hit.getClientRect() : null;
+        ink = hit?.findAncestor('.annotation', true),
+        tile = (ink ?? hit?.findAncestor('.tile', true))?.id();
+      const inkRect = ink?.getClientRect();
       const view = useSpace.getState().view;
       const g: Gesture = {
         inkBounds: inkRect
@@ -84,7 +86,8 @@ export function useContextGesture() {
         start = g.start,
         now = world(at, useSpace.getState().view);
       g.at = at;
-      if (g.drawing || Math.hypot(now.x - start.x, now.y - start.y) * useSpace.getState().view.scale > 6) draw(g);
+      if (g.drawing || Math.hypot(now.x - start.x, now.y - start.y) * useSpace.getState().view.scale >= clickDistance)
+        draw(g);
       return true;
     },
     up(e: UiPointer) {
@@ -104,11 +107,12 @@ export function useContextGesture() {
         scene,
         g.start,
         g.drawing
-          ? { kind: 'area', world_rect_json: r }
+          ? splitArea(r, tiles)
           : t
-            ? { kind: 'element', item_id: t.id, world_rect_json: g.inkBounds ?? bounds(t) }
-            : null,
+            ? [{ kind: 'element', item_id: t.id, world_rect_json: g.inkBounds ?? bounds(t) }]
+            : [],
         g.add,
+        g.drawing ? r : undefined,
       );
     },
     cancel,
@@ -119,7 +123,7 @@ export function press(e: Konva.KonvaEventObject<PointerEvent>, id: string) {
   if (e.target.findAncestor('Transformer', true)) return;
   if (e.evt.button === 1) {
     e.evt.preventDefault();
-    const target = e.target.hasName('annotation') ? e.target : tile;
+    const target = e.target.findAncestor('.annotation', true) ?? tile;
     if (target) run(() => remove(id, target.id()));
   }
   if (e.evt.button === 0) select(tile?.id() ?? null);

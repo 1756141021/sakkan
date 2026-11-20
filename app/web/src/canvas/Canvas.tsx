@@ -6,14 +6,13 @@ import { visible, type Scene, type Tile, type View } from './geometry';
 import { PenProvider, usePen } from './pen/settings';
 import { arrangeDrawing, type Drawing } from './pen/drawing';
 import { usePenGesture } from './pen/usePenGesture';
-import { screenPoint } from './pen/geometry';
+import { textBox } from './pen/textStyle';
+import { naturalSize, screenPoint } from './pen/geometry';
 import { useContextGesture, wheel } from './pointer';
 import { TileNode } from './TileNode';
 import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
 import { Bubble } from '../comments/Bubble';
-import { ThreadCard } from '../comments/Thread';
-import { useComments } from '../comments/state';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
 
@@ -21,13 +20,26 @@ type Pen = ReturnType<typeof usePenGesture>;
 function TextInput({ pen, t, view }: { pen: Pen; t?: Tile; view: View }) {
   if (!pen.label || !t || t.id !== pen.label.tile.id) return null;
   const at = screenPoint(pen.label.point, t, view);
+  const size = naturalSize(t),
+    sx = (t.w / size.width) * view.scale,
+    sy = (t.h / size.height) * view.scale;
   return (
     <input
       key={`${pen.label.point.x}:${pen.label.point.y}`}
       autoFocus
       aria-label="標註文字"
       className="pen-input"
-      style={{ left: at.x, top: at.y, color: pen.label.color }}
+      style={{
+        left: at.x,
+        top: at.y,
+        color: pen.label.color,
+        background: pen.label.background ?? 'transparent',
+        fontSize: pen.label.fontSize,
+        padding: pen.label.background ? `${textBox.y}em ${textBox.x}em` : 0,
+        borderRadius: `${textBox.radius}em`,
+        transformOrigin: 'top left',
+        transform: `rotate(${t.rotation}deg) scale(${sx},${sy})`,
+      }}
       onBlur={pen.cancel}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -51,16 +63,12 @@ function Overlays({
   view: View;
   size: Size;
 }) {
-  const threadId = useComments((s) => s.threadId);
-  const opened = scene.threads.find((t) => t.id === threadId),
-    agent = scene.agents.find((a) => a.id === opened?.agent_id);
   return (
     <>
       {scene.threads.map((t) => {
         const a = scene.agents.find((a) => a.id === t.agent_id);
-        return a && <Bubble key={t.id} thread={t} agent={a} view={view} />;
+        return a && <Bubble key={t.id} thread={t} agent={a} view={view} scene={scene} size={size} />;
       })}
-      {opened && agent && <ThreadCard key={opened.id} t={opened} agent={agent} scene={scene} view={view} size={size} />}
       <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
     </>
   );
@@ -71,12 +79,12 @@ function Surface({ scene }: { scene: Scene }) {
     fading = useSpace((s) => s.fading);
   const id = scene.work.id,
     tile = scene.items.find((t) => t.id === selected),
-    surface = useSurface(id),
-    gesture = useContextGesture();
+    surface = useSurface(id);
   const { show } = usePen(),
     pen = usePenGesture(id, tile),
     { size, stage } = surface;
   const drawing = useMemo(() => arrangeDrawing(scene.items, show), [scene.items, show]);
+  const gesture = useContextGesture(drawing.tiles);
   return (
     <>
       <div

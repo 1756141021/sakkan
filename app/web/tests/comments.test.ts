@@ -3,6 +3,7 @@ import type { Agent, Session, ThreadSummary } from '@parallel/shared';
 import type { Tile } from '../src/canvas/geometry';
 import { canvasShortcuts } from '../src/canvas/shortcuts';
 import {
+  splitArea,
   captureSource,
   remainingText,
   captureSize,
@@ -69,6 +70,20 @@ it('an empty corner of a rotated image does not steal a region', () => {
   const other = { ...tile, x: 0, y: 0, w: 100, h: 100, rotation: 45 },
     small = { ...tile, x: 55, y: 5, w: 10, h: 10 };
   expect(owner({ kind: 'area', world_rect_json: small }, [small, other])).toBe(small);
+});
+it('splits by rotated outline, orders whole and partial images, discards empty space', () => {
+  const first = { ...tile, x: 10, y: 10, w: 40, h: 40 },
+    second = { ...first, id: 'b', x: 60 },
+    rotated = { ...first, id: 'c', x: 500, y: 100, rotation: 45 };
+  expect(splitArea({ x: 0, y: 0, w: 80, h: 55 }, [second, rotated, first])).toEqual([
+    { kind: 'element', item_id: 'a', world_rect_json: { x: 10, y: 10, w: 40, h: 40 } },
+    { kind: 'area', item_id: 'b', world_rect_json: { x: 60, y: 10, w: 20, h: 40 } },
+  ]);
+  const blank = { x: 520, y: 101, w: 4, h: 5 };
+  expect(splitArea(blank, [rotated])).toEqual([{ kind: 'area', world_rect_json: blank }]);
+  const touching = splitArea({ x: 515, y: 101, w: 10, h: 30 }, [rotated])[0];
+  expect(touching.item_id).toBe('c');
+  expect(touching.world_rect_json.y).toBeCloseTo(115);
 });
 it('preserves appended or replacement reply text', () => {
   expect(remainingText('送出新字', '送出')).toBe('新字');
