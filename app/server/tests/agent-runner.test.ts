@@ -99,6 +99,15 @@ test('a reply from the MCP reply service during this turn suppresses only its au
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().result.isError).not.toBe(true);
+    expect(threadSummaries(h)[0].state).toBe('replied');
+    expect(getSession(h, thread.session_id).writer_mode).toBe('managed');
+    const early = await s.app.inject({
+      method: 'POST',
+      url: `/api/works/${id}/sessions/${thread.session_id}/handoff`,
+      headers: { host, cookie: `parallel=${f.cookie}` },
+    });
+    expect(early.statusCode).toBe(409);
+    expect(a.close).not.toHaveBeenCalled();
     a.done(0, '重複結果');
     await vi.waitFor(() => expect(a.close).toHaveBeenCalledOnce());
     const rows = threadDetail(h, thread.id).messages;

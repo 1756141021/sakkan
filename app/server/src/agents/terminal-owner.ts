@@ -93,10 +93,35 @@ export class TerminalOwner {
     this.seen(h, id, pi);
     await this.yieldRunner(h, id);
   }
-  async handoff(h: WorkHandle, id: string) {
+  private async waitForRunner(h: WorkHandle, id: string) {
+    const stopped = this.yieldRunner(h, id);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const ready = await Promise.race([
+        stopped.then(() => true),
+        new Promise<false>((r) => {
+          timer = setTimeout(() => r(false), 10000);
+        }),
+      ]);
+      if (!ready) {
+        // The stopped runner cannot drain messages queued while its child was closing.
+        void stopped.then(() => this.resume(h, id)).catch(() => console.error('未能繼續處理排隊的留言'));
+        fail(503, 'agent 程序還在收尾，請稍後再交給終端');
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  private checkHandoff(h: WorkHandle, id: string) {
     if (h.work.archived_at) fail(409, '作品已封存');
-    const { session, agent, adapter, ref, state } = this.info(h, id);
-    if (this.active(h, id) || state?.message_ids_json) fail(409, `${agent.name} 正在做事，做完再交`);
+    const info = this.info(h, id);
+    if (this.active(h, id) || info.state?.message_ids_json) fail(409, `${info.agent.name} 正在做事，做完再交`);
+    return info;
+  }
+  async handoff(h: WorkHandle, id: string) {
+    this.checkHandoff(h, id);
+    await this.waitForRunner(h, id);
+    const { session, agent, adapter, ref } = this.checkHandoff(h, id);
     ref.fresh ||= !session.native_session_id;
     ref.nativeSessionId ??= randomUUID();
     ref.directory = terminalFiles(this.platform, h.id, agent, this.token);
@@ -108,7 +133,6 @@ export class TerminalOwner {
       .run(id, Date.now() + 600000, Number(ref.fresh));
     sessionWriter(h, id, 'attached', ref.nativeSessionId);
     this.watch(h, id);
-    await this.yieldRunner(h, id);
     return { command };
   }
   async close() {

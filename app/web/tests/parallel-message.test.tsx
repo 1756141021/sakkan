@@ -5,7 +5,8 @@ import { MessageText } from '../src/comments/MessageText';
 import { Handoff } from '../src/comments/Handoff';
 import { Bubble } from '../src/comments/Bubble';
 import type { Scene } from '../src/canvas/geometry';
-vi.mock('../src/comments/Thread', () => ({ ThreadCard: () => null }));
+import { ThreadCard } from '../src/comments/Thread';
+vi.mock('../src/comments/Composer', () => ({ MarkBox: () => null }));
 const agent = { kind: 'pi', name: '畫師' } as Agent;
 it('marks only Parallel messages with a faint style and 14px Info icon', () => {
   const text = (author: string | null) =>
@@ -21,6 +22,26 @@ it('handoff has a 14px terminal button and disables it while a managed turn is r
   expect(button(false)).not.toContain('disabled');
   expect(button(true)).toContain('disabled');
   expect(button(true)).toContain('title="做完這一則再交"');
+});
+it('a replied thread allows handoff once its session is idle, but not during an early tool reply', () => {
+  const t = { id: 'thread', session_id: 'session', work_id: 'work', state: 'replied' } as ThreadSummary;
+  function button(mode: 'idle' | 'managed') {
+    const scene = { sessions: [{ id: t.session_id, writer_mode: mode }] } as Scene;
+    const html = renderToStaticMarkup(
+      <ThreadCard
+        t={t}
+        agent={agent}
+        scene={scene}
+        view={{ x: 0, y: 0, scale: 1 }}
+        size={{ width: 800, height: 600 }}
+        bubble={{ x: 10, y: 10, w: 30, h: 30 }}
+      />,
+    );
+    return html.match(/<button[^>]*class="handoff"[^>]*>/)?.[0];
+  }
+  expect(button('managed')).toMatch(/title="做完這一則再交".*disabled/);
+  expect(button('idle')).toContain('title="交給終端"');
+  expect(button('idle')).not.toContain('disabled');
 });
 it('skipped bubble renders only the user avatar without a clock or spinner', () => {
   const html = renderToStaticMarkup(

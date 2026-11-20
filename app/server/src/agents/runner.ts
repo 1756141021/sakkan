@@ -77,6 +77,7 @@ class SessionRunner {
     sessionWriter(this.h, this.sessionId, 'managed');
     this.busy(true);
     this.h.pending++;
+    let succeeded = false;
     try {
       const count = () =>
         this.h.db.prepare("SELECT COUNT(*) n FROM messages WHERE thread_id=? AND role='agent'").get(thread)!.n;
@@ -101,17 +102,18 @@ class SessionRunner {
         agentReply(this.h, actor, thread, result.text);
       }
       resolveMessages(this.h, actor, [id]);
-      await this.afterTurn();
+      succeeded = true;
     } catch (error) {
       retainClaim(this.h, actor, id);
       agentReply(this.h, `subagent:${agentId}:${PARALLEL_AUTHOR}`, thread, publicError(error));
-      await this.drop();
     } finally {
       this.h.pending--;
       this.running = false;
       if (getSession(this.h, this.sessionId).writer_mode === 'managed') sessionWriter(this.h, this.sessionId, 'idle');
       this.busy(false);
     }
+    if (succeeded) await this.afterTurn();
+    else await this.drop();
   }
   private async afterTurn() {
     if (!this.adapter.idleMs || this.stopped) return this.drop();

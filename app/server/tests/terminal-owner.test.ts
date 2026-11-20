@@ -57,6 +57,67 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     await t.stop();
   }
 });
+test('handoff immediately after reply waits for the three-second close; reply, resolved and idle precede close', async ({
+  f,
+}) => {
+  const t = await terminalFixture(f, 'pi');
+  try {
+    await t.send('one');
+    await vi.waitFor(() => expect(t.open).toHaveBeenCalledOnce());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let closed = false;
+    t.close.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      closed = true;
+    });
+    const events: string[] = [];
+    t.h.listeners.add((e) => {
+      if (e.type === 'message.created') events.push(e.payload.text);
+      if (e.type === 'message.status') events.push(e.payload.status);
+      if (e.type === 'agent.status') events.push(e.payload.state);
+    });
+    t.done();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.close).toHaveBeenCalledOnce();
+    const handoff = t.handoff().then((r) => ({ code: r.statusCode, closed }));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect.soft(events).toEqual(['畫布結果', 'resolved', 'idle']);
+    expect(t.messages()[0].status).toBe('resolved');
+    expect(t.state().writer_mode).not.toBe('attached');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await handoff).toEqual({ code: 200, closed: true });
+    expect(t.state().writer_mode).toBe('attached');
+  } finally {
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+    await t.stop();
+  }
+});
+test('handoff times out after ten seconds without attaching and queued work resumes after close', async ({ f }) => {
+  const t = await terminalFixture(f, 'pi');
+  try {
+    await t.send('one');
+    await vi.waitFor(() => expect(t.open).toHaveBeenCalledOnce());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    t.close.mockImplementationOnce(() => new Promise<void>((r) => setTimeout(r, 11000)));
+    t.done();
+    await vi.advanceTimersByTimeAsync(0);
+    const handoff = t.handoff().then((r) => r.statusCode);
+    await vi.advanceTimersByTimeAsync(0);
+    await t.send('next');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(await handoff).toBe(503);
+    expect(t.state().writer_mode).not.toBe('attached');
+    expect(t.open).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.open).toHaveBeenCalledTimes(2);
+    t.done();
+  } finally {
+    await vi.advanceTimersByTimeAsync(11000);
+    vi.useRealTimers();
+    await t.stop();
+  }
+});
 test('new handoff reserves the same id for ten minutes and discards an unused provisional id before draining', async ({
   f,
 }) => {
