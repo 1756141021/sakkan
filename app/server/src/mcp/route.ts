@@ -1,0 +1,35 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { FastifyInstance } from 'fastify';
+import { getAgent } from '../db/agents.js';
+import type { Catalog } from '../works/catalog.js';
+import { toolsFor } from './tools.js';
+import { readTools } from './read-tools.js';
+import { editTools } from './edit-tools.js';
+
+export function mcpRoute(app: FastifyInstance, works: Catalog) {
+  app.route<{ Params: { work_id: string; agent_id: string } }>({
+    method: ['POST', 'GET', 'DELETE'],
+    url: '/mcp/works/:work_id/agents/:agent_id',
+    config: { auth: 'bearer' },
+    handler: async (request, reply) => {
+      const h = works.get(request.params.work_id);
+      const agent = getAgent(h, request.params.agent_id);
+      if (request.method !== 'POST') return reply.header('Allow', 'POST').code(405).send();
+      const server = new McpServer({ name: 'parallel-canvas', version: '1.0.0' });
+      const tool = toolsFor(server, agent.id);
+      readTools(tool, h, agent.id);
+      editTools(tool, h);
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      await server.connect(transport);
+      reply.hijack();
+      reply.raw.setHeader('X-Content-Type-Options', 'nosniff');
+      reply.raw.setHeader('Cache-Control', 'no-store');
+      try {
+        await transport.handleRequest(request.raw, reply.raw, request.body);
+      } finally {
+        await server.close();
+      }
+    },
+  });
+}

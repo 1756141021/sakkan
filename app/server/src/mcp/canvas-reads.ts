@@ -1,0 +1,57 @@
+import { imageLayerSchema, titleOf, type Item } from '@parallel/shared';
+import { liveItem } from '../db/item-writes.js';
+import { decode, versions } from '../db/records.js';
+import { operating } from '../db/runtime.js';
+import type { WorkHandle } from '../works/catalog.js';
+
+const numberText = (n: unknown) => String(Math.round(Number(n) * 100) / 100);
+function shortTitle(title: string) {
+  const chars = Array.from(title.replace(/\s+/gu, ' ').trim());
+  return JSON.stringify(chars.length <= 48 ? chars.join('') : chars.slice(0, 47).join('') + '…');
+}
+export function listCanvas(h: WorkHandle) {
+  const rows = h.db
+    .prepare(
+      `
+    WITH version_counts AS (SELECT item_id,count(*) n FROM versions GROUP BY item_id),
+      layers AS (SELECT item_id,count(*) n FROM image_layers GROUP BY item_id),
+      annotations AS (SELECT parent_id,count(*) n FROM items WHERE kind='stroke' AND archived_at IS NULL GROUP BY parent_id),
+      feedback AS (SELECT s.item_id,count(DISTINCT m.id) n FROM selections s JOIN messages m ON m.id=s.message_id
+        WHERE m.role='user' AND m.status <> 'resolved' GROUP BY s.item_id)
+    SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,
+      vc.n versions,l.n layers,a.n annotations,f.n feedback FROM items i
+    LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN version_counts vc ON vc.item_id=i.id
+    LEFT JOIN layers l ON l.item_id=i.id LEFT JOIN annotations a ON a.parent_id=i.id LEFT JOIN feedback f ON f.item_id=i.id
+    WHERE i.archived_at IS NULL AND i.kind <> 'stroke' ORDER BY i.z,i.id`,
+    )
+    .all();
+  return (
+    rows
+      .map((row) => {
+        const name = titleOf({ kind: row.kind as Item['kind'], data_json: JSON.parse(String(row.data_json)) });
+        const flags =
+          [row.locked && 'locked', operating(h, String(row.id)) && 'operating', row.new_by && 'new']
+            .filter(Boolean)
+            .join(',') || '-';
+        return `${row.id} ${row.kind} ${shortTitle(name)} v=${row.num ?? '-'}/${row.versions ?? 0} xywh=${[row.x, row.y, row.w, row.h].map(numberText).join(',')} z=${row.z} group=${row.parent_id ?? '-'} layers=${row.layers ?? 0} marks=${row.annotations ?? 0} flags=${flags} feedback=${row.feedback ?? 0}`;
+      })
+      .join('\n') || 'Canvas is empty.'
+  );
+}
+export function itemDetail(h: WorkHandle, id: string) {
+  const item = liveItem(h, id);
+  const layers = h.db
+    .prepare('SELECT * FROM image_layers WHERE item_id=? ORDER BY z,id')
+    .all(id)
+    .map((row) => imageLayerSchema.parse(decode(row)));
+  const children = h.db
+    .prepare('SELECT id,kind FROM items WHERE parent_id=? AND archived_at IS NULL ORDER BY z,id')
+    .all(id);
+  return {
+    item,
+    versions: versions(h.db, id),
+    layers,
+    annotation_count: children.filter((row) => row.kind === 'stroke').length,
+    children,
+  };
+}

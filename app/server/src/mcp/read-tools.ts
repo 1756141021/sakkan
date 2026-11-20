@@ -1,0 +1,113 @@
+import { z } from 'zod';
+import { messageStatus, selectionSchema, THUMB_SIZES, agentStatusSchema, type Actor } from '@parallel/shared';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { threadDetail, agentReply } from '../db/discussion.js';
+import { claimMessages, resolveMessages } from '../db/feedback.js';
+import { setStatus } from '../db/runtime.js';
+import { filePath, fileRecord } from '../blobs/store.js';
+import type { WorkHandle } from '../works/catalog.js';
+import { itemDetail, listCanvas } from './canvas-reads.js';
+import { viewImage, imageContent } from './image-output.js';
+import { id, label, result, text, type Tool } from './tools.js';
+
+const max_size = z
+  .int()
+  .min(1)
+  .max(4096)
+  .default(THUMB_SIZES[1])
+  .describe('Maximum output edge in pixels (1–4096); small images are not enlarged.');
+const region = selectionSchema.shape.norm_rect_json
+  .unwrap()
+  .refine((r) => r.w > 0 && r.h > 0, 'Region must have positive area');
+async function feedback(
+  h: WorkHandle,
+  agentId: string,
+  actor: Actor,
+  status: z.infer<typeof messageStatus>,
+  claim: boolean,
+  maxSize: number,
+): Promise<CallToolResult> {
+  const threads = h.db
+    .prepare(
+      `SELECT DISTINCT t.id FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.thread_id=t.id WHERE s.agent_id=? AND m.role='user' AND m.status=? ORDER BY t.created_at,t.id`,
+    )
+    .all(agentId, status);
+  const content: CallToolResult['content'] = [];
+  const queued: string[] = [];
+  for (const t of threads) {
+    const { thread, messages } = threadDetail(h, String(t.id));
+    for (const { message, selections } of messages) {
+      if (message.role !== 'user' || message.status !== status) continue;
+      content.push(text({ thread_id: thread.id, message_id: message.id, text: message.text, status: message.status }));
+      if (message.status === 'queued') queued.push(message.id);
+      for (const s of selections) {
+        const shot = fileRecord(h, s.screenshot_blob);
+        content.push(
+          text({
+            selection_id: s.id,
+            item_id: s.item_id,
+            norm_rect: s.norm_rect_json,
+            version_id: s.version_id,
+            version: s.version_num,
+            paths: s.image_refs_json,
+            screenshot_path: filePath(h, shot),
+          }),
+          await imageContent(h, shot, maxSize),
+        );
+      }
+    }
+  }
+  if (claim && queued.length) content.push(text({ claimed: claimMessages(h, actor, queued) }));
+  return { content: content.length ? content : [text('No matching feedback.')] };
+}
+export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
+  tool(
+    'list_canvas',
+    'List live canvas items, one line per item: id, kind, title, version, bounds, stacking key, group, layer and annotation counts, flags and unresolved feedback count. All permissions; use get_item for details.',
+    {},
+    () => result(listCanvas(h)),
+  );
+  tool(
+    'get_item',
+    'Read all fields, versions, internal layers, annotation count and child IDs for item_id. Missing or archived targets are rejected.',
+    { item_id: id },
+    ({ item_id }) => result(itemDetail(h, item_id)),
+  );
+  tool(
+    'view_image',
+    'Read item_id as a WebP preview with original file path. Choose a version number or ID (default: current), max_size, optional normalized {x,y,w,h} crop and annotations=true for visible user marks. Rejects missing images, foreign versions and invalid crops.',
+    {
+      item_id: id,
+      version: z.union([id, z.int().positive()]).optional(),
+      max_size,
+      region: region.optional(),
+      annotations: z.boolean().default(false),
+    },
+    ({ item_id, version, max_size, region, annotations }) =>
+      viewImage(h, item_id, version, max_size, region, annotations),
+  );
+  tool(
+    'get_feedback',
+    'Read user messages in this agent’s sessions filtered by status. Returns selection snapshots at max_size, normalized rectangles, versions and original paths. claim=true claims returned queued messages only. Other agents’ feedback is excluded.',
+    { status: messageStatus.default('queued'), claim: z.boolean().default(false), max_size },
+    ({ status, claim, max_size }, actor) => feedback(h, agentId, actor, status, claim, max_size),
+  );
+  tool(
+    'reply',
+    'Post text to thread_id and mark the thread unread for the user. Empty replies and threads owned by another agent are rejected.',
+    { thread_id: id, text: label },
+    ({ thread_id, text }, actor) => result(agentReply(h, actor, thread_id, text)),
+  );
+  tool(
+    'resolve',
+    'Mark the listed user message_ids resolved. Foreign or non-user messages are rejected.',
+    { message_ids: z.array(id).min(1) },
+    ({ message_ids }, actor) => result(resolveMessages(h, actor, message_ids)),
+  );
+  tool(
+    'set_status',
+    'Publish working or idle with optional text describing the task. Invalid states are rejected.',
+    { state: agentStatusSchema.shape.state, text: label.optional() },
+    ({ state, text }, actor) => result(setStatus(h, actor, state, text)),
+  );
+}

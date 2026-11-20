@@ -7,6 +7,7 @@ import { Catalog } from '../works/catalog.js';
 import { environment, programRoot } from '../works/paths.js';
 import { Thumbnails } from '../blobs/store.js';
 import { maxBytes } from '../blobs/download.js';
+import { mcpRoute } from '../mcp/route.js';
 import { routes } from './routes.js';
 import { secure } from './security.js';
 
@@ -32,6 +33,7 @@ export async function createServer(
     (_req, bytes, done) => done(null, bytes),
   );
   routes(app, works, thumbs, options.reveal);
+  mcpRoute(app, works);
   if (options.dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
   else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
   app.addHook('onClose', async () => {
