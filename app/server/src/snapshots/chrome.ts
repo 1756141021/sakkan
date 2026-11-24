@@ -1,0 +1,42 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { launchLocalChrome } from '../platform/chrome.js';
+import type { SnapshotBrowser } from './queue.js';
+
+const readyTimeout = 10_000;
+
+export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefined> {
+  const browser = await launchLocalChrome();
+  if (!browser) return;
+  return {
+    close: () => browser.close(),
+    async capture(url, viewport) {
+      const context = await browser.newContext({ viewport, acceptDownloads: false, serviceWorkers: 'block' });
+      try {
+        const page = await context.newPage();
+        let pageError: Error | undefined;
+        page.once('pageerror', () => {
+          pageError = new Error('網頁執行 JavaScript 時發生錯誤');
+        });
+        // Keep top-level navigation on the preview; the page's CSP governs its subresources.
+        await context.route('**/*', (route) =>
+          route.request().isNavigationRequest() && route.request().url() !== url ? route.abort() : route.continue(),
+        );
+        const end = performance.now() + readyTimeout;
+        const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: readyTimeout });
+        if (!response?.ok()) throw new Error(`網頁回應 ${response?.status() ?? '無'}`);
+        await page.waitForFunction(
+          () => (window as Window & { __parallelReady?: boolean }).__parallelReady === true,
+          undefined,
+          { timeout: Math.max(1, end - performance.now()) },
+        );
+        await delay(1000);
+        if (pageError) throw pageError;
+        const png = await page.screenshot({ type: 'png', timeout: readyTimeout });
+        if (pageError) throw pageError;
+        return png;
+      } finally {
+        await context.close();
+      }
+    },
+  };
+}

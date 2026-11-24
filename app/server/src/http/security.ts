@@ -2,8 +2,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
-import { sandboxOrigin, HOST, API_PORT, DEV_PORT, type rest, type Endpoint } from '@parallel/shared';
+import { sandboxOrigin, HOST, API_PORT, type rest, type Endpoint } from '@parallel/shared';
 import { directPath, fail } from '../works/paths.js';
+import { canvasOrigins, loopbackHosts } from './origins.js';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -11,7 +12,7 @@ declare module 'fastify' {
   }
 }
 
-const hosts = [HOST, 'localhost'].map((h) => `${h}:${API_PORT}`);
+const hosts = loopbackHosts(API_PORT);
 const match = (a: string, b: string) =>
   a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 function credential(platform: string, name: string) {
@@ -31,8 +32,7 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
   if (match(token, browser)) throw Error('本機驗證檔不能共用');
   let ticket = randomBytes(16).toString('hex');
   const loginPath = `/login?code=${ticket}`;
-  const origins = hosts.map((h) => `http://${h}`);
-  if (dev) origins.push(...[HOST, 'localhost'].map((h) => `http://${h}:${DEV_PORT}`));
+  const origins = canvasOrigins(dev);
   await app.register(cookie);
   app.addHook('onRequest', async (req, reply) => {
     if (!hosts.includes(req.headers.host ?? '')) fail(403, '不允許此 Host');

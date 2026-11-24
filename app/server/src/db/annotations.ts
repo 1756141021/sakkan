@@ -15,7 +15,6 @@ type MarkInput = Omit<StrokeData, 'color' | 'width'> & {
 };
 function marks(s: Step, item: Item, inputs: MarkInput[]) {
   const agent = authorize(s.h, s.actor, 'mark') ?? fail(400, '請提供 agent');
-  if (item.kind !== 'image') fail(400, '標記需要圖片');
   return inputs.map((input) => {
     const data = strokeDataSchema.safeParse({ ...input, width: 2, color: AGENT_COLORS[agent.kind] });
     if (!data.success) fail(400, '標記資料無效');
@@ -41,7 +40,7 @@ export function addNote(
   return editCanvas(h, actor, 'note', (s) => {
     if (!input.text.trim()) fail(400, '備註不能空白');
     const target = input.item_id ? liveItem(h, input.item_id) : undefined;
-    const strokes = input.marks?.length ? marks(s, target ?? fail(400, '標記需要圖片'), input.marks) : [];
+    const strokes = input.marks?.length ? marks(s, target ?? fail(400, '標記需要圖片、影片或網頁'), input.marks) : [];
     const box = target && bounds(target);
     const size = { w: 220, h: 80 };
     const y = input.y ?? box?.y ?? 0;

@@ -17,7 +17,7 @@ function canonical(path: string): string {
   if (existsSync(path)) return realpathSync.native(path);
   return join(canonical(dirname(path)), basename(path));
 }
-function inside(parent: string, path: string) {
+export function inside(parent: string, path: string) {
   const rel = relative(parent, path);
   return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }

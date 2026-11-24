@@ -17,7 +17,7 @@ export function mutation<T>(h: WorkHandle, run: (notify: Notify) => T, afterComm
     }),
   );
   afterCommit?.();
-  for (const event of events) for (const send of h.listeners) send(event);
+  for (const event of events) h.emit(event);
   return result;
 }
 export const latest = (h: WorkHandle) => Number(h.db.prepare('SELECT MAX(seq) n FROM events').get()?.n ?? 0);

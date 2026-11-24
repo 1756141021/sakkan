@@ -2,6 +2,8 @@ import { expect } from 'vitest';
 import { ulid } from 'ulid';
 import { test } from './fixture.js';
 import { conversation, screenshot, uploadImage } from './discussion-fixture.js';
+import { mp4 } from './video-fixture.js';
+import { addMarks } from '../src/db/annotations.js';
 
 const data = { tool: 'ellipse', width: 2, color: '#f00', points: [0.2, 0.25, 0.8, 1] };
 test('image and annotations archive, undo, redo and restore as one history entry', async ({ f }) => {
@@ -50,7 +52,7 @@ test('image and annotations archive, undo, redo and restore as one history entry
   expect(await ids()).toEqual([]);
 });
 
-test('invalid stroke data and missing, foreign, archived or non-image parents rejected on create and patch', async ({
+test('invalid stroke data and missing, foreign, archived or unsupported parents rejected on create and patch', async ({
   f,
 }) => {
   const { id } = await f.success('createWork', {}, {});
@@ -63,7 +65,9 @@ test('invalid stroke data and missing, foreign, archived or non-image parents re
   const fields = { kind: 'stroke', data_json: data, parent_id: image.id };
   const stroke = await f.success('createItem', { id }, fields);
   const p = { id, item_id: stroke.id };
-  for (const parent_id of [null, ulid(), note.id, foreign, archived.id]) {
+  const group = await f.success('createItem', { id }, { kind: 'group' });
+  const otherStroke = await f.success('createItem', { id }, fields);
+  for (const parent_id of [null, ulid(), note.id, group.id, otherStroke.id, foreign, archived.id]) {
     expect((await f.call('createItem', { id }, { ...fields, parent_id })).statusCode).toBe(400);
     expect((await f.call('patchItem', p, { rev: stroke.rev, parent_id })).statusCode).toBe(400);
   }
@@ -81,3 +85,28 @@ test('invalid stroke data and missing, foreign, archived or non-image parents re
   });
   expect(moved.data_json.text).toBe('調亮');
 });
+
+for (const [filename, bytes, kind] of [
+  ['page.html', Buffer.from('<p>Page</p>'), 'html'],
+  ['clip.mp4', mp4(), 'video'],
+] as const) {
+  test(`allows user strokes on ${kind} objects`, async ({ f }) => {
+    const { id } = await f.success('createWork', {}, {});
+    const res = await f.upload(id, bytes, filename);
+    expect(res.statusCode, res.body).toBe(200);
+    const { item } = res.json();
+    expect(item.kind).toBe(kind);
+    const stroke = await f.success('createItem', { id }, { kind: 'stroke', parent_id: item.id, data_json: data });
+    expect(stroke.parent_id).toBe(item.id);
+  });
+
+  test(`allows agent marks on ${kind} objects`, async ({ f }) => {
+    const { id, agent } = await conversation(f);
+    const res = await f.upload(id, bytes, filename);
+    expect(res.statusCode, res.body).toBe(200);
+    const { item } = res.json();
+    expect(item.kind).toBe(kind);
+    const result = addMarks(f.works.get(id), `agent:${agent.id}`, item.id, [{ tool: 'ellipse', points: data.points }]);
+    expect(result.strokes[0].parent_id).toBe(item.id);
+  });
+}

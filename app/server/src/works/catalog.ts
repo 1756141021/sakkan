@@ -10,6 +10,7 @@ import { getWork, insert, isBusy, now } from '../db/records.js';
 import { directPath, diskName, environment, fail } from './paths.js';
 
 type Env = ReturnType<typeof environment>;
+type WorkListener = (h: WorkHandle, event: CanvasEvent) => void;
 export class WorkHandle {
   private connection?: DatabaseSync;
   touched = Date.now();
@@ -19,7 +20,12 @@ export class WorkHandle {
     readonly root: string,
     readonly folder: string,
     readonly id: string,
+    private readonly publish?: WorkListener,
   ) {}
+  emit(event: CanvasEvent) {
+    this.publish?.(this, event);
+    for (const send of this.listeners) send(event);
+  }
   get dir() {
     return directPath(this.root, this.folder);
   }
@@ -59,13 +65,30 @@ export class WorkHandle {
 }
 export class Catalog {
   private readonly handles = new Map<string, WorkHandle>();
+  private readonly listeners = new Set<WorkListener>();
   private timer = setInterval(() => {
     for (const h of this.handles.values()) h.expire();
   }, 30_000).unref();
   constructor(readonly env: Env) {}
   close() {
     clearInterval(this.timer);
+    this.listeners.clear();
     for (const h of this.handles.values()) h.close();
+  }
+  subscribe(listener: WorkListener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  workHandles() {
+    this.list();
+    return this.handles.values();
+  }
+  private handle(folder: string, id: string) {
+    return new WorkHandle(this.env.root, folder, id, (h, event) => {
+      for (const listener of this.listeners) listener(h, event);
+    });
   }
   private folder(created: Date, id: string) {
     const input = { kind: 'work' as const, created, id };
@@ -121,7 +144,7 @@ export class Catalog {
       const existing = this.handles.get(summary.id);
       if (!existing || existing.folder !== folder) {
         existing?.close();
-        this.handles.set(summary.id, new WorkHandle(this.env.root, folder, summary.id));
+        this.handles.set(summary.id, this.handle(folder, summary.id));
       }
       summary.busy ||= agentBusy(this.handles.get(summary.id)!);
       if (!!summary.archived_at === archived) found.push(summary);
@@ -158,7 +181,7 @@ export class Catalog {
       viewport_json: null,
       background_json: background,
     };
-    const h = new WorkHandle(this.env.root, folder, work.id);
+    const h = this.handle(folder, work.id);
     mkdirSync(h.dir);
     try {
       mkdirSync(join(h.dir, 'images'));

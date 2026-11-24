@@ -17,6 +17,14 @@ import { apply, type Changes, type Step } from './history.js';
 import { authorize } from './permissions.js';
 import { requireAvailable } from './protection.js';
 
+function requireStrokeParent(h: WorkHandle, id: string | null | undefined) {
+  if (
+    !id ||
+    !h.db.prepare("SELECT 1 FROM items WHERE id=? AND kind IN ('image','video','html') AND archived_at IS NULL").get(id)
+  )
+    fail(400, '標註需要同作品的未封存圖片、影片或網頁');
+}
+
 function validateLinks(h: WorkHandle, id: string, changes: Changes, stroke = false) {
   if (
     changes.current_version_id &&
@@ -24,11 +32,7 @@ function validateLinks(h: WorkHandle, id: string, changes: Changes, stroke = fal
   )
     fail(400, '版本不屬於這個物件');
   if (stroke) {
-    if (
-      !changes.parent_id ||
-      !h.db.prepare("SELECT 1 FROM items WHERE id=? AND kind='image' AND archived_at IS NULL").get(changes.parent_id)
-    )
-      fail(400, '標註需要同作品的未封存圖片');
+    requireStrokeParent(h, changes.parent_id);
     if (!strokeDataSchema.safeParse(changes.data_json).success) fail(400, '標註資料無效');
   } else if (changes.parent_id) {
     const parents = h.db
