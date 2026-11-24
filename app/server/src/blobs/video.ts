@@ -23,21 +23,38 @@ function* boxes(read: Read, from: number, to: number) {
     p += length;
   }
 }
+function durationOrUnknown(seconds: number) {
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+function boxDuration(data: Buffer, offset: number) {
+  if (data[0] === 0 && data.length >= offset + 4) {
+    const value = data.readUInt32BE(offset);
+    return value === 0xffffffff ? 0 : value;
+  }
+  if (data[0] === 1 && data.length >= offset + 8) {
+    const value = data.readBigUInt64BE(offset);
+    return value === 0xffffffffffffffffn ? 0 : Number(value);
+  }
+  return 0;
+}
 export function mp4Metadata(read: Read, size: number) {
   let width = 0,
     height = 0,
+    scale = 0,
     duration = 0;
+  let fragments: { start: number; end: number } | undefined;
   for (const box of boxes(read, 0, size))
     if (box.type === 'moov') {
       for (const b of boxes(read, box.start, box.end)) {
         if (b.type === 'mvhd') {
           const data = read(b.start, Math.min(32, b.end - b.start));
-          const wide = data[0] === 1,
-            off = wide ? 20 : 12;
-          if (data.length < off + (wide ? 12 : 8)) invalid();
-          duration =
-            (wide ? Number(data.readBigUInt64BE(off + 4)) : data.readUInt32BE(off + 4)) / data.readUInt32BE(off);
+          const offset = data[0] === 1 ? 20 : 12;
+          if ((data[0] === 0 || data[0] === 1) && data.length >= offset + 4) {
+            scale = data.readUInt32BE(offset);
+            duration = boxDuration(data, offset + 4);
+          }
         }
+        if (b.type === 'mvex') fragments = b;
         if (!width && b.type === 'trak')
           for (const track of boxes(read, b.start, b.end))
             if (track.type === 'tkhd' && track.end - track.start >= 8) {
@@ -53,8 +70,14 @@ export function mp4Metadata(read: Read, size: number) {
       }
       break;
     }
-  if (!width || !height || !Number.isFinite(duration) || duration <= 0) invalid();
-  return { mime: 'video/mp4', width, height, media_json: { duration_sec: duration } };
+  if (!width || !height) invalid();
+  if (!duration && scale && fragments)
+    for (const entry of boxes(read, fragments.start, fragments.end))
+      if (entry.type === 'mehd') {
+        duration = boxDuration(read(entry.start, Math.min(12, entry.end - entry.start)), 4);
+        break;
+      }
+  return { mime: 'video/mp4', width, height, media_json: { duration_sec: durationOrUnknown(duration / scale) } };
 }
 function vint(data: Buffer, p: number, id = false) {
   let marker = 128,
@@ -126,6 +149,6 @@ export function webmMetadata(data: Buffer) {
   }
   if (!webm) fail(400, '影片請用 MP4 或 WebM');
   const seconds = (duration * scale) / 1e9;
-  if (!width || !height || !Number.isFinite(seconds) || seconds <= 0) invalid();
-  return { mime: 'video/webm', width, height, media_json: { duration_sec: seconds } };
+  if (!width || !height) invalid();
+  return { mime: 'video/webm', width, height, media_json: { duration_sec: durationOrUnknown(seconds) } };
 }

@@ -47,14 +47,16 @@ function Timeline({
         aria-label="影片進度"
         type="range"
         min={0}
-        max={v.duration}
+        max={v.duration ?? 0}
         step="any"
-        value={Math.min(v.time, v.duration)}
+        disabled={v.duration === null}
+        value={Math.min(v.time, v.duration ?? 0)}
         style={{ '--played': `${v.duration ? (100 * v.time) / v.duration : 0}%` } as CSSProperties}
         onChange={(e) => v.seek(e.currentTarget.valueAsNumber)}
       />
       <span>
-        {durationLabel(v.time)} / {durationLabel(v.duration)}
+        {durationLabel(v.time)}
+        {v.duration !== null && ` / ${durationLabel(v.duration)}`}
       </span>
     </div>
   );

@@ -9,7 +9,7 @@ const domain = z
   .refine((s) => URL.canParse(s));
 export const cspDomainsSchema = z.array(domain).max(20);
 export const mediaJsonSchema = z.union([
-  z.strictObject({ duration_sec: z.number().nonnegative() }),
+  z.strictObject({ duration_sec: z.number().nonnegative().nullable() }),
   z.strictObject({ frames: z.int().gt(1) }),
   z.strictObject({ csp_domains: cspDomainsSchema }),
 ]);

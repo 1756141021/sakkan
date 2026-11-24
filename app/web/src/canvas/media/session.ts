@@ -11,7 +11,7 @@ export const isRaster = (t: Tile) => mediaTile(t) && tileMedia(t) === 'image';
 export const mediaKey = (t: Tile) => `${t.id}:${t.current_version_id}`;
 
 export interface Transport {
-  duration: number;
+  duration: number | null;
   time: number;
   playing: boolean;
   toggle: () => void;

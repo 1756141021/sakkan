@@ -49,6 +49,27 @@ for (const [type, bytes] of [
     expect(next.version).toMatchObject({ num: 2, mime: `video/${type}`, media_json: { duration_sec: 2.5 } });
   });
 }
+for (const [name, mime, bytes, duration_sec] of [
+  ['WebM without Duration', 'video/webm', webm({ hasDuration: false }), null],
+  ['fragmented MP4 with mehd v0', 'video/mp4', mp4({ duration: 0, fragmentDuration: 3750 }), 3.75],
+  [
+    'fragmented MP4 with mehd v1',
+    'video/mp4',
+    mp4({ duration: 0, fragmentDuration: 2 ** 32 + 500, wide: true }),
+    (2 ** 32 + 500) / 1000,
+  ],
+  ['MP4 without a usable duration', 'video/mp4', mp4({ duration: 0 }), null],
+] as const) {
+  it(`accepts ${name} and persists its duration`, async ({ f }) => {
+    const { id } = await f.success('createWork', {}, {});
+    const res = await f.upload(id, bytes, 'clip');
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await f.success('getWork', { id })).items[0]).toMatchObject({
+      kind: 'video',
+      current_version: { mime, width: 640, height: 360, media_json: { duration_sec } },
+    });
+  });
+}
 it('rejects AVI input with the supported video formats', async () => {
   await expect(inspectMedia(Buffer.from('RIFF0000AVI '))).rejects.toThrow('影片請用 MP4 或 WebM');
 });
@@ -81,10 +102,18 @@ it('streams the exact requested video bytes and returns HTTP 206', async ({ f })
   expect((await f.inject({ url, headers: { range: 'bytes=999999-' } })).statusCode).toBe(416);
   expect((await f.call('getThumb', { id, sha: version.blob_sha, size: 320 })).statusCode).toBe(404);
 });
-it('places a captured PNG to the right with the source title, time and frame_from lineage', async ({ f }) => {
+it('places a captured PNG at source canvas width and frame aspect ratio without resizing the stored image', async ({
+  f,
+}) => {
   const { id } = await f.success('createWork', {}, {}),
-    { item, version } = await video(f, id);
-  const capture = await f.upload(id, await png(10, 8, 'red'), 'frame.png', 'clipboard', {
+    { item: source, version } = await video(f, id);
+  const item = await f.success(
+    'patchItem',
+    { id, item_id: source.id },
+    { rev: source.rev, x: 32, y: 24, w: 480, h: 270 },
+  );
+  const bytes = await png(832, 1216, 'red');
+  const capture = await f.upload(id, bytes, 'frame.png', 'clipboard', {
     source_version_id: version.id,
     at_sec: '1.25',
   });
@@ -94,8 +123,12 @@ it('places a captured PNG to the right with the source title, time and frame_fro
     kind: 'image',
     x: item.x + item.w + 24,
     y: item.y,
+    w: 480,
+    h: (1216 * 480) / 832,
     data_json: { name: 'scene.mp4 定格' },
   });
+  expect(frame.version).toMatchObject({ width: 832, height: 1216 });
+  expect((await f.call('getBlob', { id, sha: frame.version.blob_sha })).rawPayload).toEqual(bytes);
   expect(frame.version.gen_meta_json).toEqual({ frame_from: { kind: 'video', at_sec: 1.25 } });
   expect(
     f.works

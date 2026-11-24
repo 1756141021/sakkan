@@ -30,6 +30,13 @@ describe('canvas media contracts', () => {
       versionSchema.safeParse(version({ poster_sha: null, media_json: { csp_domains: ['http://bad'] } })).success,
     ).toBe(false);
   });
+  it('keeps unknown video duration as null in the version payload', () => {
+    expect(versionSchema.parse(version({ mime: 'video/webm', media_json: { duration_sec: null } })).media_json).toEqual(
+      {
+        duration_sec: null,
+      },
+    );
+  });
   it('stores selection media context', () => {
     expect(selectionSchema.shape.context_json.parse({ time_sec: 2 })).toEqual({ time_sec: 2 });
   });

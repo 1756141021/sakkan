@@ -10,7 +10,28 @@ export class PlaybackLimit {
     this.queue = this.queue.filter((entry) => entry !== pause);
   }
 }
-export const posterTime = (duration: number) => Math.min(1, duration * 0.1);
+export function videoFrames(video: HTMLVideoElement, paint: (time: number) => void) {
+  let cancel: (() => void) | undefined;
+  function next() {
+    if (video.paused) return;
+    if (video.requestVideoFrameCallback) {
+      const callback = video.requestVideoFrameCallback((_, frame) => {
+        paint(frame.mediaTime);
+        next();
+      });
+      cancel = () => video.cancelVideoFrameCallback(callback);
+    } else {
+      const frame = requestAnimationFrame(() => {
+        paint(video.currentTime);
+        next();
+      });
+      cancel = () => cancelAnimationFrame(frame);
+    }
+  }
+  next();
+  return () => cancel?.();
+}
+export const posterTime = (duration: number | null) => Math.min(1, (duration ?? 0) * 0.1);
 export function videoFrame(video: HTMLVideoElement, time = video.currentTime) {
   return { image: video, context: { time_sec: time } };
 }

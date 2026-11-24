@@ -132,8 +132,8 @@ export function placeItem(
         : undefined;
     if (sourceKind && (sourceKind === 'image' || file.mime !== 'image/png')) fail(400, '定格需要媒體來源和 PNG 圖片');
     if (options.at_sec !== undefined && sourceKind !== 'video') fail(400, '只有影片定格能指定時間');
-    const design = options.design ?? file,
-      w = options.w ?? design.width,
+    const design = original ? file : (options.design ?? file),
+      w = original?.w ?? options.w ?? design.width,
       height = (design.height * w) / design.width;
     const y = original?.y ?? options.y ?? 0,
       x = original

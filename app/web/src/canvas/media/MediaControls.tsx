@@ -36,6 +36,8 @@ export function MediaControls({
     const click = (e: Konva.KonvaEventObject<MouseEvent>) => {
       if (e.evt.button === 0 && e.target.name() === 'media-play') {
         e.cancelBubble = true;
+        // A center double-click also fires two clicks on the play button.
+        if (e.evt.detail > 1) return;
         session.closePage();
         session.state.getState().videos.get(key)?.toggle();
       }

@@ -38,4 +38,6 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 `listHistory` 的 `query` 可帶 `before`（上一頁最後一步的 id）及 `limit`（1～100，預設 50），回傳由新到舊的 `HistoryStep[]`。`undo`／`redo` 只處理 `user`；`revert`／`reapply` 用 `params: {id,history_id}` 指定步驟。衝突回 409，`reason` 是中文原因，`conflict_id` 指向後來改到同一物件的步驟。`history.updated` 帶更新後的 `HistoryStep`。`agent.status` 帶 `{agent_id,state:'working'|'idle',text?}`；作品清單的 `busy` 也包含有寫入者的 session。
 
+影片版本的 `media_json` 是 `{duration_sec: number | null}`（`media.ts`）；`null` 表示檔頭沒有可用的片長，仍可上傳、播放。
+
 從 `app/` 執行 `pnpm dev` 或 `pnpm build` 會先編譯 shared。型別檢查和 shared 自己的測試讀原始碼；改過契約後先執行 `pnpm --filter @parallel/shared build`，再執行 `pnpm -r test`，讓 server 和 web 測到更新後的執行檔。
