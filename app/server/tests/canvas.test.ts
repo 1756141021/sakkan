@@ -56,6 +56,10 @@ test('4K upload deduplicates original, renders both thumbnails; rename, cover, v
   await f.success('patchWork', p, { title: 'renamed' });
   expect(readdirSync(join(f.env.root, w.folder, 'images'))).toEqual(['image_v1.png']);
   expect((await f.call('getBlob', b)).rawPayload.equals(png)).toBe(true);
+  const ranged = await f.inject({ url: `/api/works/${w.id}/blobs/${b.sha}`, headers: { range: 'bytes=2-8' } });
+  expect(ranged.statusCode).toBe(206);
+  expect(ranged.headers['content-range']).toBe(`bytes 2-8/${png.length}`);
+  expect(ranged.rawPayload).toEqual(png.subarray(2, 9));
   const { id, item_id, num, created_at, created_by, ...fields } = version;
   const v2 = await f.success('createVersion', i, { ...fields, parent_version_id: id });
   expect((await f.success('listVersions', i)).map((v) => v.num)).toEqual([1, 2]);

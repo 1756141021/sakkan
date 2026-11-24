@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
-import { HOST, API_PORT, DEV_PORT, type rest, type Endpoint } from '@parallel/shared';
+import { sandboxOrigin, HOST, API_PORT, DEV_PORT, type rest, type Endpoint } from '@parallel/shared';
 import { directPath, fail } from '../works/paths.js';
 
 declare module 'fastify' {
@@ -36,6 +36,8 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
   await app.register(cookie);
   app.addHook('onRequest', async (req, reply) => {
     if (!hosts.includes(req.headers.host ?? '')) fail(403, '不允許此 Host');
+    if ([sandboxOrigin(HOST), sandboxOrigin('localhost')].includes(req.headers.origin ?? ''))
+      fail(403, '不允許此 Origin');
     const path = req.url.split('?')[0];
     if (
       (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) || path.endsWith('/events')) &&

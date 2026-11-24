@@ -12,7 +12,7 @@ test('SDK reads and claims feedback across own sessions, replies unread, resolve
   const { id, agent, body } = await conversation(f);
   const { call } = await connect(f, id, agent.id);
   const shot = await screenshot();
-  const image = json(await call('place_item', { image: { base64: shot.split(',')[1], mime: 'image/png' } }));
+  const image = json(await call('place_item', { media: { base64: shot.split(',')[1], mime: 'image/png' } }));
   const item_id = image.item.id;
   const first = await f.success(
     'createMessage',

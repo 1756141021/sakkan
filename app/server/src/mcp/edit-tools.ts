@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { itemSchema, versionSchema, strokeDataSchema } from '@parallel/shared';
+import { itemSchema, versionSchema, strokeDataSchema, cspDomainsSchema } from '@parallel/shared';
 import { addNote } from '../db/annotations.js';
 import { placeItem, patchItem, addVersion, archiveItem } from '../db/canvas.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';
@@ -8,7 +8,7 @@ import type { WorkHandle } from '../works/catalog.js';
 import { id, label, result, type Tool } from './tools.js';
 import { addLayer } from '../db/layers.js';
 import { region } from './read-tools.js';
-import { imageInput, importImage, readImage } from './image-input.js';
+import { mediaInput, importMedia, readLayerMedia } from './media-input.js';
 
 const { x, y, w, h: height, rotation } = itemSchema.shape;
 const position = { x: x.optional(), y: y.optional() };
@@ -23,12 +23,26 @@ const protectedEdit = ' Requires edit or full permission; locked or actively edi
 function imageTools(tool: Tool, h: WorkHandle) {
   tool(
     'place_item',
-    'Place image at world x,y with optional width and title. Omit x to find space on the right. Requires edit or full permission and a readable image.',
-    { image: imageInput, ...position, w: w.positive().optional(), title },
-    async ({ image, ...options }, actor) => {
+    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, or HTML media at world x,y. Supply media.path, media.url, media.base64 with mime, or media.html. HTML accepts csp_domains and design dimensions w/h. Omit x to find space on the right. Requires edit or full permission.',
+    {
+      media: mediaInput,
+      csp_domains: cspDomainsSchema.optional(),
+      ...position,
+      w: w.positive().optional(),
+      h: height.positive().optional(),
+      title,
+    },
+    async ({ media, csp_domains, ...options }, actor) => {
       authorize(h, actor, 'place');
-      const file = await importImage(h, image);
-      return result(placeItem(h, actor, file, { ...options, sourceUrl: 'url' in image ? image.url : undefined }));
+      const imported = await importMedia(h, media, csp_domains, options.w, options.h);
+      return result(
+        placeItem(h, actor, imported.file, {
+          ...options,
+          design: { width: imported.width, height: imported.height },
+          media_json: imported.media_json,
+          sourceUrl: 'url' in media ? media.url : undefined,
+        }),
+      );
     },
   );
   tool(
@@ -40,29 +54,33 @@ function imageTools(tool: Tool, h: WorkHandle) {
   );
   tool(
     'add_version',
-    'Add image to item_id and make it current. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission; protected images produce a copy (copied_from, reason).',
+    'Add raster image, SVG, animated image, MP4/WebM video, or HTML media to item_id and make it current. media may be path, url, base64 with mime, or HTML text; HTML may set csp_domains and w/h design dimensions. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission.',
     {
       item_id: id,
-      image: imageInput,
+      media: mediaInput,
+      csp_domains: cspDomainsSchema.optional(),
+      w: w.positive().optional(),
+      h: height.positive().optional(),
       source_tool: label.optional(),
       gen_meta: versionSchema.shape.gen_meta_json.unwrap().optional(),
       parent_version_id: id.optional(),
     },
-    async ({ item_id, image, source_tool, gen_meta, parent_version_id }, actor) => {
+    async ({ item_id, media, csp_domains, w, h: designHeight, source_tool, gen_meta, parent_version_id }, actor) => {
       authorize(h, actor, 'version');
-      const file = await importImage(h, image);
-      const metadata = 'url' in image ? { ...gen_meta, source_url: image.url } : gen_meta;
-      return result(
-        addVersion(h, actor, item_id, {
-          blob_sha: file.sha,
-          mime: file.mime,
-          width: file.width,
-          height: file.height,
-          source_tool: source_tool ?? null,
-          gen_meta_json: metadata ?? null,
-          parent_version_id: parent_version_id ?? null,
-        }),
-      );
+      const imported = await importMedia(h, media, csp_domains, w, designHeight);
+      const file = imported.file;
+      const metadata = 'url' in media ? { ...gen_meta, source_url: media.url } : gen_meta;
+      const added = addVersion(h, actor, item_id, {
+        blob_sha: file.sha,
+        mime: file.mime,
+        width: imported.width,
+        height: imported.height,
+        media_json: imported.media_json,
+        source_tool: source_tool ?? null,
+        gen_meta_json: metadata ?? null,
+        parent_version_id: parent_version_id ?? null,
+      });
+      return result(added);
     },
   );
 }
@@ -72,9 +90,9 @@ export function editTools(tool: Tool, h: WorkHandle) {
   tool(
     'add_layer',
     'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',
-    { item_id: id, image: imageInput, name: label, region: region.optional() },
+    { item_id: id, image: mediaInput, name: label, region: region.optional() },
     async ({ item_id, image, name, region }, actor) =>
-      result(await addLayer(h, actor, item_id, async () => (await readImage(image)).bytes, name, region)),
+      result(await addLayer(h, actor, item_id, () => readLayerMedia(image), name, region)),
   );
   tool(
     'arrange',

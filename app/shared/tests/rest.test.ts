@@ -92,6 +92,7 @@ const examples: Examples = {
     { item: f.item, version: f.version },
     f.item,
   ],
+  putPoster: [{ params: { ...byItem.params, version_id: f.version.id }, body: bytes }, byItem, f.version, {}],
   listVersions: [byItem, byId, [f.version, nextVersion], [nextVersion, f.version]],
   createVersion: [{ ...byItem, body: versionInput }, { ...byItem, body: { ...versionInput, num: 2 } }, f.version, {}],
   getBlob: [{ params: { ...params, sha: f.sha } }, { params: { sha: f.sha } }, bytes, 'abc'],

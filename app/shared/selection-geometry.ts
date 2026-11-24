@@ -4,7 +4,7 @@ export const titleOf = (t: Pick<Item, 'kind' | 'data_json'>) =>
   String(
     t.data_json.name ??
       t.data_json.text ??
-      { image: '圖片', note: '備註', stroke: '標註', group: '群組', html: '網頁' }[t.kind],
+      { image: '圖片', video: '影片', note: '備註', stroke: '標註', group: '群組', html: '網頁' }[t.kind],
   );
 
 type Rect = Selection['world_rect_json'];

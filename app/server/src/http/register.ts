@@ -22,6 +22,7 @@ export function register<K extends Endpoint>(
       else if (req.body !== undefined) fields.body = req.body;
       if (name === 'events' && req.headers['last-event-id'] !== undefined)
         fields.headers = { 'last-event-id': req.headers['last-event-id'] };
+      if (name === 'getBlob' && req.headers.range !== undefined) fields.headers = { range: req.headers.range };
       const input = contract.request.safeParse(fields);
       if (!input.success) fail(400, '請求欄位或格式無效');
       const value = await handler(input.data as Input<K>, reply);

@@ -1,4 +1,5 @@
-import { rest, type Actor, type Item, type RequestOf, type FileRecord } from '@parallel/shared';
+import { itemMediaKind } from '../blobs/media.js';
+import { mediaKind, titleOf, rest, type Actor, type Item, type RequestOf, type FileRecord } from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { apply, editCanvas, type Changes, type Step } from './history.js';
@@ -81,7 +82,7 @@ export function addVersion(h: WorkHandle, actor: Actor, id: string, fields: Vers
     if (!rest.createVersion.request.safeParse({ params: { id: h.id, item_id: id }, body: fields }).success)
       fail(400, '版本欄位無效');
     const original = liveItem(h, id);
-    if (original.kind !== 'image') fail(400, '只有圖片能加入版本');
+    if (!['image', 'video', 'html'].includes(original.kind)) fail(400, '這種物件不能加入版本');
     if (
       fields.parent_version_id &&
       !h.db.prepare('SELECT 1 FROM versions WHERE id=? AND item_id=?').get(fields.parent_version_id, id)
@@ -100,14 +101,55 @@ export function placeItem(
   h: WorkHandle,
   actor: Actor,
   file: FileRecord,
-  options: { title?: string; x?: number; y?: number; w?: number; sourceUrl?: string } = {},
+  options: {
+    title?: string;
+    x?: number;
+    y?: number;
+    w?: number;
+    design?: { width: number; height: number };
+    sourceUrl?: string;
+    media_json?: import('@parallel/shared').Version['media_json'];
+    source_version_id?: string;
+    at_sec?: number;
+  } = {},
 ) {
   return editCanvas(h, actor, 'place', (s) => {
-    const w = options.w ?? file.width,
-      height = (file.height * w) / file.width,
-      y = options.y ?? 0;
-    const x = options.x ?? emptyRight(h, { x: 0, y, w, h: height, rotation: 0 });
-    const item = create(s, { kind: 'image', x, y, w, h: height, data_json: { name: options.title ?? '圖片' } });
+    const source = options.source_version_id
+      ? h.db
+          .prepare(
+            'SELECT i.*,v.mime,v.media_json FROM versions v JOIN items i ON i.id=v.item_id WHERE v.id=? AND i.archived_at IS NULL',
+          )
+          .get(options.source_version_id)
+      : undefined;
+    if (options.source_version_id && !source) fail(400, '找不到來源版本');
+    const original = source ? liveItem(h, String(source.id)) : undefined;
+    const sourceKind =
+      original && source
+        ? mediaKind(original, {
+            mime: String(source.mime),
+            media_json: source.media_json ? JSON.parse(String(source.media_json)) : null,
+          })
+        : undefined;
+    if (sourceKind && (sourceKind === 'image' || file.mime !== 'image/png')) fail(400, '定格需要媒體來源和 PNG 圖片');
+    if (options.at_sec !== undefined && sourceKind !== 'video') fail(400, '只有影片定格能指定時間');
+    const design = options.design ?? file,
+      w = options.w ?? design.width,
+      height = (design.height * w) / design.width;
+    const y = original?.y ?? options.y ?? 0,
+      x = original
+        ? original.x + original.w + 24
+        : (options.x ?? emptyRight(h, { x: 0, y, w, h: height, rotation: 0 }));
+    const kind = itemMediaKind(file.mime);
+    const item = create(s, {
+      kind,
+      x,
+      y,
+      w,
+      h: height,
+      data_json: {
+        name: original ? `${titleOf(original)} 定格` : (options.title ?? '圖片'),
+      },
+    });
     const version = writeVersion(
       s,
       item,
@@ -115,13 +157,28 @@ export function placeItem(
         parent_version_id: null,
         blob_sha: file.sha,
         mime: file.mime,
-        width: file.width,
-        height: file.height,
+        width: design.width,
+        height: design.height,
         source_tool: null,
-        gen_meta_json: options.sourceUrl ? { source_url: options.sourceUrl } : null,
+        gen_meta_json: options.sourceUrl
+          ? { source_url: options.sourceUrl }
+          : options.source_version_id
+            ? {
+                frame_from: {
+                  kind: sourceKind!,
+                  at_sec: options.at_sec ?? 0,
+                },
+              }
+            : null,
+        media_json: options.media_json ?? null,
       },
       true,
     );
+    if (options.source_version_id) {
+      s.h.db
+        .prepare('INSERT INTO lineage(child_version_id,source_version_id,relation) VALUES(?,?,?)')
+        .run(version.id, options.source_version_id, 'frame_from');
+    }
     s.description = { kind: 'place', item };
     return { item: { ...item, current_version_id: version.id }, version };
   });

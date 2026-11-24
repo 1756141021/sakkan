@@ -1,5 +1,5 @@
 import { listLayers } from '../db/layer-records.js';
-import { titleOf, type Item } from '@parallel/shared';
+import { mediaKind, titleOf, type Item } from '@parallel/shared';
 import { liveItem } from '../db/item-writes.js';
 import { versions } from '../db/records.js';
 import { operating } from '../db/runtime.js';
@@ -19,7 +19,7 @@ export function listCanvas(h: WorkHandle) {
       annotations AS (SELECT parent_id,count(*) n FROM items WHERE kind='stroke' AND archived_at IS NULL GROUP BY parent_id),
       feedback AS (SELECT s.item_id,count(DISTINCT m.id) n FROM selections s JOIN messages m ON m.id=s.message_id
         WHERE m.role='user' AND m.status IN ('queued','claimed') GROUP BY s.item_id)
-    SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,
+    SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,v.mime,v.media_json,
       vc.n versions,l.n layers,a.n annotations,f.n feedback FROM items i
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN version_counts vc ON vc.item_id=i.id
     LEFT JOIN layers l ON l.base_version_id=i.current_version_id LEFT JOIN annotations a ON a.parent_id=i.id LEFT JOIN feedback f ON f.item_id=i.id
@@ -30,11 +30,17 @@ export function listCanvas(h: WorkHandle) {
     rows
       .map((row) => {
         const name = titleOf({ kind: row.kind as Item['kind'], data_json: JSON.parse(String(row.data_json)) });
+        const kind = row.mime
+          ? mediaKind(
+              { kind: String(row.kind) },
+              { mime: String(row.mime), media_json: row.media_json ? JSON.parse(String(row.media_json)) : null },
+            )
+          : row.kind;
         const flags =
           [row.locked && 'locked', operating(h, String(row.id)) && 'operating', row.new_by && 'new']
             .filter(Boolean)
             .join(',') || '-';
-        return `${row.id} ${row.kind} ${shortTitle(name)} v=${row.num ?? '-'}/${row.versions ?? 0} xywh=${[row.x, row.y, row.w, row.h].map(numberText).join(',')} z=${row.z} group=${row.parent_id ?? '-'} layers=${row.layers ?? 0} marks=${row.annotations ?? 0} flags=${flags} feedback=${row.feedback ?? 0}`;
+        return `${row.id} ${kind} ${shortTitle(name)} v=${row.num ?? '-'}/${row.versions ?? 0} xywh=${[row.x, row.y, row.w, row.h].map(numberText).join(',')} z=${row.z} group=${row.parent_id ?? '-'} layers=${row.layers ?? 0} marks=${row.annotations ?? 0} flags=${flags} feedback=${row.feedback ?? 0}`;
       })
       .join('\n') || 'Canvas is empty.'
   );

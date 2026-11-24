@@ -1,5 +1,14 @@
 import { ulid } from 'ulid';
-import { visibleLayers, compositeParts, between, imageLayerSchema, type Actor, type Item } from '@parallel/shared';
+import { inspectMedia } from '../blobs/media.js';
+import {
+  mediaKind,
+  visibleLayers,
+  compositeParts,
+  between,
+  imageLayerSchema,
+  type Actor,
+  type Item,
+} from '@parallel/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail, localClock } from '../works/paths.js';
 import { putFile, filePath, fileRecord } from '../blobs/store.js';
@@ -34,9 +43,24 @@ export async function addLayer(
   region?: Region,
 ) {
   authorize(h, actor, 'edit');
-  const original = liveItem(h, id),
-    path = basePath(h, original);
-  const bytes = await normalizeLayer(await load(), path, region);
+  const original = liveItem(h, id);
+  const media = original.current_version_id
+    ? h.db.prepare('SELECT mime,media_json FROM versions WHERE id=?').get(original.current_version_id)
+    : undefined;
+  if (
+    original.kind !== 'image' ||
+    !media ||
+    mediaKind(original, {
+      mime: String(media.mime),
+      media_json: media.media_json ? JSON.parse(String(media.media_json)) : null,
+    }) !== 'image'
+  )
+    fail(400, '這種媒體不能加圖層');
+
+  const path = basePath(h, original);
+  const candidate = await load();
+  if (mediaKind(original, await inspectMedia(candidate)) !== 'image') fail(400, '這種媒體不能加圖層');
+  const bytes = await normalizeLayer(candidate, path, region);
   const file = await putFile(h, bytes, { kind: 'layer', clock: localClock() });
   return editCanvas(h, actor, 'edit', (s) => {
     const target = contentTarget(s, current(h, original));

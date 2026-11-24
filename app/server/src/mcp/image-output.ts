@@ -1,7 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { renderLayers, regionPixels, type Region } from '../blobs/layer-image.js';
 import { listLayers } from '../db/layer-records.js';
-import { visibleLayers, type FileRecord } from '@parallel/shared';
+import { mediaKind, visibleLayers, type FileRecord } from '@parallel/shared';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { liveItem } from '../db/item-writes.js';
 import type { WorkHandle } from '../works/catalog.js';
@@ -16,10 +17,13 @@ export async function imageContent(
   region?: Region,
   annotate?: string,
   versionId?: string,
+  png = false,
 ) {
   const path = filePath(h, file);
   const layers = versionId ? visibleLayers(listLayers(h, versionId)) : [];
-  const image = sharp(layers.length ? await renderLayers(h, path, layers) : path).autoOrient();
+  const image = sharp(layers.length ? await renderLayers(h, path, layers) : await readFile(path), {
+    pages: 1,
+  }).autoOrient();
   const {
     autoOrient: { width, height },
   } = await image.metadata();
@@ -31,8 +35,8 @@ export async function imageContent(
   image.resize(outputWidth, outputHeight, { fit: 'fill' });
   const svg = annotate && overlay(h, annotate, { width, height }, box, outputWidth, outputHeight);
   if (svg) image.composite([{ input: svg }]);
-  const bytes = await image.webp().toBuffer();
-  return { type: 'image' as const, mimeType: 'image/webp', data: bytes.toString('base64') };
+  const bytes = await (png ? image.png() : image.webp()).toBuffer();
+  return { type: 'image' as const, mimeType: png ? 'image/png' : 'image/webp', data: bytes.toString('base64') };
 }
 export async function viewImage(
   h: WorkHandle,
@@ -43,17 +47,32 @@ export async function viewImage(
   annotations?: boolean,
 ) {
   const item = liveItem(h, itemId);
-  if (item.kind !== 'image') fail(400, '只有圖片可以查看原圖');
+  if (!['image', 'video', 'html'].includes(item.kind)) fail(400, '只有圖片可以查看原圖');
   const key = typeof version === 'number' ? 'num' : 'id';
   const row =
     h.db
-      .prepare(`SELECT id,blob_sha,num FROM versions WHERE item_id=? AND ${key}=?`)
+      .prepare(`SELECT id,blob_sha,num,poster_sha,media_json,mime FROM versions WHERE item_id=? AND ${key}=?`)
       .get(itemId, version ?? item.current_version_id) ?? fail(404, '找不到這張圖的版本');
   const file = fileRecord(h, String(row.blob_sha));
+  const meta = row.media_json ? JSON.parse(String(row.media_json)) : null,
+    kind = mediaKind(item, { mime: file.mime, media_json: meta });
+  const caption = {
+    item_id: itemId,
+    version: row.num,
+    path: filePath(h, file),
+    kind,
+    ...(kind === 'animated' ? { frames: meta.frames, frame: 0 } : {}),
+  };
+  if (kind === 'video' || kind === 'html')
+    return {
+      content: row.poster_sha
+        ? [text(caption), await imageContent(h, fileRecord(h, String(row.poster_sha)), maxSize, region)]
+        : [text({ ...caption, note: '尚無預覽圖' })],
+    };
   return {
     content: [
-      text({ item_id: itemId, version: row.num, path: filePath(h, file) }),
-      await imageContent(h, file, maxSize, region, annotations ? item.id : undefined, String(row.id)),
+      text(caption),
+      await imageContent(h, file, maxSize, region, annotations ? item.id : undefined, String(row.id), kind === 'svg'),
     ],
   };
 }

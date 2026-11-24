@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mediaContextSchema } from '../media.js';
 import { MESSAGE_STATUSES, SELECTION_KINDS } from '../constants.js';
 import { id, label, normRect, sha, timestamp, timestamps, worldRect } from './common.js';
 
@@ -44,6 +45,7 @@ export const selectionSchema = z.strictObject({
   version_num: z.int().positive().nullable(),
   world_rect_json: worldRect,
   norm_rect_json: normRect.nullable(),
+  context_json: mediaContextSchema.nullable().optional(),
   screenshot_blob: sha,
   image_refs_json: z.array(label),
 });

@@ -29,7 +29,10 @@ local.addSubnet('2002::', 16, 'ipv6');
 local.addSubnet('2001::', 32, 'ipv6');
 
 // Pin the actual socket to a checked DNS result and recheck every redirect.
-export async function download(raw: string, redirects = 0): Promise<{ bytes: Buffer; name: string; mime: string }> {
+export async function download(
+  raw: string,
+  redirects = 0,
+): Promise<{ stream: import('node:stream').Readable; name: string; mime: string }> {
   const url = new URL(raw);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || redirects > 4)
     fail(400, '圖片網址無效');
@@ -61,19 +64,8 @@ export async function download(raw: string, redirects = 0): Promise<{ bytes: Buf
     response.destroy();
     fail(400, '圖片下載失敗');
   }
-  const chunks: Buffer[] = [];
-  let length = 0;
-  try {
-    for await (const chunk of response) {
-      length += chunk.length;
-      if (length > maxBytes) fail(413, '圖片太大');
-      chunks.push(chunk);
-    }
-  } finally {
-    response.destroy();
-  }
   return {
-    bytes: Buffer.concat(chunks),
+    stream: response,
     name: decodeURIComponent(posix.basename(url.pathname)) || '圖片',
     mime: String(response.headers['content-type'] || 'image/png'),
   };

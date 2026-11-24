@@ -58,6 +58,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    INSERT INTO events(type,payload_json,created_at) SELECT 'snapshot.reset','{}',strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE changes()>0;`,
   `CREATE TABLE IF NOT EXISTS terminal_state(session_id TEXT PRIMARY KEY REFERENCES sessions, deadline INTEGER NOT NULL DEFAULT 0,
    provisional INTEGER NOT NULL DEFAULT 0, heartbeat INTEGER NOT NULL DEFAULT 0, cursor TEXT, message_ids_json TEXT, reply_count INTEGER);`,
+  ``,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
@@ -82,6 +83,20 @@ export function openDb(path: string) {
       if (version > migrations.length) throw new Error('作品資料庫的版本較新，請更新 Parallel');
       for (let i = version; i < migrations.length; i++) {
         db.exec(migrations[i]);
+        if (i === migrations.length - 1) {
+          const columns = (table: string) =>
+            new Set(
+              db
+                .prepare(`PRAGMA table_info(${table})`)
+                .all()
+                .map((row) => String(row.name)),
+            );
+          if (!columns('versions').has('poster_sha'))
+            db.exec('ALTER TABLE versions ADD COLUMN poster_sha TEXT REFERENCES files');
+          if (!columns('versions').has('media_json')) db.exec('ALTER TABLE versions ADD COLUMN media_json TEXT');
+          if (!columns('selections').has('context_json'))
+            db.exec('ALTER TABLE selections ADD COLUMN context_json TEXT');
+        }
         db.prepare('INSERT INTO schema_version VALUES(?)').run(i + 1);
       }
     });

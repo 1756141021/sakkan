@@ -355,7 +355,16 @@ function summary({ created_at: _, updated_at: __, archived_at: ___, work_id: ___
   return {
     ...t,
     current_version: v
-      ? { blob_sha: v.blob_sha, num: v.num, mime: v.mime, width: v.width, height: v.height, created_by: v.created_by }
+      ? {
+          blob_sha: v.blob_sha,
+          num: v.num,
+          mime: v.mime,
+          width: v.width,
+          height: v.height,
+          poster_sha: v.poster_sha,
+          media_json: v.media_json,
+          created_by: v.created_by,
+        }
       : null,
   };
 }

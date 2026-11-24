@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { type Readable } from 'node:stream';
+import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
+import { stageFile } from './stage.js';
+import { singlePage, stagePage } from './pages.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
-import { THUMB_SIZES, fileSchema, type FileRecord } from '@parallel/shared';
-import { insert, now } from '../db/records.js';
-import { directPath, diskName, fail, type ImageName } from '../works/paths.js';
+import { THUMB_SIZES, fileSchema, versionSchema, type FileRecord } from '@parallel/shared';
+import { insert, now, decode } from '../db/records.js';
+import { mutation } from '../db/events.js';
+import { directPath, diskName, fail, localClock, type ImageName } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 
 export const imagePixelLimit = 80_000_000;
@@ -25,7 +31,7 @@ export function filePath(h: WorkHandle, file: FileRecord) {
 }
 export function storedPath(h: WorkHandle, relative: string) {
   const parts = relative.split(/[\\/]/);
-  if (parts.length !== 2 || !['images', 'selections'].includes(parts[0])) fail(400, '圖片路徑無效');
+  if (parts.length !== 2 || !['images', 'selections', 'pages'].includes(parts[0])) fail(400, '圖片路徑無效');
   return directPath(directPath(h.dir, parts[0]), parts[1]);
 }
 type ImageMetadata = Awaited<ReturnType<typeof inspectImage>>;
@@ -49,7 +55,54 @@ export async function cleanScreenshot(input: Buffer) {
   return { bytes, meta };
 }
 export type PendingFiles = Map<string, string>;
+type Staged = Awaited<ReturnType<typeof stageFile>>;
+export type MediaSource =
+  { stream: Readable; filename: string } | { directory: string } | { staged: Staged; filename: string };
+export async function stageUpload(h: WorkHandle, stream: Readable) {
+  const path = tempPath(join(h.dir, 'upload'));
+  try {
+    return await stageFile(stream, path, maxVideoBytes);
+  } catch (e) {
+    rmSync(path, { force: true });
+    throw e;
+  }
+}
+async function storeMedia(h: WorkHandle, input: MediaSource, name: ImageName, design?: { w?: number; h?: number }) {
+  let staged =
+    'directory' in input
+      ? await stagePage(h.dir, input.directory)
+      : 'staged' in input
+        ? input.staged
+        : await stageUpload(h, input.stream);
+  try {
+    const meta: DetectedMedia =
+      'directory' in input
+        ? { mime: 'text/html', width: 1280, height: 800, media_json: { csp_domains: [] } }
+        : await inspectMediaFile(staged.path, input.filename);
+    const page = meta.mime === 'text/html';
+    if (page) {
+      if (!('directory' in input)) staged = singlePage(h.dir, staged);
+      meta.width = design?.w ?? 1280;
+      meta.height = design?.h ?? 800;
+      name = { kind: 'page', clock: localClock() };
+    }
+    const ext =
+      Object.values(formats).find(([mime]) => mime === meta.mime)?.[1] ??
+      { 'video/mp4': 'mp4', 'video/webm': 'webm', 'image/svg+xml': 'svg', 'text/html': '' }[meta.mime] ??
+      fail(400, '格式無效');
+    const file = commitFile(h, staged, { ...meta, ext }, name, (dest) => renameSync(staged.path, dest));
+    return { file, meta };
+  } finally {
+    rmSync(staged.path, { recursive: true, force: true });
+  }
+}
 // Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
+export function putFile(
+  h: WorkHandle,
+  source: MediaSource,
+  name: ImageName,
+  design?: { w?: number; h?: number },
+): ReturnType<typeof storeMedia>;
 export function putFile(h: WorkHandle, buffer: Uint8Array, name: ImageName): Promise<FileRecord>;
 export function putFile(
   h: WorkHandle,
@@ -60,21 +113,36 @@ export function putFile(
 ): FileRecord;
 export function putFile(
   h: WorkHandle,
-  buffer: Uint8Array,
+  buffer: Uint8Array | MediaSource,
   name: ImageName,
-  meta?: ImageMetadata,
+  meta?: ImageMetadata | { w?: number; h?: number },
   pending?: PendingFiles,
-): Promise<FileRecord> | FileRecord {
-  if (!meta) return inspectImage(buffer).then((metadata) => storeImage(h, buffer, metadata, name));
-  return storeImage(h, buffer, meta, name, pending);
+) {
+  if (!(buffer instanceof Uint8Array)) return storeMedia(h, buffer, name, meta && !('mime' in meta) ? meta : undefined);
+  const save = (m: ImageMetadata) =>
+    commitFile(
+      h,
+      { sha: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.byteLength },
+      m,
+      name,
+      (dest) => writeFileSync(dest, buffer, { flag: 'wx' }),
+      pending,
+    );
+  return meta && 'mime' in meta ? save(meta) : inspectImage(buffer).then(save);
 }
-function storeImage(h: WorkHandle, buffer: Uint8Array, meta: ImageMetadata, name: ImageName, pending?: PendingFiles) {
-  const sha = createHash('sha256').update(buffer).digest('hex');
+function commitFile(
+  h: WorkHandle,
+  { sha, bytes }: { sha: string; bytes: number },
+  meta: ImageMetadata,
+  name: ImageName,
+  save: (dest: string) => void,
+  pending?: PendingFiles,
+) {
   const hit = h.db.prepare('SELECT * FROM files WHERE sha=?').get(sha);
   if (hit) return fileSchema.parse(hit);
-  const subdir = name.kind === 'selection' ? 'selections' : 'images';
+  const subdir = name.kind === 'selection' ? 'selections' : name.kind === 'page' ? 'pages' : 'images';
   const dir = directPath(h.dir, subdir);
-  if (subdir === 'selections') mkdirSync(dir, { recursive: true });
+  if (subdir !== 'images') mkdirSync(dir, { recursive: true });
   const input = { ...name, ext: meta.ext };
   let num = 1;
   let filename = diskName(input, num);
@@ -83,7 +151,7 @@ function storeImage(h: WorkHandle, buffer: Uint8Array, meta: ImageMetadata, name
     sha,
     rel_path: posix.join(subdir, filename),
     mime: meta.mime,
-    bytes: buffer.byteLength,
+    bytes,
     width: meta.width,
     height: meta.height,
     created_at: now(),
@@ -91,14 +159,32 @@ function storeImage(h: WorkHandle, buffer: Uint8Array, meta: ImageMetadata, name
   const path = directPath(dir, filename);
   const dest = pending ? tempPath(path) : path;
   pending?.set(path, dest);
-  writeFileSync(dest, buffer, { flag: 'wx' });
+  save(dest);
   try {
     insert(h.db, 'files', record);
   } catch (error) {
-    if (!pending) unlinkSync(path);
+    if (!pending) rmSync(path, { recursive: true, force: true });
     throw error;
   }
   return record;
+}
+export async function setPoster(h: WorkHandle, versionId: string, png: Uint8Array, itemId?: string) {
+  const row = h.db.prepare('SELECT * FROM versions WHERE id=?').get(versionId);
+  if (!row || (itemId && row.item_id !== itemId)) fail(404, '找不到版本');
+  if (!['video/mp4', 'video/webm', 'text/html'].includes(String(row.mime))) fail(400, '只有影片和網頁能設定預覽圖');
+  if (row.poster_sha) fail(409, '預覽圖已設定');
+  const metadata = await inspectImage(png);
+  if (metadata.mime !== 'image/png') fail(400, '預覽圖需要 PNG');
+  const file = await putFile(h, png, { kind: 'poster', clock: localClock() });
+  return mutation(h, (notify) => {
+    const changed = h.db
+      .prepare('UPDATE versions SET poster_sha=? WHERE id=? AND poster_sha IS NULL')
+      .run(file.sha, versionId);
+    if (!changed.changes) fail(409, '預覽圖已設定');
+    const updated = versionSchema.parse(decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(versionId)!));
+    notify({ type: 'version.updated', payload: updated });
+    return updated;
+  });
 }
 export class Thumbnails {
   private jobs = new Map<string, Promise<Buffer>>();
@@ -127,7 +213,7 @@ export class Thumbnails {
     if (this.active >= 4) await new Promise<void>((r) => this.waiting.push(r));
     else this.active++;
     try {
-      const data = await sharp(readFileSync(filePath(h, file)))
+      const data = await sharp(readFileSync(filePath(h, file)), { pages: 1 })
         .rotate()
         .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
         .webp()

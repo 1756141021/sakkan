@@ -21,6 +21,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('item.archived', itemSchema),
   event('item.restored', itemSchema),
   event('version.created', versionSchema),
+  event('version.updated', versionSchema),
   event('layer.created', imageLayerSchema),
   event('layer.updated', imageLayerSchema),
   event('layer.archived', imageLayerSchema),

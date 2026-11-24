@@ -11,6 +11,7 @@ import {
 import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { fileRecord } from '../blobs/store.js';
+
 import { getItem, insert, now, update } from './records.js';
 import { apply, type Changes, type Step } from './history.js';
 import { authorize } from './permissions.js';
@@ -108,13 +109,27 @@ export type VersionInput = RequestOf<'createVersion'>['body'];
 export function writeVersion(s: Step, item: Item, fields: VersionInput, initial = false, source?: string) {
   const { h, actor } = s;
   const { mime, width, height } = fileRecord(h, fields.blob_sha);
+  const previous = h.db
+    .prepare('SELECT media_json FROM versions WHERE blob_sha=? ORDER BY num DESC LIMIT 1')
+    .get(fields.blob_sha);
+  const known = previous?.media_json ? JSON.parse(String(previous.media_json)) : null;
+  const inspected =
+    mime === 'text/html'
+      ? fields.media_json && 'csp_domains' in fields.media_json
+        ? fields.media_json
+        : { csp_domains: [] }
+      : previous
+        ? known
+        : fields.media_json;
   if (fields.parent_version_id) validateLinks(h, item.id, { current_version_id: fields.parent_version_id });
   const num = Number(h.db.prepare('SELECT MAX(num) n FROM versions WHERE item_id=?').get(item.id)?.n ?? 0) + 1;
   const version = versionSchema.parse({
     ...fields,
     mime,
-    width,
-    height,
+    poster_sha: null,
+    media_json: inspected ?? null,
+    width: mime === 'text/html' ? fields.width : width,
+    height: mime === 'text/html' ? fields.height : height,
     id: ulid(),
     item_id: item.id,
     num,

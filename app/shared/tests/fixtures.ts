@@ -94,6 +94,8 @@ export const version: Version = {
   mime: 'image/png',
   width: 900,
   height: 600,
+  poster_sha: null,
+  media_json: null,
   source_tool: null,
   gen_meta_json: null,
   created_by: `subagent:${id}:painter`,

@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { join, isAbsolute } from 'node:path';
 import { writeFile, readFile } from 'node:fs/promises';
 import { ulid } from 'ulid';
@@ -48,12 +49,17 @@ test('SDK places paths and base64, lists six images and two layers, and reads cr
   const images: { item: Item; version: Version }[] = [];
   for (let i = 0; i < 6; i++) {
     const url = 'https://example.org/sun.png';
-    if (i === 2) vi.spyOn(remote, 'download').mockResolvedValueOnce({ bytes, name: 'sun.png', mime: 'image/png' });
+    if (i === 2)
+      vi.spyOn(remote, 'download').mockResolvedValueOnce({
+        stream: Readable.from([bytes]),
+        name: 'sun.png',
+        mime: 'image/png',
+      });
     const image = i === 0 ? { path } : i === 2 ? { url } : { base64: bytes.toString('base64'), mime: 'image/png' };
     images.push(
       json(
         await call('place_item', {
-          image,
+          media: image,
           x: (i % 3) * 96,
           y: Math.floor(i / 3) * 64,
           title: ['曙光', '正午', '林間', '暮色', '夜景', '月光'][i],
@@ -148,22 +154,22 @@ test('SDK refuses unauthorized or invalid imports and writes a new version to a 
   const actor = { id, agent_id: agent.id };
   const image = { base64: (await png(60, 40, 'red')).toString('base64'), mime: 'image/png' };
   await f.success('patchAgent', actor, { permission: 'view' });
-  expect(firstText(await call('place_item', { image }, true))).toBe('這個 agent 的權限是只能看');
+  expect(firstText(await call('place_item', { media: image }, true))).toBe('這個 agent 的權限是只能看');
   expect(f.works.get(id).db.prepare('SELECT count(*) n FROM files').get()?.n).toBe(0);
   await f.success('patchAgent', actor, { permission: 'edit' });
   const missing = { path: join(f.dir, 'unreadable.png') };
-  expect(firstText(await call('place_item', { image: missing }, true))).toContain('無法讀取');
+  expect(firstText(await call('place_item', { media: missing }, true))).toContain('無法讀取');
   await writeFile(missing.path, 'not image bytes');
-  expect(firstText(await call('place_item', { image: missing }, true))).toContain('圖片');
-  await call('place_item', { image: { ...image, ...missing } }, true);
-  expect(firstText(await call('place_item', { image: { url: 'http://127.0.0.1/p.png' } }, true))).toContain('公開網路');
-  const source = json(await call('place_item', { image, title: '立繪' }));
+  expect(firstText(await call('place_item', { media: missing }, true))).toContain('圖片');
+  await call('place_item', { media: { ...image, ...missing } }, true);
+  expect(firstText(await call('place_item', { media: { url: 'http://127.0.0.1/p.png' } }, true))).toContain('公開網路');
+  const source = json(await call('place_item', { media: image, title: '立繪' }));
   const item_id = source.item.id;
   await f.success('putPresence', { id }, { item_ids: [item_id] });
   const next = json(
     await call('add_version', {
       item_id,
-      image,
+      media: image,
       author: 'ink',
       parent_version_id: source.version.id,
       source_tool: 'painter',

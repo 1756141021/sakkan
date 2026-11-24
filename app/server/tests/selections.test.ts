@@ -153,7 +153,7 @@ test('URL upload records original URL alongside local image path for a non-image
   const { id, body } = await conversation(f);
   const url = 'https://example.org/image.png';
   vi.mocked(download).mockResolvedValueOnce({
-    bytes: await png(32, 32, '#555555'),
+    stream: (await import('node:stream')).Readable.from([await png(32, 32, '#555555')]),
     mime: 'image/png',
     name: 'image.png',
   });

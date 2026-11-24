@@ -1,44 +1,28 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, createReadStream } from 'node:fs';
 import { imageBackground, rest, type CanvasEvent } from '@parallel/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
 import { latest, mutation, replay } from '../db/events.js';
-import { addVersion, archiveItem, createItem, patchItem, placeItem } from '../db/canvas.js';
+import { addVersion, archiveItem, createItem, patchItem } from '../db/canvas.js';
 import { listLayers } from '../db/layer-records.js';
 import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
 import { putPresence, presenceConnection, markSeen } from '../db/runtime.js';
 import { getSettings, saveSettings } from '../works/settings.js';
-import { cover, filePath, fileRecord, putFile, Thumbnails } from '../blobs/store.js';
-import { download } from '../blobs/download.js';
+import { cover, filePath, fileRecord, putFile, setPoster, Thumbnails } from '../blobs/store.js';
+import { mediaUpload } from './media-upload.js';
 
 import { register } from './register.js';
 import { threadSummaries } from '../db/discussion.js';
-async function uploadBody(req: FastifyRequest) {
-  if (!req.isMultipart()) return req.body;
-  const data: Record<string, unknown> = {};
-  for await (const part of req.parts()) {
-    if (part.type === 'file') {
-      if (data.bytes || !['file', 'bytes'].includes(part.fieldname)) fail(400, '需要一張圖片');
-      data.bytes = await part.toBuffer();
-      data.mime = part.mimetype;
-      data.name = part.filename;
-    } else if (part.fieldname === 'kind' && !('kind' in data)) data.kind = part.value;
-    else fail(400, '上傳欄位無效');
-  }
-  data.kind ??= 'file';
-  if (data.kind === 'clipboard') delete data.name;
-  return data;
-}
 function snapshot(h: WorkHandle) {
   update(h.db, 'works', h.id, { opened_at: now() });
   const items = h.db
     .prepare(
       `SELECT i.id,i.parent_id,i.kind,i.x,i.y,i.w,i.h,i.rotation,i.z,i.hidden,i.locked,i.owner,i.new_by,i.new_at,i.current_version_id,i.data_json,i.rev,
-    CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height,'created_by',v.created_by) END current_version_json
+    CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height,'created_by',v.created_by,'poster_sha',v.poster_sha,'media_json',json(v.media_json)) END current_version_json
     FROM items i LEFT JOIN versions v ON i.current_version_id=v.id WHERE i.archived_at IS NULL ORDER BY i.z,i.id`,
     )
     .all()
@@ -151,32 +135,7 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
     register(app, name, ({ params }) =>
       archiveItem(works.get(params.id), 'user', params.item_id, name === 'archiveItem'),
     );
-  register(
-    app,
-    'upload',
-    async ({ params, body }) => {
-      const h = works.get(params.id);
-      h.pending++;
-      try {
-        const file = body.kind === 'url' ? await download(body.url) : body;
-        const name =
-          'name' in file
-            ? { kind: 'upload' as const, original: file.name }
-            : { kind: 'paste' as const, clock: localClock() };
-        const record = await putFile(h, file.bytes, name);
-        thumbs.enqueue(h, record);
-        const displayName = name.kind === 'paste' ? `貼上_${name.clock}` : name.original;
-        return placeItem(h, 'user', record, {
-          x: 0,
-          title: displayName,
-          sourceUrl: body.kind === 'url' ? body.url : undefined,
-        });
-      } finally {
-        h.pending--;
-      }
-    },
-    uploadBody,
-  );
+  mediaUpload(app, works, thumbs);
   register(
     app,
     'createVersion',
@@ -187,14 +146,41 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
     getItem(h.db, h.id, params.item_id);
     return versions(h.db, params.item_id);
   });
-  register(app, 'getBlob', ({ params }, reply) => {
+  register(app, 'putPoster', ({ params, body }) =>
+    setPoster(works.get(params.id), params.version_id, body, params.item_id),
+  );
+  register(app, 'getBlob', ({ params, headers }, reply) => {
     const h = works.get(params.id),
       f = fileRecord(h, params.sha);
-    reply.type(f.mime);
-    return readFileSync(filePath(h, f));
+    if (f.mime === 'text/html') fail(404, '網頁資料夾不提供此接口');
+    const path = filePath(h, f);
+    const range = /^bytes=(\d*)-(\d*)$/.exec(headers?.range ?? '');
+    reply.type(f.mime).header('Accept-Ranges', 'bytes');
+    if (f.mime === 'image/svg+xml')
+      reply.header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:`);
+    const size = f.bytes;
+    if (headers?.range && (!range || (!range[1] && !range[2]))) fail(416, 'Range 無效');
+    if (range) {
+      let start = Number(range[1] || 0);
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (!range[1] && range[2]) start = Math.max(0, size - Number(range[2]));
+      if (start > end || start >= size) fail(416, 'Range 無效');
+      reply
+        .code(206)
+        .header('Content-Range', `bytes ${start}-${end}/${size}`)
+        .header('Content-Length', String(end - start + 1));
+      return reply.send(createReadStream(path, { start, end }));
+    }
+    return reply.send(createReadStream(path));
   });
   register(app, 'getThumb', async ({ params }, reply) => {
     const h = works.get(params.id);
+    if (
+      h.db
+        .prepare("SELECT 1 FROM versions WHERE blob_sha=? AND mime IN ('video/mp4','video/webm','text/html')")
+        .get(params.sha)
+    )
+      fail(404, '請讀取預覽圖');
     reply.type('image/webp');
     return thumbs.get(h, fileRecord(h, params.sha), params.size);
   });

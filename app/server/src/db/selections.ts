@@ -13,11 +13,12 @@ function describe(h: WorkHandle, input: Input) {
     item = getItem(h.db, h.id, input.item_id);
     if (item.archived_at) fail(404, '選取的物件已封存');
   }
+  const isMedia = item && ['html', 'video', 'image'].includes(item.kind);
   const boundArea = input.kind === 'area' ? item : undefined;
   const clipped = boundArea ? intersection(boundArea, rect)?.clipped : undefined;
-  if (boundArea && (boundArea.kind !== 'image' || !clipped)) fail(400, '選區和指定的圖片沒有交集');
+  if (boundArea && (!isMedia || !clipped)) fail(400, '選區和指定的圖片沒有交集');
   const query = h.db.prepare(
-    `SELECT i.*,v.num,f.rel_path,v.gen_meta_json FROM items i JOIN versions v ON v.item_id=i.id JOIN files f ON f.sha=v.blob_sha WHERE i.id=? AND v.id=? AND i.kind='image'`,
+    `SELECT i.*,v.num,f.rel_path,v.gen_meta_json FROM items i JOIN versions v ON v.item_id=i.id JOIN files f ON f.sha=v.blob_sha WHERE i.id=? AND v.id=?`,
   );
   const refs = new Set<string>();
   const images = input.images.map(({ item_id, version_id }) => {
@@ -32,7 +33,7 @@ function describe(h: WorkHandle, input: Input) {
       id: item_id,
       version_id,
       num: Number(row.num),
-      title: titleOf({ kind: 'image', data_json: data.data_json }),
+      title: titleOf({ kind: row.kind as Item['kind'], data_json: data.data_json }),
       norm: item
         ? undefined
         : intersection(
@@ -43,7 +44,7 @@ function describe(h: WorkHandle, input: Input) {
   });
   const single = images.length === 1 && images[0].norm ? images[0] : undefined;
   const image = item ? images.find((i) => i.id === item.id) : single;
-  if (item?.kind === 'image' && item.current_version_id && !image) fail(400, '缺少選取的圖片版本');
+  if (isMedia && item?.current_version_id && !image) fail(400, '缺少選取的圖片版本');
   return {
     kind: input.kind,
     item_id: item?.id ?? single?.id ?? null,
@@ -51,7 +52,7 @@ function describe(h: WorkHandle, input: Input) {
     version_id: image?.version_id ?? null,
     version_num: image?.num ?? null,
     world_rect_json: rect,
-    norm_rect_json: clipped ?? (item?.kind === 'image' ? { x: 0, y: 0, w: 1, h: 1 } : (single?.norm ?? null)),
+    norm_rect_json: clipped ?? (isMedia ? { x: 0, y: 0, w: 1, h: 1 } : (single?.norm ?? null)),
     image_refs_json: [...refs],
   };
 }
@@ -77,6 +78,7 @@ export function saveSelections(
       ...fields,
       id: ulid(),
       message_id: messageId,
+      context_json: input.context ?? null,
       screenshot_blob: file.sha,
     });
     const { version_num, ...row } = selection;

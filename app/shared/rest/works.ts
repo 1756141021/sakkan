@@ -9,6 +9,8 @@ import { endpoint, idRequest, okResponse } from './base.js';
 
 const currentVersion = versionSchema.pick({
   blob_sha: true,
+  poster_sha: true,
+  media_json: true,
   mime: true,
   num: true,
   width: true,

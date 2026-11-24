@@ -1,4 +1,6 @@
 export * from './constants.js';
+export * from './bridge.js';
+export * from './media.js';
 export { layerChangesSchema, visibleLayers, compositeParts } from './image-layers.js';
 export { between } from './z-order.js';
 export { workFolderName } from './work-folder-name.js';
@@ -9,4 +11,5 @@ export { strokeDataSchema, type StrokeData } from './schemas/stroke.js';
 export * from './schemas/discussion.js';
 export * from './schemas/history.js';
 export * from './events.js';
+export { multipartMediaFields } from './rest/media.js';
 export * from './rest/index.js';

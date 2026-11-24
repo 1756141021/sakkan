@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { messageStatus, selectionSchema, THUMB_SIZES, agentStatusSchema, type Actor } from '@parallel/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail, agentReply } from '../db/discussion.js';
 import { claimMessages, resolveMessages } from '../db/feedback.js';
 import { setStatus } from '../db/runtime.js';
@@ -45,6 +46,7 @@ async function feedback(
         content.push(
           text({
             selection_id: s.id,
+            media: selectionMedia(h, s),
             item_id: s.item_id,
             norm_rect: s.norm_rect_json,
             version_id: s.version_id,

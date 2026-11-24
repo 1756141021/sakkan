@@ -9,6 +9,7 @@ const screenshot = z
   .refine((s) => z.base64().min(1).safeParse(s.slice(pngPrefix.length)).success);
 const selectionFields = selectionSchema.pick({ world_rect_json: true }).extend({
   screenshot,
+  context: selectionSchema.shape.context_json.unwrap().unwrap().optional(),
   images: z
     .array(z.strictObject({ item_id: threadSchema.shape.id, version_id: threadSchema.shape.id }))
     .refine((rows) => new Set(rows.map((r) => r.item_id)).size === rows.length),

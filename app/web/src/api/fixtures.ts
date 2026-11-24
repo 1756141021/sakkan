@@ -58,6 +58,8 @@ export function version(target: Item, sha: string, mime = 'image/svg+xml'): Vers
     mime,
     width: 640,
     height: 480,
+    poster_sha: null,
+    media_json: null,
     source_tool: null,
     gen_meta_json: null,
     created_by: 'user',

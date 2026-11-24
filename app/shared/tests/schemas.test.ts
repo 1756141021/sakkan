@@ -89,6 +89,7 @@ const payloads = {
   'item.archived': { ...f.item, archived_at: f.now },
   'item.restored': f.item,
   'version.created': f.version,
+  'version.updated': f.version,
   'layer.created': f.layer,
   'layer.updated': f.layer,
   'layer.archived': { ...f.layer, archived_at: f.now },

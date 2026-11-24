@@ -16,6 +16,7 @@ import { getItem, insert, now, update } from './records.js';
 import { authorize, type Action } from './permissions.js';
 
 import { applyLayer, type LayerChanges } from './layer-records.js';
+import { itemMediaKind } from '../blobs/media.js';
 export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev'> & Pick<Partial<Item>, 'archived_at'>;
 type Operation = { id: string; changes: Changes } | { id: string; layer: string; changes: LayerChanges };
 type Description = {
@@ -88,7 +89,11 @@ export function apply(
   changes: Changes & Pick<Partial<Item>, 'new_by' | 'new_at'>,
   notify: Notify,
 ) {
-  update(h.db, 'items', item.id, { ...changes, updated_at: now(), rev: item.rev + 1 });
+  const selected = changes.current_version_id
+    ? h.db.prepare('SELECT mime,media_json FROM versions WHERE id=?').get(changes.current_version_id)
+    : undefined;
+  const kind = selected ? itemMediaKind(String(selected.mime)) : undefined;
+  update(h.db, 'items', item.id, { ...changes, ...(kind ? { kind } : {}), updated_at: now(), rev: item.rev + 1 });
   const result = getItem(h.db, h.id, item.id);
   notify({
     type: changes.archived_at === undefined ? 'item.updated' : changes.archived_at ? 'item.archived' : 'item.restored',

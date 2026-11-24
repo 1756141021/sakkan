@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { filePath, fileRecord } from '../blobs/store.js';
+import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail } from '../db/discussion.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { AgentInput } from './adapter.js';
@@ -26,6 +27,7 @@ export async function turnInput(
       version_id: selection.version_id,
       normalized_rect: selection.norm_rect_json,
       originals: selection.image_refs_json,
+      media: selectionMedia(h, selection),
     });
   }
   return {

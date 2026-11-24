@@ -48,6 +48,7 @@ export function copy(s: Step, original: Item, x?: number, y = original.y, parent
         width: current.width,
         height: current.height,
         parent_version_id: null,
+        media_json: current.media_json,
         source_tool: current.source_tool,
         gen_meta_json: current.gen_meta_json,
       },
@@ -60,7 +61,7 @@ export function copy(s: Step, original: Item, x?: number, y = original.y, parent
 export function contentTarget(s: Step, item: Item) {
   const reason = protectedReason(s.h, s.actor, item);
   if (!reason) return { item };
-  if (s.actor === 'user' || item.kind !== 'image') fail(423, reason);
+  if (s.actor === 'user' || !['video', 'html', 'image'].includes(item.kind)) fail(423, reason);
   const parent = item.parent_id && getItem(s.h.db, s.h.id, item.parent_id);
   const duplicate = copy(
     s,

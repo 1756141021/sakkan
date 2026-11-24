@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mediaJsonSchema } from '../media.js';
 import { ITEM_KINDS, RELATIONS } from '../constants.js';
 import { actor, id, jsonObject, label, rev, sha, timestamp, timestamps } from './common.js';
 import { validateStrokeData } from './stroke.js';
@@ -38,6 +39,8 @@ export const versionSchema = z.strictObject({
   mime: label,
   width: z.int().positive().nullable(),
   height: z.int().positive().nullable(),
+  poster_sha: sha.nullable().default(null),
+  media_json: mediaJsonSchema.nullable().default(null),
   source_tool: label.nullable(),
   gen_meta_json: jsonObject.nullable(),
   created_by: actor,
