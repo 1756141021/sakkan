@@ -14,7 +14,13 @@ export function resolution(width: number, scale: number, dpr: number, focused: b
   const pixels = width * scale * dpr;
   return THUMB_SIZES.find((n) => pixels <= n) ?? (focused ? 'original' : THUMB_SIZES[1]);
 }
-export function visible(t: Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>, v: View, width: number, height: number) {
+export function visible(
+  t: Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>,
+  v: View,
+  width: number,
+  height: number,
+  margin = 50,
+) {
   const a = (t.rotation * Math.PI) / 180,
     c = Math.cos(a),
     s = Math.sin(a),
@@ -25,10 +31,10 @@ export function visible(t: Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>, v: Vi
   const x = t.x * v.scale + v.x,
     y = t.y * v.scale + v.y;
   return (
-    x + v.scale * Math.max(0, dx, ex, dx + ex) >= -50 &&
-    x + v.scale * Math.min(0, dx, ex, dx + ex) <= width + 50 &&
-    y + v.scale * Math.max(0, dy, ey, dy + ey) >= -50 &&
-    y + v.scale * Math.min(0, dy, ey, dy + ey) <= height + 50
+    x + v.scale * Math.max(0, dx, ex, dx + ex) > -margin &&
+    x + v.scale * Math.min(0, dx, ex, dx + ex) < width + margin &&
+    y + v.scale * Math.max(0, dy, ey, dy + ey) > -margin &&
+    y + v.scale * Math.min(0, dy, ey, dy + ey) < height + margin
   );
 }
 export { titleOf } from '@parallel/shared';

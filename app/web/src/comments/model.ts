@@ -1,5 +1,6 @@
 import { intersection } from '@parallel/shared';
 import type { Agent, Selection, Session, ThreadSummary } from '@parallel/shared';
+import { mediaTile } from '../canvas/media/session';
 import { resolution, titleOf, type Point, type Tile, type View } from '../canvas/geometry';
 
 export type Rect = Selection['world_rect_json'];
@@ -18,7 +19,7 @@ export function box(a: Point, b: Point): Rect {
 export { bounds } from '@parallel/shared';
 export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
   const hits = tiles.flatMap((t) => {
-    const hit = t.kind === 'image' && intersection(t, area);
+    const hit = mediaTile(t) && intersection(t, area);
     return hit ? [{ hit, t }] : [];
   });
   return hits.length
@@ -72,7 +73,7 @@ export function owner(mark: Mark, items: Tile[]) {
   if (mark.item_id) return items.find((t) => t.id === mark.item_id);
   const r = mark.world_rect_json;
   const hits = items.flatMap((t) => {
-    const hit = t.kind === 'image' && intersection(t, r);
+    const hit = mediaTile(t) && intersection(t, r);
     return hit ? [{ t, hit }] : [];
   });
   return hits.length === 1 && hits[0].hit.norm ? hits[0].t : undefined;

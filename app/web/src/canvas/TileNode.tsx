@@ -1,7 +1,9 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Konva from 'konva';
 import { Group, Rect } from 'react-konva';
-import { imageUrl, useImage } from './layerAssets';
+import { MediaPicture } from './media/MediaPicture';
+import { mediaKey, useMediaSession } from './media/session';
+import { MediaControls, MediaFlash } from './media/MediaControls';
 import { patch, run } from '../api/workspace';
 import { token } from '../ui/components';
 import { opacityOf, resolution, type Tile } from './geometry';
@@ -11,6 +13,7 @@ import { TileContent } from './TileContent';
 import { actorAgent } from '../api/agentView';
 import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
 import type { Stroke } from './pen/drawing';
+const noSubscribe = () => () => {};
 const colors = () => ({
   accent: token('accent'),
   soft: token('text-soft'),
@@ -46,7 +49,9 @@ interface TileProps {
   onScreen?: boolean;
   selectedMark?: boolean;
   operating?: (id: string | null) => void;
-  captureImage?: HTMLImageElement | null;
+  captureImage?: CanvasImageSource | null;
+  mediaVisible?: boolean;
+  animateMedia?: boolean;
   layers?: ImageLayer[];
   captureLayers?: Map<string, HTMLImageElement>;
   strokes?: Stroke[];
@@ -59,6 +64,8 @@ export const TileNode = memo(function TileNode({
   scale,
   selected,
   captureImage,
+  mediaVisible = false,
+  animateMedia = false,
   captureLayers,
   layers,
   agents,
@@ -73,10 +80,34 @@ export const TileNode = memo(function TileNode({
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
     [palette] = useState(colors);
-  const v = t.current_version,
-    quality = resolution(t.w, scale, devicePixelRatio, selected);
-  const preview = useImage(v && captureImage === undefined ? imageUrl(id, v.blob_sha, quality) : '');
-  const image = captureImage ?? preview;
+  const quality = resolution(t.w, scale, devicePixelRatio, selected);
+  const session = useMediaSession();
+  const key = mediaKey(t);
+  const active = useSyncExternalStore(
+    session?.state.subscribe ?? noSubscribe,
+    () => session?.state.getState().page?.key === key,
+  );
+  const timeline = useSyncExternalStore(session?.state.subscribe ?? noSubscribe, () => {
+    const video = session?.state.getState().videos.get(key);
+    return !!video && (video.playing || selected);
+  });
+  function syncPosition() {
+    const g = group.current,
+      s = shape.current;
+    if (!g || !s || !session || !t.current_version) return;
+    session.position(key, {
+      x: g.x(),
+      y: g.y(),
+      w: s.width() * s.scaleX(),
+      h: s.height() * s.scaleY(),
+      rotation: g.rotation(),
+    });
+  }
+  useEffect(() => {
+    if (!session) return;
+    session.position(key);
+    return () => session.position(key);
+  }, [key, session, t.x, t.y, t.w, t.h, t.rotation]);
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
   return (
@@ -89,7 +120,8 @@ export const TileNode = memo(function TileNode({
         y={t.y}
         rotation={t.rotation}
         opacity={opacityOf(t)}
-        draggable={!t.locked && !inking && captureImage === undefined}
+        draggable={!t.locked && !inking && !active && captureImage === undefined}
+        onDragMove={syncPosition}
         onDragStart={(e) => {
           operating?.(t.id);
           e.cancelBubble = true;
@@ -113,7 +145,10 @@ export const TileNode = memo(function TileNode({
           shadowOffsetY={18}
           shadowOpacity={noteColor ? 0 : 0.5}
           onTransformStart={() => operating?.(t.id)}
-          onTransform={() => previewResize(shape.current!, group.current!)}
+          onTransform={() => {
+            previewResize(shape.current!, group.current!);
+            syncPosition();
+          }}
           onTransformEnd={() => {
             operating?.(null);
             finishResize(id, t, shape.current!, group.current!);
@@ -121,14 +156,18 @@ export const TileNode = memo(function TileNode({
         />
         <TileContent
           t={t}
-          image={image}
+          picture={
+            <MediaPicture {...{ id, t, quality, scale, captureImage }} visible={mediaVisible} animated={animateMedia} />
+          }
           {...{ id, layers, captureLayers, quality }}
           strokes={strokes}
           draft={draft}
           noteAgent={noteAgent || undefined}
           font={palette.font}
           soft={palette.soft}
+          captionOffset={timeline ? 40 / scale : 0}
         />
+        {session && captureImage === undefined && <MediaFlash t={t} scale={scale} session={session} />}
         {badges?.length ? (
           <AgentBadge
             id={id}
@@ -141,7 +180,10 @@ export const TileNode = memo(function TileNode({
           />
         ) : null}
       </Group>
-      {selected && <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} />}
+      {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
+      {selected && !active && (
+        <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} />
+      )}
     </>
   );
 });

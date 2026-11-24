@@ -3,7 +3,9 @@ import { LayerPanel } from './LayerPanel';
 import { CanvasTiles } from './CanvasTiles';
 import { usePresence } from './usePresence';
 import { useAgentView } from '../api/agentView';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { MediaContext, MediaSession } from './media/session';
+import { MediaOverlay } from './media/MediaOverlay';
 import { Stage, Layer } from 'react-konva';
 import { useSpace } from '../api/workspace';
 import { DotGrid } from './DotGrid';
@@ -111,22 +113,32 @@ function Surface({ scene }: { scene: Scene }) {
   );
   const gesture = useContextGesture(drawing.tiles),
     list = useThreadList();
+  const [media] = useState(() => new MediaSession());
+  const tap = useRef<{ x: number; y: number } | null>(null);
   return (
-    <>
+    <MediaContext.Provider value={media}>
       <div
         className={
           'surface ' + (fading ? 'fading ' : '') + (surface.dragging ? 'dragging' : pen.active ? 'inking' : '')
         }
         onDoubleClick={(e) => {
           const at = { x: e.clientX, y: e.clientY };
+          if ((e.target as Element).closest('[data-media-overlay]')) return;
           if (e.button === 0 && stage.current && !stage.current.getIntersection(at)) list.show(at);
         }}
         onPointerDownCapture={(e) => {
+          if ((e.target as Element).closest('[data-media-overlay]')) return;
+          if (e.button === 0 || e.button === 2) tap.current = { x: e.clientX, y: e.clientY };
           gesture.down(e, stage.current);
           if (!e.isPropagationStopped()) pen.down(e, stage.current);
         }}
         onPointerMove={(e) => {
           if (!gesture.move(e) && !pen.move(e)) surface.move(e);
+        }}
+        onPointerUpCapture={(e) => {
+          const start = tap.current;
+          tap.current = null;
+          if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) < 6) media.closePage();
         }}
         onPointerUp={(e) => {
           gesture.up(e);
@@ -134,6 +146,7 @@ function Surface({ scene }: { scene: Scene }) {
           surface.end();
         }}
         onPointerCancel={() => {
+          tap.current = null;
           setOperating(null);
           gesture.cancel();
           pen.cancel();
@@ -156,6 +169,7 @@ function Surface({ scene }: { scene: Scene }) {
             />
           </Layer>
         </Stage>
+        <MediaOverlay {...{ id, view, selected }} tiles={drawing.tiles} session={media} />
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>
           把圖片拖進來，或按右鍵跟 agent 說話
         </span>
@@ -170,13 +184,13 @@ function Surface({ scene }: { scene: Scene }) {
       />
       <TextInput pen={pen} t={tile} view={view} />
       <Overlays scene={scene} drawing={drawing} t={tile} view={view} size={size} />
-    </>
+    </MediaContext.Provider>
   );
 }
 export function Canvas({ scene }: { scene: Scene }) {
   return (
     <PenProvider id={scene.work.id}>
-      <Surface scene={scene} />
+      <Surface key={scene.work.id} scene={scene} />
     </PenProvider>
   );
 }

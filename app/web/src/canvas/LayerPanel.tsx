@@ -10,6 +10,7 @@ import type { Size } from '../comments/model';
 import type { Scene, Tile, Point } from './geometry';
 import { imageUrl } from './layerAssets';
 import { useLayerPosition } from './layerPosition';
+import { isRaster } from './media/session';
 import './layers.css';
 type Props = {
   scene: Scene;
@@ -219,7 +220,7 @@ export function LayerPanel({
   const at = useSpace((s) => s.selectAt),
     view = useSpace((s) => s.view);
   const props =
-    t?.current_version && layers?.length
+    t?.current_version && isRaster(t) && layers?.length
       ? { scene, t, layers, size, at: at ?? { x: t.x * view.scale + view.x, y: t.y * view.scale + view.y }, preview }
       : null;
   const last = useRef<Props | null>(null),

@@ -9,7 +9,8 @@
 | 畫布操作 | `src/canvas/Canvas.tsx`、`pointer.ts` | 視窗裁切、平移縮放；`useContextGesture` 統一處理右鍵、加選及 Alt／Option 左鍵畫區；按圖片旋轉後的實際交集分區、排序並編號，框不到圖時保留畫布區域 |
 | 畫布快捷鍵 | `src/canvas/shortcuts.ts`、`src/main.tsx` | 選取後按 Delete 或 Backspace 封存；macOS 按 ⌘Z 復原、⌘⇧Z 重做，Windows 和 Linux 按 Ctrl+Z、Ctrl+Shift+Z。輸入文字時沿用原生編輯操作 |
 | 留言與對話 | `src/comments/Composer.tsx`、`AgentMenu.tsx`、`Bubble.tsx`、`Thread.tsx` | 在右鍵或畫區放開處選 agent 和 session，接著在該處留言；單一選擇、加選與叫回草稿時直接打開留言框。`state.ts` 按作品保留未送留言，`replyDraft.ts` 按 session 保留未送回覆，重新整理後清空。可拖動氣泡、回覆和標記已讀。`PanelHandle.tsx` 共用留言框與對話卡的把手；`ThreadList.tsx` 在雙擊空白處時列出串摘要，點一列讓氣泡移到中央並開啟對話；`ThreadFrame.tsx` 依 session 記住拖開的對話卡位置；`src/api/commentEvents.ts` 套用即時事件 |
-| 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`，載入原圖或 1600 縮圖後逐區匯出 PNG，不含背景和選取工具 |
+| 畫布媒體 | `src/canvas/media/` | 各媒體模組共用顯示和取格介面；雙擊影片播放或暫停，雙擊網頁進入沙盒，Esc 離開。編輯區的「定格成圖」將這一格存成旁邊的新物件。可拖進或貼上 MP4、WebM、SVG 和單一 HTML 檔。 |
+| 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`；取用目前媒體畫面和影片時間／動圖格數，逐區匯出 PNG，不含背景和選取工具 |
 | 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
 | 圖片內部圖層 | `src/canvas/LayerPanel.tsx`、`TileContent.tsx` | 選取有候選圖層的圖片，在游標旁開關、調透明度、排序、刪除和合成；畫布、封面與留言截圖使用目前版本的可見圖層。 |
 | 圖片標註 | `src/canvas/pen/` | `Brushes` 設定工具、顏色、粗細、文字底色、字級與各作品的顯示偏好；`usePenGesture` 建立圖片子物件；`Strokes` 在畫布和留言截圖使用相同的圖片比例座標 |

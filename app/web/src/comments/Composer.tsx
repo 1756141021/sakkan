@@ -1,5 +1,6 @@
 import { run } from '../api/workspace';
 import { Editor } from '../canvas/Editor';
+import { useMediaSession } from '../canvas/media/session';
 import type { Drawing } from '../canvas/pen/drawing';
 import type { Scene, Tile, View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
@@ -47,7 +48,8 @@ export function Composer({
   const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
   const anchor =
     draft?.frame ?? marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
-  const send = () => run(() => sendDraft(marks, artwork));
+  const media = useMediaSession();
+  const send = () => run(() => sendDraft(marks, artwork, media));
   return (
     <>
       {draft?.outlines.map((frame, i) => {

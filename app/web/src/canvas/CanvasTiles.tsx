@@ -3,6 +3,9 @@ import { intersection, type StrokeData } from '@parallel/shared';
 import type { Drawing } from './pen/drawing';
 import { visible, type View } from './geometry';
 import { NoteLinks } from './AgentNote';
+import { animationSlots } from './media/animated';
+import { mediaKey, tileMedia, useMediaSession } from './media/session';
+import { useStore } from 'zustand';
 import { TileNode } from './TileNode';
 import type { Size } from '../comments/model';
 interface Props {
@@ -15,7 +18,34 @@ interface Props {
   draft?: StrokeData;
   inking: boolean;
 }
-export function CanvasTiles({ id, view, size, drawing, selected, operating, draft, inking }: Props) {
+export function CanvasTiles(props: Props) {
+  const session = useMediaSession();
+  return session && <Tiles {...props} session={session} />;
+}
+function Tiles({
+  id,
+  view,
+  size,
+  drawing,
+  selected,
+  operating,
+  draft,
+  inking,
+  session,
+}: Props & { session: NonNullable<ReturnType<typeof useMediaSession>> }) {
+  const page = useStore(session.state, (s) => s.page?.key);
+  const onscreen = (t: (typeof drawing.tiles)[number]) => visible(t, view, size.width, size.height, 0);
+  const animated = new Set(
+    animationSlots(
+      drawing.tiles
+        .filter((t) => tileMedia(t) === 'animated')
+        .map((t) => ({
+          id: t.id,
+          visible: onscreen(t),
+          pixels: Math.max(t.w, t.h) * view.scale,
+        })),
+    ),
+  );
   const rect = {
     x: -view.x / view.scale,
     y: -view.y / view.scale,
@@ -26,7 +56,7 @@ export function CanvasTiles({ id, view, size, drawing, selected, operating, draf
     <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
       <NoteLinks tiles={drawing.tiles} agents={drawing.agents} />
       {drawing.tiles
-        .filter((t) => visible(t, view, size.width, size.height))
+        .filter((t) => page === mediaKey(t) || visible(t, view, size.width, size.height))
         .map((t) => {
           const focused = t.id === selected,
             badges = drawing.badges.get(t.id);
@@ -40,6 +70,8 @@ export function CanvasTiles({ id, view, size, drawing, selected, operating, draf
               agents={drawing.agents}
               operating={operating}
               badges={badges}
+              mediaVisible={onscreen(t)}
+              animateMedia={animated.has(t.id)}
               selectedMark={badges?.some((m) => m.id === selected)}
               onScreen={!!badges && !!intersection(t, rect)}
               strokes={drawing.strokes.get(t.id)}

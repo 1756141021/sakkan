@@ -2,11 +2,12 @@ import { ulid } from 'ulid';
 import { newSession, postMessage } from '../api/discussion';
 import { select, toast, useSpace } from '../api/workspace';
 import type { Drawing } from '../canvas/pen/drawing';
+import type { MediaSession } from '../canvas/media/session';
 import { captureSelections } from './capture';
 import { deletedMark, type Mark } from './model';
 import { editDraft, finishDraft, useComments } from './state';
 
-export async function sendDraft(marks: Mark[], drawing: Drawing) {
+export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSession | null) {
   const { draft, sending } = useComments.getState();
   if (!draft || !draft.target.agentId || !draft.text.trim() || sending) return;
   const id = draft.workId,
@@ -23,7 +24,7 @@ export async function sendDraft(marks: Mark[], drawing: Drawing) {
   try {
     let request = draft.pending;
     if (!request) {
-      const selections = await captureSelections(id, marks, drawing);
+      const selections = await captureSelections(id, marks, drawing, media);
       if (!active()) return;
       const session_id = draft.target.sessionId ?? (await newSession(id, agent_id)).id;
       if (!active()) return;

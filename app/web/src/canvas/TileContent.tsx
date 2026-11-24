@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Image as KImage, Text } from 'react-konva';
 import { imageUrl, useImage, type Quality } from './layerAssets';
 import { visibleLayers, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
@@ -13,7 +14,7 @@ function Overlay({ url, img, t, opacity }: { url: string; img?: HTMLImageElement
 }
 export function TileContent({
   t,
-  image,
+  picture,
   id,
   layers,
   captureLayers,
@@ -23,23 +24,25 @@ export function TileContent({
   noteAgent,
   font,
   soft,
+  captionOffset,
 }: {
   t: Tile;
   id: string;
   layers?: ImageLayer[];
   captureLayers?: Map<string, HTMLImageElement>;
   quality: Quality;
-  image?: HTMLImageElement;
+  picture: ReactNode;
   strokes?: Stroke[];
   draft?: StrokeData;
   noteAgent?: Agent;
   font: string;
   soft: string;
+  captionOffset: number;
 }) {
   const v = t.current_version;
   return (
     <>
-      {image && <KImage listening={false} image={image} width={t.w} height={t.h} cornerRadius={10} />}
+      {picture}
       {layers &&
         visibleLayers(layers).map((l) => (
           <Overlay
@@ -71,6 +74,7 @@ export function TileContent({
             name="caption"
             listening={false}
             y={t.h + 8}
+            offsetY={-captionOffset}
             text={titleOf(t) + (v ? `  ·  v${v.num}` : '')}
             fontSize={13}
             fontFamily={font}

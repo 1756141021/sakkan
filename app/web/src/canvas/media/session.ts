@@ -1,0 +1,68 @@
+import { createContext, useContext } from 'react';
+import { createStore } from 'zustand/vanilla';
+import { mediaKind } from '@parallel/shared';
+import type { Tile } from '../geometry';
+import { PlaybackLimit } from './video';
+import type { Frame } from './frames';
+
+export const tileMedia = (t: Tile) => mediaKind(t, t.current_version);
+export const mediaTile = (t?: Tile) => !!t && (t.kind === 'image' || t.kind === 'video' || t.kind === 'html');
+export const isRaster = (t: Tile) => mediaTile(t) && tileMedia(t) === 'image';
+export const mediaKey = (t: Tile) => `${t.id}:${t.current_version_id}`;
+
+export interface Transport {
+  duration: number;
+  time: number;
+  playing: boolean;
+  toggle: () => void;
+  seek: (time: number) => void;
+}
+interface Page {
+  key: string;
+  capture?: () => Promise<Frame | undefined>;
+  close?: () => Promise<void>;
+}
+export type TilePosition = Pick<Tile, 'x' | 'y' | 'w' | 'h' | 'rotation'>;
+export class MediaSession {
+  readonly frames = new Map<string, Frame>();
+  readonly playback = new PlaybackLimit();
+  readonly posterWork = new Set<string>();
+  readonly state = createStore(() => ({
+    videos: new Map<string, Transport>(),
+    positions: new Map<string, TilePosition>(),
+    page: null as Page | null,
+    flash: null as string | null,
+    pageFrames: new Map<string, Frame>(),
+  }));
+  private nextPage: string | null = null;
+  async openPage(key: string) {
+    const { page } = this.state.getState();
+    if (page?.key === key) return;
+    this.nextPage = key;
+    await page?.close?.();
+    if (this.nextPage === key) this.state.setState({ page: { key } });
+  }
+  closePage() {
+    this.nextPage = null;
+    void this.state.getState().page?.close?.();
+  }
+  rememberPageFrame(key: string, frame: Frame) {
+    this.state.setState((s) => ({ pageFrames: new Map(s.pageFrames).set(key, frame) }));
+  }
+  video(key: string, transport?: Transport) {
+    const videos = new Map(this.state.getState().videos);
+    if (transport) videos.set(key, transport);
+    else videos.delete(key);
+    this.state.setState({ videos });
+  }
+  position(key: string, position?: TilePosition) {
+    const previous = this.state.getState().positions;
+    if (!position && !previous.has(key)) return;
+    const positions = new Map(previous);
+    if (position) positions.set(key, position);
+    else positions.delete(key);
+    this.state.setState({ positions });
+  }
+}
+export const MediaContext = createContext<MediaSession | null>(null);
+export const useMediaSession = () => useContext(MediaContext);

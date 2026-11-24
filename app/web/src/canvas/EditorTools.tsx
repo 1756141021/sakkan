@@ -3,6 +3,7 @@ import { IconButton } from '../ui/components';
 import { remove, run } from '../api/workspace';
 import type { Scene, Tile } from './geometry';
 import { duplicate, step, update } from './actions';
+import { FreezeButton } from './media/MediaControls';
 export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
   return (
     <div className="tools">
@@ -32,6 +33,7 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
       />
       <IconButton icon={Crop} label="裁切" disabled />
       <IconButton icon={Copy} label="複製" onClick={() => run(() => duplicate(scene, t))} />
+      <FreezeButton id={scene.work.id} t={t} />
       <IconButton
         icon={Trash2}
         className="danger"

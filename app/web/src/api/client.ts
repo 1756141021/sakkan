@@ -10,6 +10,32 @@ import {
 
 import { ApiError } from './apiError';
 const mock = import.meta.env.VITE_CANVAS_MOCK === '1' ? await import('./mock') : null;
+type Upload = Exclude<RequestOf<'upload'>['body'], { kind: 'url' }>;
+type FrameFields = Pick<Upload, 'source_version_id' | 'at_sec'>;
+function uploadForm(file: Blob, name: string, kind: Upload['kind'], fields: FrameFields) {
+  const form = new FormData();
+  form.set('kind', kind);
+  if (fields.source_version_id !== undefined) form.set('source_version_id', fields.source_version_id);
+  if (fields.at_sec !== undefined) form.set('at_sec', String(fields.at_sec));
+  form.set('bytes', file, name);
+  return form;
+}
+export async function uploadFile(id: string, file: File, clipboard: boolean, fields: FrameFields = {}) {
+  const kind = clipboard ? 'clipboard' : 'file';
+  if (mock) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const body = { ...fields, bytes, mime: file.type };
+    return api('upload', {
+      params: { id },
+      body: clipboard ? { ...body, kind: 'clipboard' } : { ...body, kind: 'file', name: file.name },
+    });
+  }
+  const response = await fetch(route('upload', { id }), {
+    method: 'POST',
+    body: uploadForm(file, file.name, kind, fields),
+  });
+  return parseResponse('upload', response);
+}
 export function route(key: Endpoint, params: Record<string, string | number> = {}) {
   return rest[key].path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]));
 }
@@ -38,10 +64,12 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
     } else if (key === 'upload' && 'kind' in b && b.kind !== 'url') {
       const { body: b } = rest.upload.request.parse(request);
       if (b.kind === 'url') throw Error('無效的檔案');
-      const form = new FormData();
-      form.set('kind', b.kind);
-      form.set('bytes', new Blob([new Uint8Array(b.bytes)], { type: b.mime }), 'name' in b ? b.name : 'clipboard.png');
-      body = form;
+      body = uploadForm(
+        new Blob([new Uint8Array(b.bytes)], { type: b.mime }),
+        'name' in b ? b.name : 'clipboard.png',
+        b.kind,
+        b,
+      );
     } else {
       body = JSON.stringify(b);
       headers['Content-Type'] = 'application/json';
@@ -53,6 +81,9 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
     body,
     keepalive,
   });
+  return parseResponse(key, response);
+}
+async function parseResponse<K extends Endpoint>(key: K, response: Response): Promise<ResponseOf<K>> {
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
     throw new ApiError(
@@ -62,7 +93,7 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
       detail.conflict_id,
     );
   }
-  return endpoint.response.parse(await response.json()) as ResponseOf<K>;
+  return rest[key].response.parse(await response.json()) as ResponseOf<K>;
 }
 export function events(id: string, initial: number, receive: (event: CanvasEvent) => void) {
   if (mock) return mock.listen(id, receive);

@@ -7,6 +7,7 @@ import { useComments } from '../../comments/state';
 import type { Point, Tile } from '../geometry';
 import { appendPoint, imagePoint, naturalSize, simplifyPen } from './geometry';
 import { usePen } from './settings';
+import { mediaTile } from '../media/session';
 import { fontRatio } from './textStyle';
 
 type Moving = { pointer: number; tile: Tile; data: Exclude<StrokeData, { tool: 'text' }> };
@@ -28,7 +29,7 @@ export function usePenGesture(id: string, tile?: Tile) {
   const moving = useRef<Moving | null>(null),
     [draft, setDraft] = useState<Pick<Moving, 'tile' | 'data'>>(),
     [label, setLabel] = useState<Label | null>(null);
-  const active = !!tool && show && tile?.kind === 'image' && !tile.locked && !tile.hidden;
+  const active = !!tool && show && tile && mediaTile(tile) && !tile.locked && !tile.hidden;
   const cancel = () => {
     moving.current = null;
     setDraft(undefined);

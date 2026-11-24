@@ -1,9 +1,25 @@
 import { useEffect, type DragEvent, type RefObject } from 'react';
 import { run, upload, useSpace } from '../api/workspace';
 import { world, type Point } from './geometry';
+const known = new Map([
+  ['mp4', 'video/mp4'],
+  ['webm', 'video/webm'],
+  ['svg', 'image/svg+xml'],
+  ['html', 'text/html'],
+  ['htm', 'text/html'],
+]);
+export function uploadMime({ name, type }: Pick<File, 'name' | 'type'>) {
+  return (
+    known.get(name.split('.').at(-1)?.toLowerCase() ?? '') ??
+    (type.startsWith('image/') || [...known.values()].includes(type) ? type : '')
+  );
+}
 export function useImageDrop(id: string, mouse: RefObject<Point>) {
   function place(transfer: DataTransfer | null, point: Point, clipboard: boolean) {
-    const files = [...(transfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(transfer?.files ?? [])].flatMap((file) => {
+      const mime = uploadMime(file);
+      return !mime ? [] : [mime === file.type ? file : new File([file], file.name, { type: mime })];
+    });
     if (!files.length) return false;
     const origin = world(point, useSpace.getState().view);
     run(async () => {

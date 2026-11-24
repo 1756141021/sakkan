@@ -15,6 +15,8 @@
   --tag-bg: rgba(127, 178, 255, 0.16);
   --tag-text: #cfe0ff;
   --mark-text: #0c1a33;
+  --media-hint-ink: #0b1733;
+  --media-track: rgba(255, 255, 255, 0.15);
   --bubble-bg: #1b1d22;
   --bubble-line: rgba(255, 255, 255, 0.12);
   --bubble-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);

@@ -9,14 +9,29 @@ import { TileNode } from '../canvas/TileNode';
 import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
 import { captureSource, captureSize, type Mark } from './model';
-async function source(id: string, t: Tile, sx: number, sy: number, layers: ImageLayer[] = []) {
+import { mediaFrame } from '../canvas/media/MediaPicture';
+import { selectionMedia, type Frame } from '../canvas/media/frames';
+import type { MediaSession } from '../canvas/media/session';
+async function source(
+  id: string,
+  t: Tile,
+  sx: number,
+  sy: number,
+  frame: Frame | undefined,
+  layers: ImageLayer[] = [],
+) {
   const size = captureSource(t, sx, sy),
     load = (sha: string) => loadImage(imageUrl(id, sha, size));
-  const base = t.current_version ? await load(t.current_version.blob_sha) : null;
+  const base = frame?.image ?? null;
   const overlays = await Promise.all(visibleLayers(layers).map(async (l) => [l.id, await load(l.blob_sha)] as const));
   return { captureImage: base, captureLayers: new Map(overlays), layers };
 }
-async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents, stacks }: Drawing) {
+async function capture(
+  id: string,
+  mark: Mark,
+  { tiles: ordered, strokes, agents, stacks }: Drawing,
+  session?: MediaSession | null,
+) {
   const r = mark.world_rect_json,
     { width, height } = captureSize(r, ordered);
   const sx = width / r.w,
@@ -24,6 +39,7 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents
   const tiles = ordered.filter(
     (t) => intersection(t, r) || t.id === mark.item_id || strokes.get(t.id)?.some((s) => s.id === mark.item_id),
   );
+  const frames = new Map<string, Pick<Frame, 'context'>>();
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -35,7 +51,16 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents
   try {
     for (let i = 0; i < tiles.length; i += batchSize) {
       const batch = tiles.slice(i, i + batchSize);
-      const imgs = await Promise.all(batch.map((t) => source(id, t, sx, sy, stacks.get(t.id))));
+      const imgs = await Promise.all(
+        batch.map(async (t) => {
+          const frame = await mediaFrame(
+            { id, t, quality: captureSource(t, sx, sy), width: t.w * sx, height: t.h * sy },
+            session,
+          );
+          if (frame?.context) frames.set(t.id, { context: frame.context });
+          return source(id, t, sx, sy, frame, stacks.get(t.id));
+        }),
+      );
       flushSync(() =>
         root.render(
           <Stage ref={ref} width={width} height={height}>
@@ -67,23 +92,16 @@ async function capture(id: string, mark: Mark, { tiles: ordered, strokes, agents
     return {
       world_rect_json: r,
       screenshot: canvas.toDataURL('image/png'),
-      images: tiles.flatMap((t) =>
-        t.kind === 'image' &&
-        t.current_version &&
-        t.current_version_id &&
-        (mark.kind !== 'area' || !mark.item_id || mark.item_id === t.id)
-          ? [{ item_id: t.id, version_id: t.current_version_id }]
-          : [],
-      ),
+      ...selectionMedia(tiles, frames, mark),
     };
   } finally {
     root.unmount();
   }
 }
-export async function captureSelections(id: string, marks: Mark[], drawing: Drawing) {
+export async function captureSelections(id: string, marks: Mark[], drawing: Drawing, session?: MediaSession | null) {
   const selections: RequestOf<'createMessage'>['body']['selections'] = [];
   for (const m of marks) {
-    const fields = await capture(id, m, drawing);
+    const fields = await capture(id, m, drawing, session);
     selections.push(
       m.kind === 'element'
         ? { ...fields, kind: 'element', item_id: m.item_id! }

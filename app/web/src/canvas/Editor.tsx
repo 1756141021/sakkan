@@ -3,6 +3,7 @@ import type { Version } from '@parallel/shared';
 import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';
+import { mediaTile } from './media/session';
 import { EditorTools } from './EditorTools';
 import { Brushes } from './pen/Brushes';
 import { update } from './actions';
@@ -66,7 +67,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
             if (text !== t.data_json.text) run(() => update(scene, t, { data_json: { ...t.data_json, text } }));
           }}
         />
-      ) : t.kind === 'image' ? (
+      ) : mediaTile(t) ? (
         <VersionRow id={scene.work.id} t={t} />
       ) : null}
       <EditorTools scene={scene} t={t} />
@@ -87,7 +88,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
         />
         <span>{Math.round(opacity * 100)}%</span>
       </label>
-      {t.kind === 'image' && <Brushes id={scene.work.id} t={t} />}
+      {mediaTile(t) && <Brushes id={scene.work.id} t={t} />}
     </Panel>
   );
 }

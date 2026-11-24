@@ -5,7 +5,7 @@ import { ApiError } from './apiError';
 import { flushBackground } from './background';
 import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
-import { api, events } from './client';
+import { api, events, uploadFile } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 
@@ -156,6 +156,16 @@ function receive(id: string, e: CanvasEvent) {
     return;
   }
   if (e.type === 'version.created') return run(() => reload(id));
+  if (e.type === 'version.updated') {
+    const { item_id, id: version, poster_sha, media_json } = e.payload;
+    const items = scene.items.map((t) =>
+      t.id === item_id && t.current_version_id === version && t.current_version
+        ? { ...t, current_version: { ...t.current_version, poster_sha, media_json } }
+        : t,
+    );
+    set({ scene: { ...scene, items, seq: e.seq }, dirty: get().dirty + 1 });
+    return;
+  }
   const comments = commentEvent(scene, e);
   if (comments) {
     set({ scene: { ...comments, seq: e.seq } });
@@ -276,12 +286,6 @@ export async function historyAction(id: string, action: () => Promise<unknown>) 
   }
 }
 export async function upload(id: string, file: File, point: { x: number; y: number }, clipboard: boolean) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const { item } = await api('upload', {
-    params: { id },
-    body: clipboard
-      ? { kind: 'clipboard', bytes, mime: file.type }
-      : { kind: 'file', bytes, mime: file.type, name: file.name },
-  });
+  const { item } = await uploadFile(id, file, clipboard);
   await patch(id, item.id, { ...point, rev: item.rev });
 }

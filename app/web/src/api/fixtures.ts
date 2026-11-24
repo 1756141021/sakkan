@@ -48,7 +48,7 @@ export function item(work_id: string, z: string): Item {
     archived_at: null,
   };
 }
-export function version(target: Item, sha: string, mime = 'image/svg+xml'): Version {
+export function version(target: Item, sha: string, mime = 'image/png'): Version {
   return {
     id: uid(),
     item_id: target.id,

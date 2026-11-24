@@ -41,6 +41,8 @@ export async function duplicate(scene: Scene, t: Tile) {
         parent_version_id: null,
         blob_sha: v.blob_sha,
         mime: v.mime,
+        poster_sha: v.poster_sha,
+        media_json: v.media_json,
         width: v.width,
         height: v.height,
         source_tool: null,

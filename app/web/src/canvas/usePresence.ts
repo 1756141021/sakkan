@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { run } from '../api/workspace';
 import { useComments } from '../comments/state';
 import type { Tile } from './geometry';
+import { mediaTile } from './media/session';
 export function operatingIds(
   items: Tile[],
   gesture: string | null,
@@ -15,7 +16,7 @@ export function operatingIds(
   const marks = draft?.workId === work && !hidden && !drawing && !picking ? draft.marks : [];
   for (const m of marks) {
     const t = items.find((t) => t.id === m.item_id);
-    if (t?.kind === 'image') ids.add(t.id);
+    if (t && mediaTile(t)) ids.add(t.id);
     if (t?.kind === 'stroke' && t.parent_id) ids.add(t.parent_id);
   }
   return [...ids].sort();
