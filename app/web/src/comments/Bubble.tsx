@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Clock, SquareTerminal } from 'lucide-react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { select } from '../api/workspace';
+import { PermissionPrompt } from './PermissionPrompt';
 import type { Scene, View } from '../canvas/geometry';
 import { ThreadCard } from './Thread';
 import { useBubbleDrag } from './useBubbleDrag';
@@ -18,7 +19,12 @@ function BubbleFaces({ thread: t, agent, attached }: { thread: ThreadSummary; ag
           {attached ? <SquareTerminal size={10} aria-label="正在終端使用中" /> : <Clock size={8} />}
         </span>
       )}
-      {t.state === 'replied' && <Avatar kind={agent.kind} />}
+      {(t.state === 'replied' || t.state === 'asking') && (
+        <span className="bubble-agent-face">
+          <Avatar kind={agent.kind} />
+          {t.state === 'asking' && <b className="permission-mark">!</b>}
+        </span>
+      )}
       {t.unread && t.state === 'replied' && <i className="reply-dot" />}
     </>
   );
@@ -44,12 +50,18 @@ export function Bubble({
     replied: t.unread ? '有未讀回覆' : '已回覆',
   };
   const button = useRef<HTMLButtonElement>(null),
-    [dimensions, setDimensions] = useState({ w: 0, h: 0 });
+    [dimensions, setDimensions] = useState({ w: 38, h: 38 });
   const opened = useComments((s) => s.threadId === t.id);
+  const permissions = (scene.permissions ?? [])
+    .filter((request) => request.session_id === t.session_id && request.status === 'pending')
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   useLayoutEffect(() => {
-    if (opened && button.current) setDimensions({ w: button.current.offsetWidth, h: button.current.offsetHeight });
-  }, [opened, t.state]);
+    if (button.current) setDimensions({ w: button.current.offsetWidth, h: button.current.offsetHeight });
+  }, [t.state, t.unread]);
   const { anchor, handlers } = useBubbleDrag(t, view, toggle);
+  const bubble = { x: anchor.x, y: anchor.y - dimensions.h, ...dimensions };
+  const bubbleVisible =
+    bubble.x + bubble.w > 0 && bubble.x < size.width && bubble.y + bubble.h > 0 && bubble.y < size.height;
   function toggle() {
     const s = useComments.getState();
     if (s.sending) return;
@@ -77,16 +89,19 @@ export function Bubble({
           />
         </button>
       </div>
-      {opened && (
-        <ThreadCard
-          scene={scene}
+      {permissions.length > 0 && bubbleVisible && (
+        <PermissionPrompt
+          requests={permissions}
+          workId={t.work_id}
+          agent={agent.kind}
+          agentName={agent.name}
+          sessionTitle={scene.sessions.find((s) => s.id === t.session_id)?.title ?? ''}
+          bubble={bubble}
+          threadOpen={opened}
           size={size}
-          t={t}
-          agent={agent}
-          view={view}
-          bubble={{ ...anchor, ...dimensions, y: anchor.y - dimensions.h }}
         />
       )}
+      {opened && <ThreadCard scene={scene} size={size} t={t} agent={agent} view={view} bubble={bubble} />}
     </>
   );
 }

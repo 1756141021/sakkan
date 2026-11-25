@@ -121,7 +121,12 @@ export function Works() {
           </span>
         )}
         <ChevronDown size={14} />
-        {active.some((w) => w.id !== current.id && w.unread_count > 0) && <i className="dot badge" />}
+        {active.some((w) => w.id !== current.id && w.asking) && (
+          <i className="warn-dot badge" aria-label="有作品在等你允許" />
+        )}
+        {active.some((w) => w.id !== current.id && w.unread_count > 0) && (
+          <i className={'dot badge' + (active.some((w) => w.id !== current.id && w.asking) ? ' badge-unread' : '')} />
+        )}
       </div>
       {open && (
         <WorkList

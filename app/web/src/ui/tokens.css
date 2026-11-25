@@ -23,6 +23,8 @@
   --send-ink: #16171a;
   --size-input: 15px;
   --danger: #ff4d4f;
+  --warn: #ffb547;
+  --warn-fill: rgba(255, 181, 71, 0.14);
   --av-user: linear-gradient(140deg, #ffd6e6, #f29bbd);
   --av-user-text: #4a1530;
   --av-claude: linear-gradient(140deg, #ffe2a8, var(--claude-name));

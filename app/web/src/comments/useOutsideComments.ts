@@ -9,7 +9,8 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
-    const threadSelector = (button: number) => (button === 0 ? '.thread-card,.comment-bubble' : '.thread-card');
+    const threadSelector = (button: number) =>
+      button === 0 ? '.thread-card,.comment-bubble,.permission-card' : '.thread-card,.permission-card';
     const down = (e: PointerEvent) => {
       cancel();
       if (e.button !== 0 && e.button !== 2) return;

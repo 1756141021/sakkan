@@ -5,7 +5,7 @@ import { ApiError } from './apiError';
 import { flushBackground } from './background';
 import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
-import { api, events, uploadFile } from './client';
+import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 
@@ -36,7 +36,8 @@ const set = useSpace.setState,
   get = useSpace.getState;
 let toastTimer: ReturnType<typeof setTimeout>,
   viewTimer: ReturnType<typeof setTimeout>,
-  stopEvents: (() => void) | undefined;
+  stopEvents: (() => void) | undefined,
+  stopGlobalEvents: (() => void) | undefined;
 let pendingView: { id: string; view: View } | null = null,
   switching = false,
   capture: (() => string) | null = null;
@@ -79,10 +80,29 @@ export async function flushView() {
   await api('patchWork', { params: { id }, body: { viewport_json: view } }, true);
 }
 let listSequence = 0;
+export function applyWorkSummary(summary: WorkSummary) {
+  set((state) => {
+    const active = state.active.filter((row) => row.id !== summary.id);
+    const archived = state.archived.filter((row) => row.id !== summary.id);
+    if (summary.archived_at) archived.push(summary);
+    else active.push(summary);
+    active.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return { active, archived };
+  });
+}
+export function dismissPermission(requestId: string) {
+  const scene = get().scene;
+  if (!scene) return;
+  const permissions = scene.permissions.filter((request) => request.id !== requestId);
+  set({ scene: { ...scene, permissions } });
+}
+// A newer call may overwrite the store first, so callers that need the list use the returned rows.
 export async function lists() {
   const n = ++listSequence;
   const [active, archived] = await Promise.all([api('listWorks', {}), api('listWorks', { query: { archived: '1' } })]);
-  if (n === listSequence) set({ active: active.sort((a, b) => b.updated_at.localeCompare(a.updated_at)), archived });
+  active.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  if (n === listSequence) set({ active, archived });
+  return active;
 }
 function applyItem(t: Item) {
   const scene = get().scene;
@@ -140,7 +160,12 @@ function receive(id: string, e: CanvasEvent) {
     return;
   }
   set({ scene: { ...scene, seq: e.seq } });
-  if (e.type === 'snapshot.reset' || e.type === 'message.status') {
+  if (
+    e.type === 'snapshot.reset' ||
+    e.type === 'message.status' ||
+    e.type === 'permission.created' ||
+    e.type === 'permission.updated'
+  ) {
     if (useComments.getState().threadId) useComments.setState((s) => ({ revision: s.revision + 1 }));
     return run(() => reload(id));
   }
@@ -223,8 +248,13 @@ export async function newWork() {
 }
 export async function start() {
   run(loadSettings);
-  await lists();
-  const w = [...get().active].sort((a, b) => (b.opened_at ?? '').localeCompare(a.opened_at ?? ''))[0];
+  stopGlobalEvents?.();
+  stopGlobalEvents = workEvents(
+    ({ payload }) => applyWorkSummary(payload),
+    () => run(lists),
+  );
+  const active = await lists();
+  const w = [...active].sort((a, b) => (b.opened_at ?? '').localeCompare(a.opened_at ?? ''))[0];
   if (w) await openWork(w.id);
   else await newWork();
 }

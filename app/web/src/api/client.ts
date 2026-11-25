@@ -1,5 +1,6 @@
 import {
   eventNames,
+  workSummaryEventSchema,
   eventSchema,
   rest,
   type CanvasEvent,
@@ -94,6 +95,34 @@ async function parseResponse<K extends Endpoint>(key: K, response: Response): Pr
     );
   }
   return rest[key].response.parse(await response.json()) as ResponseOf<K>;
+}
+export function workEvents(receive: (event: ResponseOf<'globalEvents'>) => void, refresh: () => void) {
+  if (mock) return mock.listenWorks(receive);
+  let source: EventSource | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  function connect() {
+    source = new EventSource(route('globalEvents'));
+    source.addEventListener('work.summary', (message: MessageEvent<string>) => {
+      try {
+        receive(workSummaryEventSchema.parse(JSON.parse(message.data)));
+      } catch {
+        refresh();
+      }
+    });
+    // The stream has no replay, including changes made before the first connection opened.
+    source.onopen = refresh;
+    source.onerror = () => {
+      source?.close();
+      if (!closed) retry = setTimeout(connect, 1000);
+    };
+  }
+  connect();
+  return () => {
+    closed = true;
+    if (retry) clearTimeout(retry);
+    source?.close();
+  };
 }
 export function events(id: string, initial: number, receive: (event: CanvasEvent) => void) {
   if (mock) return mock.listen(id, receive);

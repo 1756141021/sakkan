@@ -83,7 +83,13 @@ export function WorkRow({ w, index, current, highlight, editing, choose, finish,
         </button>
       ) : (
         <span className="status-icons">
-          {w.busy && <i className="spinner" aria-label="處理中" />}
+          {w.asking ? (
+            <b className="asking-mark" aria-label="等你允許">
+              !
+            </b>
+          ) : (
+            w.busy && <i className="spinner" aria-label="處理中" />
+          )}
           {w.unread_count > 0 && <i className="dot" aria-label="未讀回覆" />}
         </span>
       )}

@@ -24,7 +24,8 @@ const items = new Map<string, Item>(),
   covers = new Map<string, string>();
 
 const seq = new Map<string, number>(),
-  subscribers = new Map<string, Set<(e: CanvasEvent) => void>>();
+  subscribers = new Map<string, Set<(e: CanvasEvent) => void>>(),
+  workSubscribers = new Set<(event: { type: 'work.summary'; payload: (typeof works)[number] }) => void>();
 let settings: ResponseOf<'getSettings'> = { new_mark: 'click' };
 const working = new Map<string, Set<string>>();
 const history = new MockHistory(
@@ -37,7 +38,13 @@ const stamp = () => new Date().toISOString();
 const fixture = new URLSearchParams(location.search).get('fixture');
 const penFixture = fixture === 'pen' || fixture === 'ink200';
 const count =
-  fixture === '500' ? 500 : fixture === 'six' || fixture === 'threads' ? 6 : penFixture || fixture === 'agent' ? 1 : 0;
+  fixture === '500'
+    ? 500
+    : fixture === 'six' || fixture === 'threads' || fixture === 'asking'
+      ? 6
+      : penFixture || fixture === 'agent'
+        ? 1
+        : 0;
 works.forEach((w, i) => {
   w.updated_at = new Date(Date.now() - i * 3610000).toISOString();
 });
@@ -89,6 +96,11 @@ if (fixture === 'ink200' && first) {
   }
 }
 seedComments(works[0].id, penFixture || fixture === 'agent' ? 'six' : fixture, first?.id, first?.current_version_id);
+if (fixture === 'asking') {
+  seedComments(works[1].id, 'asking');
+  summaryWork(works[0].id);
+  summaryWork(works[1].id);
+}
 if (first && fixture === 'agent') {
   seedAgentScene(first, agents[0], items, history);
   layers.seed(
@@ -98,6 +110,18 @@ if (first && fixture === 'agent') {
 }
 function records(id: string) {
   return [...items.values()].filter((t) => t.work_id === id);
+}
+function summaryWork(id: string) {
+  const row = works.find((work) => work.id === id);
+  if (!row) return;
+  const details = row;
+  const snapshot = commentSnapshot(id);
+  const sessions = snapshot.sessions;
+  const threads = snapshot.threads;
+  details.asking = snapshot.permissions.some((permission) => permission.status === 'pending');
+  details.busy = sessions.some((session) => session.writer_mode === 'managed');
+  details.unread_count = threads.filter((thread) => thread.unread).length;
+  workSubscribers.forEach((fn) => fn({ type: 'work.summary', payload: structuredClone(details) }));
 }
 function emit(id: string, e: CanvasEvent) {
   const n = (seq.get(id) ?? 0) + 1;
@@ -111,6 +135,17 @@ function emit(id: string, e: CanvasEvent) {
     works.find((w) => w.id === id)!.busy = busy.size > 0;
   }
   subscribers.get(id)?.forEach((fn) => fn(event));
+  if (
+    event.type === 'permission.created' ||
+    event.type === 'permission.updated' ||
+    event.type === 'agent.status' ||
+    event.type === 'thread.updated'
+  )
+    summaryWork(id);
+}
+export function listenWorks(fn: (event: { type: 'work.summary'; payload: (typeof works)[number] }) => void) {
+  workSubscribers.add(fn);
+  return () => workSubscribers.delete(fn);
 }
 export function listen(id: string, fn: (e: CanvasEvent) => void) {
   const s = subscribers.get(id) ?? new Set();
@@ -198,6 +233,8 @@ function discussion(key: Endpoint, input: unknown, id: string) {
 async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[number]) {
   const id = w.id;
   switch (key) {
+    case 'globalEvents':
+      throw Error('Mock global events use the in-memory subscription');
     case 'getWork':
       w.opened_at = stamp();
       return {

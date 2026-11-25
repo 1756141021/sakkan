@@ -1,6 +1,7 @@
 import {
   DEFAULT_SESSION_TITLE as newSessionTitle,
   MESSAGE_PREVIEW_LENGTH,
+  type PermissionRequest,
   rest,
   type Agent,
   type CanvasEvent,
@@ -27,6 +28,29 @@ const posted = new Map<string, ResponseOf<'createMessage'>>();
 export const agents: Agent[] = [];
 const sessions: Session[] = [],
   details: Detail[] = [];
+function seedAsks(detail: Detail) {
+  const options = [
+    { id: 'allow', label: '允許', role: 'allow' as const },
+    { id: 'always', label: '以後都允許', role: 'always' as const },
+    { id: 'deny', label: '拒絕', role: 'deny' as const },
+  ];
+  for (let index = 0; index < 2; index++) {
+    const request: PermissionRequest = {
+      id: uid(),
+      session_id: detail.thread.session_id,
+      kind: 'tool',
+      title: 'Claude Code 想要執行指令',
+      detail: index === 0 ? 'npm test' : 'git status --short',
+      options_json: options,
+      default_option: 'deny',
+      status: 'pending',
+      choice: null,
+      created_at: new Date(Date.now() + index).toISOString(),
+      answered_at: null,
+    };
+    detail.permissions.push(request);
+  }
+}
 function addAgent(work_id: string, kind: Agent['kind'], name: string) {
   const a: Agent = {
     id: uid(),
@@ -98,7 +122,7 @@ function reply(d: Detail, text: string) {
   return m;
 }
 export function seedComments(id: string, fixture: string | null, item_id?: string, version_id?: string | null) {
-  if (!['threads', '500', 'six'].includes(fixture ?? '')) return;
+  if (!['threads', '500', 'six', 'asking'].includes(fixture ?? '')) return;
   const a = addAgent(id, 'claude-code', agentNames['claude-code']),
     b = addAgent(id, 'pi', agentNames.pi);
   for (let i = 0; i < (fixture === '500' ? 20 : 3); i++) {
@@ -131,6 +155,7 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
       s.writer_mode = 'managed';
     }
     if (i % 3 === 2) reply(d, '可以保留遠山的冷色，讓近處輪廓更清楚。');
+    if (fixture === 'asking' && i === 0) seedAsks(d);
   }
 }
 function summary(d: Detail): ThreadSummary {
@@ -140,8 +165,15 @@ function summary(d: Detail): ThreadSummary {
     last_message: { role, created_at, text: Array.from(text).slice(0, MESSAGE_PREVIEW_LENGTH).join('') },
     last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
     agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
-    state:
-      role === 'agent' ? 'replied' : status === 'claimed' ? 'working' : status === 'skipped' ? 'skipped' : 'waiting',
+    state: d.permissions.some((request) => request.status === 'pending')
+      ? 'asking'
+      : role === 'agent'
+        ? 'replied'
+        : status === 'claimed'
+          ? 'working'
+          : status === 'skipped'
+            ? 'skipped'
+            : 'waiting',
     working_since: status === 'claimed' ? claimed_at : null,
   };
 }
@@ -151,7 +183,7 @@ export function commentSnapshot(id: string) {
     agents: own,
     sessions: sessions.filter((s) => own.some((a) => a.id === s.agent_id)),
     threads: details.filter((d) => d.thread.work_id === id).map(summary),
-    permissions: [],
+    permissions: details.filter((d) => d.thread.work_id === id).flatMap((d) => d.permissions),
   };
 }
 function notify(d: Detail, s: Session, m: Message, emit: Emit) {
@@ -189,6 +221,18 @@ export async function commentDispatch(
   label: (s: InputSelection) => HistoryLabel,
 ) {
   switch (key) {
+    case 'answerPermission': {
+      const { params, body } = rest.answerPermission.request.parse(input);
+      const request = details.flatMap((detail) => detail.permissions).find((row) => row.id === params.request_id);
+      if (!request || request.status !== 'pending') throw new Error('這個詢問已經結束');
+      request.status = 'answered';
+      request.choice = body.option_id;
+      request.answered_at = stamp();
+      emit({ seq: 0, type: 'permission.updated', payload: request });
+      const owner = details.find((detail) => detail.permissions.includes(request));
+      if (owner) emit({ seq: 0, type: 'thread.updated', payload: summary(owner) });
+      return request;
+    }
     case 'createAgent': {
       const { body } = rest.createAgent.request.parse(input);
       const a = addAgent(id, body.kind, body.name);

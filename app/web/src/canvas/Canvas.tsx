@@ -21,8 +21,10 @@ import { Composer } from '../comments/Composer';
 import { ThreadList } from '../comments/ThreadList';
 import { useThreadList } from '../comments/useThreadList';
 import { Bubble } from '../comments/Bubble';
+import { PermissionAlert } from '../comments/PermissionAlert';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
+import '../comments/permissions.css';
 
 type Pen = ReturnType<typeof usePenGesture>;
 function TextInput({ pen, t, view }: { pen: Pen; t?: Tile; view: View }) {
@@ -184,6 +186,7 @@ function Surface({ scene }: { scene: Scene }) {
       />
       <TextInput pen={pen} t={tile} view={view} />
       <Overlays scene={scene} drawing={drawing} t={tile} view={view} size={size} />
+      <PermissionAlert scene={scene} view={view} size={size} />
     </MediaContext.Provider>
   );
 }

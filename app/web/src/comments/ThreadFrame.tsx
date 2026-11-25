@@ -13,6 +13,7 @@ function readOffset(key: string): Point | null {
   }
 }
 export function ThreadFrame({
+  onPosition,
   session,
   bubble,
   size,
@@ -21,6 +22,7 @@ export function ThreadFrame({
 }: {
   session: string;
   bubble: Rect;
+  onPosition?: (position: Point) => void;
   size: Size;
   title: ReactNode;
   children: ReactNode;
@@ -50,6 +52,7 @@ export function ThreadFrame({
       ? { x: clamp(bubble.x + p.x, size.width - width), y: clamp(bubble.y + p.y, size.height - headerBottom) }
       : { x: home.left, y: home.top };
   const { x: left, y: top } = place(offset);
+  useLayoutEffect(() => onPosition?.({ x: left, y: top }), [left, top, onPosition]);
   const center = { x: bubble.x + bubble.w / 2, y: bubble.y + bubble.h / 2 };
   const end = connector(center, { x: left, y: top, w: width, h: height });
   const relative = (p: Point) => ({ x: p.x - bubble.x, y: p.y - bubble.y });

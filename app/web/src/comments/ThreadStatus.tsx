@@ -13,6 +13,7 @@ function Elapsed({ since }: { since: string }) {
 }
 
 export function ThreadStatus({ state, working_since }: Pick<ThreadSummary, 'state' | 'working_since'>) {
+  if (state === 'asking') return <div className="thread-status asking-status">等你允許</div>;
   if (state === 'waiting') return <div className="thread-status">排隊中</div>;
   if (state !== 'working') return null;
   return (

@@ -13,6 +13,11 @@ export function commentEvent(scene: Scene, e: CanvasEvent): Scene | null {
       return { ...scene, sessions: upsert(scene.sessions, e.payload) };
     case 'thread.updated':
       return { ...scene, threads: upsert(scene.threads, e.payload) };
+    case 'permission.created':
+    case 'permission.updated':
+      if (useComments.getState().threadId && scene.sessions.some((session) => session.id === e.payload.session_id))
+        useComments.setState((state) => ({ revision: state.revision + 1 }));
+      return { ...scene, permissions: upsert(scene.permissions, e.payload) };
     case 'message.created':
       if (useComments.getState().threadId === e.payload.thread_id)
         useComments.setState((s) => ({ revision: s.revision + 1 }));
