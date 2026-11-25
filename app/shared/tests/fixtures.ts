@@ -8,6 +8,7 @@ import type {
   Item,
   Lineage,
   Message,
+  PermissionRequest,
   Selection,
   Session,
   StrokeData,
@@ -33,7 +34,20 @@ export const work: Work = {
   archived_at: null,
   rev: 1,
 };
-export const workSummary: WorkSummary = { ...work, unread_count: 0, busy: false, has_cover: true };
+export const workSummary: WorkSummary = { ...work, unread_count: 0, busy: false, asking: false, has_cover: true };
+export const permission: PermissionRequest = {
+  id,
+  session_id: id,
+  kind: 'tool',
+  title: '允許執行？',
+  detail: 'npm test',
+  options_json: [{ id: 'allow', label: '允許', role: 'allow' }],
+  default_option: null,
+  status: 'pending',
+  choice: null,
+  created_at: now,
+  answered_at: null,
+};
 export const file: FileRecord = {
   sha,
   rel_path: 'images/image_v1.png',

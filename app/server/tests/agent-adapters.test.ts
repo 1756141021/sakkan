@@ -15,6 +15,8 @@ const ctx = () => ({
   mcp: { url: 'http://localhost/fixture', token: randomUUID() },
   instructions: 'test instructions',
   onSessionId: vi.fn(),
+  onExit: vi.fn(),
+  ask: vi.fn(async (_request: { title: string }): Promise<string | null> => null),
 });
 const claude = claudeAdapter(() => fixture('claude'));
 const pi = piAdapter(() => ({ command: process.execPath, args: [fixture('pi')] }));
@@ -30,7 +32,7 @@ it('registers every agent kind with a terminal resume command', async () => {
     expect(await a.terminalOccupied(ref)).toBe(false);
   }
 });
-it('Claude SDK sends MCP credentials on stdin only, denies canUseTool and correlates results across turns', async () => {
+it('Claude SDK sends MCP credentials on stdin only and correlates permission results across turns', async () => {
   const context = ctx();
   const p = await claude.open(context);
   try {
@@ -40,7 +42,7 @@ it('Claude SDK sends MCP credentials on stdin only, denies canUseTool and correl
       expect(JSON.parse(result.text)).toMatchObject({
         instructions: context.instructions,
         configured: true,
-        permission: { behavior: 'deny', message: expect.stringContaining('終端') },
+        permission: { behavior: 'deny', message: expect.stringContaining('妹妹沒有回答') },
         images: [{ type: 'image', source: { media_type: 'image/png', data: 'YWJj' } }],
       });
     }
@@ -83,6 +85,42 @@ it('pi waits through agent_end and retry until agent_settled, preserving U+2028 
       c.instructions,
     ]);
     expect(p.nativeSessionId).toBe('example.jsonl');
+  } finally {
+    await p.close();
+  }
+});
+it('pi confirm and select ask, input/editor cancel, and notify needs no reply', async () => {
+  const c = ctx();
+  c.ask.mockImplementation(async ({ title }) =>
+    title === 'pi 想問你：Clear?' ? 'no' : title === 'pi 想問你：Pick' ? '1' : null,
+  );
+  const p = await pi.open(c);
+  try {
+    const result = await p.run({ ...input, text: 'dialogs' });
+    expect(c.ask).toHaveBeenCalledTimes(3);
+    expect(c.ask).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'confirm', detail: 'All messages', timeout_ms: 5000 }),
+    );
+    expect(c.ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'select',
+        options: [
+          { id: '0', label: 'One', role: 'choice' },
+          { id: '1', label: 'Two', role: 'choice' },
+        ],
+      }),
+    );
+    expect(JSON.parse(result.text)).toEqual(
+      Object.fromEntries(
+        Object.entries({
+          confirm: { confirmed: false },
+          select: { value: 'Two' },
+          input: { cancelled: true },
+          editor: { cancelled: true },
+          cancel: { cancelled: true },
+        }).map(([id, response]) => [id, { type: 'extension_ui_response', id, ...response }]),
+      ),
+    );
   } finally {
     await p.close();
   }

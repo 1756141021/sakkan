@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { id, label, timestamp } from './schemas/common.js';
 import { imageLayerSchema, itemSchema, versionSchema } from './schemas/item.js';
 import { messageSchema, messageStatus, threadSummarySchema } from './schemas/discussion.js';
-import { agentSchema, sessionSchema, workSchema } from './schemas/work.js';
+import { agentSchema, sessionSchema, workSchema, workSummarySchema } from './schemas/work.js';
+import { permissionRequestSchema } from './schemas/permission.js';
 
 import { historyStepSchema } from './schemas/history.js';
 export const agentStatusSchema = z.strictObject({
@@ -16,6 +17,8 @@ function event<const T extends string, P extends z.ZodType>(type: T, payload: P)
 }
 export const eventSchema = z.discriminatedUnion('type', [
   event('work.updated', workSchema),
+  event('permission.created', permissionRequestSchema),
+  event('permission.updated', permissionRequestSchema),
   event('item.created', itemSchema),
   event('item.updated', itemSchema),
   event('item.archived', itemSchema),
@@ -35,6 +38,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('history.updated', historyStepSchema),
   event('snapshot.reset', z.strictObject({})),
 ]);
+export const workSummaryEventSchema = z.strictObject({ type: z.literal('work.summary'), payload: workSummarySchema });
 export type CanvasEvent = z.infer<typeof eventSchema>;
 export const eventNames = eventSchema.options.map((schema) => schema.shape.type.value);
 

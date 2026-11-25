@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { seqSchema } from '../events.js';
+import { seqSchema, workSummaryEventSchema } from '../events.js';
 import { id } from '../schemas/common.js';
 import { threadSummarySchema } from '../schemas/discussion.js';
+import { permissionRequestSchema } from '../schemas/permission.js';
 import { validateStrokeData } from '../schemas/stroke.js';
 import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { agentSchema, sessionSchema, workSchema, workSummarySchema } from '../schemas/work.js';
-import { endpoint, idRequest, okResponse } from './base.js';
+import { emptyRequest, endpoint, idRequest, okResponse } from './base.js';
 
 const currentVersion = versionSchema.pick({
   blob_sha: true,
@@ -27,6 +28,7 @@ const snapshot = z.strictObject({
   agents: z.array(agentSchema),
   sessions: z.array(sessionSchema),
   threads: z.array(threadSummarySchema),
+  permissions: z.array(permissionRequestSchema),
   items: z.array(itemSummary),
   layers: z.array(imageLayerSchema),
   seq: seqSchema,
@@ -46,4 +48,14 @@ export const workEndpoints = {
   archiveWork: endpoint('POST', '/api/works/:id/archive', idRequest, workSchema),
   restoreWork: endpoint('POST', '/api/works/:id/restore', idRequest, workSchema),
   revealWork: endpoint('POST', '/api/works/:id/reveal', idRequest, okResponse),
+  answerPermission: endpoint(
+    'POST',
+    '/api/works/:id/permissions/:request_id',
+    idRequest.extend({
+      params: idRequest.shape.params.extend({ request_id: permissionRequestSchema.shape.id }),
+      body: z.strictObject({ option_id: permissionRequestSchema.shape.choice.unwrap() }),
+    }),
+    permissionRequestSchema,
+  ),
+  globalEvents: endpoint('GET', '/api/events', emptyRequest, workSummaryEventSchema),
 };

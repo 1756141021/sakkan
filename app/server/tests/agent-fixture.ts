@@ -17,7 +17,8 @@ export function versionFields(v: Version) {
   const { id, item_id, created_by, created_at, num, ...fields } = v;
   return { ...fields, parent_version_id: id };
 }
-export const dropAgentColumns = `DROP INDEX layers_by_version;
+export const dropAgentColumns = `DROP TABLE permission_requests;
+  DROP INDEX layers_by_version;
   ALTER TABLE image_layers DROP COLUMN archived_at;
   ALTER TABLE messages DROP COLUMN claimed_at;
   DELETE FROM schema_version WHERE version>=7;

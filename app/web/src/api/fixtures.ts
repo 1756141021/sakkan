@@ -20,6 +20,7 @@ export function work(title: string): WorkSummary {
     rev: 0,
     unread_count: 0,
     busy: false,
+    asking: false,
     has_cover: false,
   };
 }

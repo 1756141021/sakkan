@@ -11,6 +11,7 @@ import {
   type AgentResult,
 } from './adapter.js';
 import { mcpEnv } from './pi-extension.js';
+import { piPermission } from './pi-permission.js';
 
 import { terminalCommand, piSessionFlag } from '../platform/terminal.js';
 type Wire = {
@@ -21,12 +22,17 @@ type Wire = {
   data?: Record<string, unknown>;
   aborted?: boolean;
   method?: string;
-  message?: { role?: string; stopReason?: string; errorMessage?: string; content?: { type: string; text?: string }[] };
+  message?:
+    string | { role?: string; stopReason?: string; errorMessage?: string; content?: { type: string; text?: string }[] };
+  title?: string;
+  options?: string[];
+  timeout?: number;
 };
 class PiProcess {
   private pending = new Map<string, { resolve(data: Record<string, unknown>): void; reject(e: Error): void }>();
   private turn?: { finish(r: AgentResult): void; result: AgentResult };
   private stopped?: Error;
+  private dialogs = new AbortController();
   nativeSessionId: string | null;
   constructor(
     private child: ReturnType<typeof startChild>,
@@ -35,11 +41,15 @@ class PiProcess {
     this.nativeSessionId = ctx.nativeSessionId;
     child.on('error', () => this.fail(new AgentFailure('pi 程序無法啟動')));
     child.stdin.on('error', () => this.fail(new AgentFailure('無法寫入 pi 程序')));
+    child.once('exit', () => this.fail(new AgentFailure('pi 程序已結束')));
     child.once('close', () => this.fail(new AgentFailure('pi 程序已結束')));
     void this.read();
   }
   private fail(error: Error) {
+    if (this.stopped) return;
     this.stopped = error;
+    this.ctx.onExit();
+    this.dialogs.abort();
     for (const request of this.pending.values()) request.reject(error);
     this.pending.clear();
     this.turn?.finish({ ok: false, text: '', error: publicError(error) });
@@ -63,11 +73,15 @@ class PiProcess {
       if (e.success) waiter?.resolve(e.data ?? {});
       else waiter?.reject(new AgentFailure(publicError(e.error)));
     }
-    if (e.type === 'extension_ui_request' && ['confirm', 'input', 'editor', 'select'].includes(e.method ?? '')) {
-      this.child.stdin.write(JSON.stringify({ type: 'extension_ui_response', id: e.id, cancelled: true }) + '\n');
+    if (
+      e.type === 'extension_ui_request' &&
+      e.id &&
+      ['confirm', 'input', 'editor', 'select'].includes(e.method ?? '')
+    ) {
+      void this.dialog(e);
     }
     if (!this.turn) return;
-    const msg = e.message;
+    const msg = typeof e.message === 'string' ? undefined : e.message;
     if (e.type === 'message_end' && msg?.role === 'assistant') {
       this.turn.result =
         msg.stopReason === 'error' || msg.stopReason === 'aborted'
@@ -84,6 +98,12 @@ class PiProcess {
     if (e.type === 'agent_settled')
       this.turn.finish(e.aborted ? { ok: false, text: '', error: 'pi 已中止這一輪' } : this.turn.result);
   }
+  private async dialog(e: Wire) {
+    const request = { ...e, message: typeof e.message === 'string' ? e.message : undefined };
+    const response = await piPermission(request, this.ctx.ask, this.dialogs.signal).catch(() => ({ cancelled: true }));
+    if (!this.stopped && !this.child.stdin.destroyed && !this.child.stdin.writableEnded)
+      this.child.stdin.write(JSON.stringify({ type: 'extension_ui_response', id: e.id, ...response }) + '\n');
+  }
   private request(type: string, body = {}): Promise<Record<string, unknown>> {
     if (this.stopped) return Promise.reject(this.stopped);
     const id = randomUUID();
@@ -95,6 +115,7 @@ class PiProcess {
     });
   }
   async run(input: AgentInput): Promise<AgentResult> {
+    if (this.dialogs.signal.aborted) this.dialogs = new AbortController();
     const state = await this.request('get_state');
     const id = state.sessionFile ?? state.sessionId;
     if (typeof id !== 'string' || !id) throw new AgentFailure('pi 沒有回傳 session');
@@ -115,9 +136,13 @@ class PiProcess {
     }
   }
   async interrupt() {
-    await this.request('abort');
+    const pending = this.request('abort');
+    this.dialogs.abort();
+    await pending;
   }
   close() {
+    this.ctx.onExit();
+    this.dialogs.abort();
     return closeChild(this.child);
   }
 }

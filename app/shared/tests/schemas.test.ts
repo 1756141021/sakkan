@@ -84,6 +84,8 @@ it.each(['../a.png', win32.join('C:\\', 'images', 'a.png'), posix.join('/', 'ima
 );
 const payloads = {
   'work.updated': f.work,
+  'permission.created': f.permission,
+  'permission.updated': { ...f.permission, status: 'answered', choice: 'allow', answered_at: f.now },
   'item.created': f.item,
   'item.updated': f.item,
   'item.archived': { ...f.item, archived_at: f.now },

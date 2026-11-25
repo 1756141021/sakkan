@@ -16,6 +16,7 @@ import {
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';
+import { sessionPermissions } from './permissions-ask.js';
 import { getSession } from './agents.js';
 import { publishMessageFiles } from './message-files.js';
 import { latest, mutation, type Notify } from './events.js';
@@ -50,7 +51,7 @@ export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
       const message = messageSchema.parse(row);
       return { message, selections: byMessage.get(message.id) ?? [] };
     });
-  return { thread, messages };
+  return { thread, messages, permissions: sessionPermissions(h, thread.session_id) };
 }
 export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
@@ -58,7 +59,8 @@ export function threadSummaries(h: WorkHandle, id?: string) {
       `SELECT t.*,s.agent_id,
         json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,
         (SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at,
-        CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' WHEN m.status='skipped' THEN 'skipped' ELSE 'waiting' END state,
+        CASE WHEN EXISTS(SELECT 1 FROM permission_requests p WHERE p.session_id=t.session_id AND p.status='pending') THEN 'asking'
+             WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' WHEN m.status='skipped' THEN 'skipped' ELSE 'waiting' END state,
         m.claimed_at
     FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.rowid=(
       SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ${id ? 'WHERE t.id=?' : ''} ORDER BY t.rowid`,

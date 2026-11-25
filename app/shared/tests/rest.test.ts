@@ -64,6 +64,7 @@ const examples: Examples = {
       sessions: [f.session],
       items: [{ ...summary, current_version: null }],
       threads: [f.threadSummary],
+      permissions: [f.permission],
       layers: [f.layer],
       seq: 0,
     },
@@ -136,7 +137,14 @@ const examples: Examples = {
     { ...f.message, role: 'agent', status: null, claimed_at: null },
     {},
   ],
-  getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail] }, f.thread],
+  getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail], permissions: [f.permission] }, f.thread],
+  answerPermission: [
+    { params: { ...params, request_id: f.id }, body: { option_id: 'allow' } },
+    { params: { ...params, request_id: f.id }, body: { option_id: '' } },
+    { ...f.permission, status: 'answered', choice: 'allow', answered_at: f.now },
+    {},
+  ],
+  globalEvents: [{}, byId, { type: 'work.summary', payload: f.workSummary }, { type: 'work.summary', payload: f.work }],
   patchThread: [{ ...byThread, body: { unread: false } }, { ...byThread, body: {} }, f.thread, {}],
 };
 it.each(Object.keys(examples) as Endpoint[])('%s validates request and response', (name) => {

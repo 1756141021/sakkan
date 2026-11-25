@@ -75,6 +75,13 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
   `ALTER TABLE messages ADD COLUMN claimed_at TEXT;
    UPDATE events SET payload_json=json_set(payload_json,'$.claimed_at',NULL) WHERE type='message.created';
    UPDATE events SET payload_json=json_set(payload_json,'$.working_since',NULL) WHERE type='thread.updated';`,
+  `CREATE TABLE permission_requests (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions, kind TEXT NOT NULL, title TEXT NOT NULL,
+     detail TEXT NOT NULL, options_json TEXT NOT NULL, default_option TEXT, status TEXT NOT NULL,
+     choice TEXT, created_at TEXT NOT NULL, answered_at TEXT
+   );
+   CREATE INDEX permissions_by_session ON permission_requests(session_id,created_at);
+   CREATE INDEX permissions_pending ON permission_requests(session_id) WHERE status='pending';`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -1,4 +1,4 @@
-import type { Agent } from '@parallel/shared';
+import type { Agent, AskRequest } from '@parallel/shared';
 
 type SessionRef = { cwd: string; nativeSessionId: string | null };
 export type TerminalRef = SessionRef & { directory: string; fresh: boolean; heartbeat: number };
@@ -6,6 +6,8 @@ export type AgentContext = SessionRef & {
   mcp: { url: string; token: string };
   instructions: string;
   onSessionId(id: string): void;
+  ask(request: AskRequest): Promise<string | null>;
+  onExit(): void;
 };
 export type AgentInput = { text: string; images: { mime: string; base64: string }[] };
 export type AgentResult = { text: string; ok: boolean; error?: string };

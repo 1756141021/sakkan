@@ -347,7 +347,7 @@ function updatedWork(w: (typeof works)[number]) {
   seq.set(w.id, n);
   subscribers.get(w.id)?.forEach((fn) => fn({ type: 'work.updated', seq: n, payload: strip(w) }));
 }
-function strip({ unread_count: _, busy: __, has_cover: ___, ...w }: (typeof works)[number]) {
+function strip({ unread_count: _, busy: __, has_cover: ___, asking: ____, ...w }: (typeof works)[number]) {
   return w;
 }
 function summary({ created_at: _, updated_at: __, archived_at: ___, work_id: ____, ...t }: Item) {

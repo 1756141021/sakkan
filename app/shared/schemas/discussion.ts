@@ -23,7 +23,7 @@ export const threadSummarySchema = threadSchema.extend({
     text: z.string().refine((s) => Array.from(s).length <= MESSAGE_PREVIEW_LENGTH),
     created_at: timestamp,
   }),
-  state: z.enum(['waiting', 'working', 'replied', 'skipped']),
+  state: z.enum(['waiting', 'working', 'asking', 'replied', 'skipped']),
   working_since: timestamp.nullable(),
 });
 export type ThreadSummary = z.infer<typeof threadSummarySchema>;

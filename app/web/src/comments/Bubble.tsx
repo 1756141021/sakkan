@@ -40,6 +40,7 @@ export function Bubble({
     skipped: '未送出',
     waiting: '排隊中，等 agent 來拿',
     working: '處理中',
+    asking: '等你允許',
     replied: t.unread ? '有未讀回覆' : '已回覆',
   };
   const button = useRef<HTMLButtonElement>(null),

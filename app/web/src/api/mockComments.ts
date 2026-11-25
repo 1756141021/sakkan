@@ -66,7 +66,7 @@ function addThread(work_id: string, session_id: string, anchor_x: number, anchor
     created_at: stamp(),
     updated_at: stamp(),
   };
-  const detail: Detail = { thread, messages: [] };
+  const detail: Detail = { thread, messages: [], permissions: [] };
   details.push(detail);
   return detail;
 }
@@ -151,6 +151,7 @@ export function commentSnapshot(id: string) {
     agents: own,
     sessions: sessions.filter((s) => own.some((a) => a.id === s.agent_id)),
     threads: details.filter((d) => d.thread.work_id === id).map(summary),
+    permissions: [],
   };
 }
 function notify(d: Detail, s: Session, m: Message, emit: Emit) {

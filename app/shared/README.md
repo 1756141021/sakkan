@@ -9,12 +9,13 @@
 | 作品資料夾名稱 | `work-folder-name.ts` | 伺服器與前端 mock 使用 `workFolderName(created, id)`，以建立時間及作品代號產生資料夾名稱 |
 | 物件、版本、來源關係、圖層及標註 | `schemas/item.ts`、`schemas/stroke.ts` | `itemSchema`、`versionSchema`、`lineageSchema`、`imageLayerSchema`、`strokeDataSchema`（`StrokeData`） |
 | 對話、訊息、選區、歷史 | `schemas/discussion.ts`、`schemas/history.ts` | `threadSchema`、`threadSummarySchema`（`ThreadSummary`）、`messageSchema`、`selectionSchema`、`historyEntrySchema` |
-| SSE 與資料表 events | `events.ts` | `eventSchema` 驗證 `{seq,type,payload}`；`eventRowSchema` 驗證解碼後的儲存資料 |
+| 權限詢問 | `schemas/permission.ts` | `permissionRequestSchema`（`PermissionRequest`）驗證詢問的選項、狀態和答案 |
+| SSE 與資料表 events | `events.ts` | `eventSchema` 驗證作品事件 `{seq,type,payload}`；`eventRowSchema` 驗證解碼後的儲存資料；`workSummaryEventSchema` 驗證全域作品摘要事件 |
 | REST | `rest/index.ts`；依功能拆至 `works.ts`、`canvas.ts`、`media.ts`、`discussion.ts`、`agents.ts` | `rest.<名稱>` 提供 `method`、含 `/api` 的 `path`、`auth`、`request`、`response`；型別使用 `RequestOf<'patchItem'>` 等 |
 
 REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的部分。路由從框架請求中只取契約宣告的欄位；例如只從 HTTP 標頭取 `last-event-id`。錯誤的 `rev` 回 `rest.patchItem.errors[409]`（`{latest: Item}`）。路徑和查詢中的整數可傳字串；解析後為數字。
 
-`listWorks` 預設列出未封存作品，傳 `{query: {archived: '1'}}` 只列封存作品；每列比 `Work` 多 `unread_count`、`busy` 和 `has_cover`。`createWork` 的 `body` 可傳 `{}`、指定 `title` 或用 `copy_settings_from` 複製另一作品的 agent 設定和背景（含獨立圖檔，不含 session）。`patchWork` 至少要給 `title`、`background_json` 或 `viewport_json`（`null` 或 `{x, y, scale}`，`scale` 範圍 0.1～4）。改名只更新資料庫裡的 `title`，不搬資料夾，agent 忙碌時也可以改名；改名、`archiveWork`、`restoreWork` 會送 `work.updated`，payload 是 `Work`。變更背景也送 `work.updated`，不寫 history；儲存視窗位置不送事件。`background_json` 是 `{kind:'garden'}`（預設）、`{kind:'none'}` 或 `{kind:'image',sha,brightness,blur}`，三種背景都帶 `grid`（深淺 0～1，預設 0.5）和 `pattern`（`BACKGROUND_PATTERNS`：`dots`、`lines`、`major`、`cross`、`iso`、`diag`、`paper`，預設 `dots`）；讀取舊資料時自動補上預設值，上傳新背景圖沿用既有圖案和深淺。`putBackground` 以 PUT `/api/works/:id/background` 送圖片二進位，回傳 `Work`，亮度預設 0.45（0.2～1），模糊預設 0（0～24px）。`revealWork` 開啟作品資料夾，回 `{ok: true}`。
+`listWorks` 預設列出未封存作品，傳 `{query: {archived: '1'}}` 只列封存作品；每列比 `Work` 多 `unread_count`、`busy`、`asking` 和 `has_cover`。`createWork` 的 `body` 可傳 `{}`、指定 `title` 或用 `copy_settings_from` 複製另一作品的 agent 設定和背景（含獨立圖檔，不含 session）。`patchWork` 至少要給 `title`、`background_json` 或 `viewport_json`（`null` 或 `{x, y, scale}`，`scale` 範圍 0.1～4）。改名只更新資料庫裡的 `title`，不搬資料夾，agent 忙碌時也可以改名；改名、`archiveWork`、`restoreWork` 會送 `work.updated`，payload 是 `Work`。變更背景也送 `work.updated`，不寫 history；儲存視窗位置不送事件。`background_json` 是 `{kind:'garden'}`（預設）、`{kind:'none'}` 或 `{kind:'image',sha,brightness,blur}`，三種背景都帶 `grid`（深淺 0～1，預設 0.5）和 `pattern`（`BACKGROUND_PATTERNS`：`dots`、`lines`、`major`、`cross`、`iso`、`diag`、`paper`，預設 `dots`）；讀取舊資料時自動補上預設值，上傳新背景圖沿用既有圖案和深淺。`putBackground` 以 PUT `/api/works/:id/background` 送圖片二進位，回傳 `Work`，亮度預設 0.45（0.2～1），模糊預設 0（0～24px）。`revealWork` 開啟作品資料夾，回 `{ok: true}`。
 
 物件路徑 `/api/works/:id/items/:item_id` 中，`id` 是作品，`item_id` 是物件。`patchItem`（PATCH）可傳 `{rev, current_version_id}` 切換版本；`archiveItem`（DELETE）封存，`restoreItem`（POST 到 `/restore`）還原。同一物件的 `/versions` 用 GET（`listVersions`）取得按 `num` 遞增的 `Version[]`，用 POST（`createVersion`）新增版本。`getThread` 和 `patchThread` 則在 `/api/works/:id/threads/:thread_id` 讀取、修改指定作品的對話。
 
@@ -23,6 +24,10 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 `createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`createSession`（POST 至同一 agent 的 `/sessions`）不用帶 `body`，也可給 `{}`，回傳 `Session`。
 
 `PARALLEL_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
+
+權限詢問的 `options_json` 是 `{id,label,role}[]`；`choice` 在回答後記錄選項 ID。`getWork.permissions` 是作品內待回答的詢問，`getThread.permissions` 是該 session 的全部詢問。`permission.created`、`permission.updated` 都送整列 `PermissionRequest`，隨後送 `thread.updated`；session 只要有待回答的詢問，串摘要的 `state` 就是 `asking`。`answerPermission`（POST `/api/works/:id/permissions/:request_id`）送 `{option_id}` 並回傳更新後的列。詢問已結束回 409、選項不存在回 400。
+
+`globalEvents`（GET `/api/events`）和單一作品的 SSE 一樣使用登入 cookie 及 Origin 檢查。它不重播舊事件；作品的 `busy`、`unread_count` 或 `asking` 改變時送 `work.summary`，`data` 為 `{type:'work.summary', payload: WorkSummary}`，不帶序號。同作品 200ms 內的改變合併，斷線重連後應重抓作品清單。
 
 `agentReply`（POST `/api/agent/works/:id/threads/:thread_id/replies`）要有 `text`，代 subagent 回覆時可附 `author`，回傳 `Message`。路由的 `auth` 欄位供伺服器選擇驗證方式：`/api/agent/` 下的端點為 `bearer`，只認 `Authorization: Bearer <token>`；其他端點為 `cookie`。
 

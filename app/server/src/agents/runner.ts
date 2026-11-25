@@ -7,6 +7,7 @@ import { getAgent, getSession, saveNativeSession, sessionWriter } from '../db/ag
 import { claimMessages, resolveMessages, retainClaim } from '../db/feedback.js';
 import { agentReply } from '../db/discussion.js';
 import { setStatus } from '../db/runtime.js';
+import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentProcess } from './adapter.js';
 import { turnInput } from './input.js';
 import { instructions } from './instructions.js';
@@ -19,6 +20,7 @@ class SessionRunner {
   private stopped = false;
   private drain?: Promise<void>;
   private again = false;
+  private permissions?: PermissionWait;
   constructor(
     private h: WorkHandle,
     private sessionId: string,
@@ -85,6 +87,7 @@ class SessionRunner {
       const input = await turnInput(this.h, thread, id);
       await this.closing;
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
+      this.permissions = new PermissionWait(this.h, this.sessionId);
       this.process ??= await this.adapter.open({
         ...ref,
         instructions,
@@ -93,6 +96,8 @@ class SessionRunner {
           saveNativeSession(this.h, this.sessionId, native);
           this.owner.watch(this.h, this.sessionId);
         },
+        onExit: () => this.permissions?.close(),
+        ask: (input) => this.permissions?.ask(input) ?? Promise.resolve(null),
       });
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
       const result = await this.process.run(input);
@@ -107,6 +112,8 @@ class SessionRunner {
       retainClaim(this.h, actor, id);
       agentReply(this.h, `subagent:${agentId}:${PARALLEL_AUTHOR}`, thread, publicError(error));
     } finally {
+      this.permissions?.close();
+      this.permissions = undefined;
       this.h.pending--;
       this.running = false;
       if (getSession(this.h, this.sessionId).writer_mode === 'managed') sessionWriter(this.h, this.sessionId, 'idle');
@@ -138,6 +145,7 @@ class SessionRunner {
   running = false;
   async stop() {
     this.stopped = true;
+    this.permissions?.close();
     await this.drop();
     await this.drain;
   }

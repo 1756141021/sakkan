@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { messageSchema, selectionSchema, threadSchema } from '../schemas/discussion.js';
 import { endpoint, idRequest } from './base.js';
+import { permissionRequestSchema } from '../schemas/permission.js';
 
 const pngPrefix = 'data:image/png;base64,';
 const screenshot = z
@@ -26,7 +27,11 @@ const createMessage = anchor.extend({
   selections: z.array(selectionInput),
 });
 const messageDetail = z.strictObject({ message: messageSchema, selections: z.array(selectionSchema) });
-const threadDetail = z.strictObject({ thread: threadSchema, messages: z.array(messageDetail) });
+const threadDetail = z.strictObject({
+  thread: threadSchema,
+  messages: z.array(messageDetail),
+  permissions: z.array(permissionRequestSchema),
+});
 const threadResource = '/works/:id/threads/:thread_id';
 const threadPath = `/api${threadResource}` as const;
 const threadRequest = idRequest.extend({ params: idRequest.shape.params.extend({ thread_id: threadSchema.shape.id }) });

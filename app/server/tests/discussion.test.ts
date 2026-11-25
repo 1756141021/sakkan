@@ -49,6 +49,7 @@ test('merges a session into one thread, moves its anchor and keeps the first tit
   expect(await f.success('getThread', params)).toEqual({
     thread: reply.thread,
     messages: [first, second, reply].map(({ message, selections }) => ({ message, selections })),
+    permissions: [],
   });
 });
 
@@ -56,10 +57,11 @@ test('migrates existing claims and their replayed events with null timestamps', 
   const { id, body } = await conversation(f);
   const { thread, message } = await f.success('createMessage', { id }, body);
   const h = f.works.get(id);
-  h.db.exec(`ALTER TABLE messages DROP COLUMN claimed_at;
+  h.db.exec(`DROP TABLE permission_requests;
+    ALTER TABLE messages DROP COLUMN claimed_at;
     UPDATE messages SET status='claimed';
     UPDATE events SET payload_json=json_remove(payload_json,'$.working_since','$.claimed_at');
-    DELETE FROM schema_version WHERE version=11;`);
+    DELETE FROM schema_version WHERE version>=11;`);
   h.close();
   expect((await f.success('getWork', { id })).threads[0]).toMatchObject({ state: 'working', working_since: null });
   expect((await f.success('getThread', { id, thread_id: thread.id })).messages[0].message).toMatchObject({

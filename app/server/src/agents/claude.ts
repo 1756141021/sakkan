@@ -13,8 +13,8 @@ import {
 } from './adapter.js';
 
 import { terminalCommand, claudeOccupied } from '../platform/terminal.js';
+import { claudePermission } from './claude-permission.js';
 const own = new Set<number>();
-const deny = 'Parallel 沒有辦法問妹妹，這一步請改用別的做法，或請她到終端處理';
 function userMessage(input: AgentInput, uuid: ReturnType<typeof randomUUID>, session: string): SDKUserMessage {
   return {
     type: 'user',
@@ -55,9 +55,10 @@ function openClaude(ctx: AgentContext, path: string) {
       pathToClaudeCodeExecutable: path,
       ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: ctx.instructions },
-      canUseTool: async () => ({ behavior: 'deny', message: deny }),
+      canUseTool: claudePermission(ctx.ask),
       spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
         child = startChild(command, args, cwd, env);
+        child.once('exit', ctx.onExit);
         const pid = child.pid;
         if (pid) {
           own.add(pid);
@@ -94,6 +95,7 @@ function openClaude(ctx: AgentContext, path: string) {
       turn?.finish({ ok: false, text: '', error: publicError(e) });
     } finally {
       stopped = true;
+      ctx.onExit();
       turn?.finish({ ok: false, text: '', error: 'Claude Code 程序已結束' });
     }
   })();
@@ -120,6 +122,7 @@ function openClaude(ctx: AgentContext, path: string) {
       await stream.interrupt();
     },
     async close() {
+      ctx.onExit();
       try {
         if (child) await closeChild(child);
       } finally {

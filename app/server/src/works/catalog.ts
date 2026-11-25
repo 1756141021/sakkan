@@ -11,18 +11,44 @@ import { directPath, diskName, environment, fail } from './paths.js';
 
 type Env = ReturnType<typeof environment>;
 type WorkListener = (h: WorkHandle, event: CanvasEvent) => void;
+type SummaryFlags = Pick<WorkSummary, 'unread_count' | 'busy' | 'asking'>;
+function flags(db: DatabaseSync, active: boolean, readOnly = false): SummaryFlags {
+  // Read-only catalog scans must also accept older work folders that have not yet been opened.
+  const hasPermissions = !readOnly || db.prepare("SELECT 1 FROM sqlite_schema WHERE name='permission_requests'").get();
+  return {
+    unread_count: Number(db.prepare('SELECT COUNT(*) n FROM threads WHERE unread=1').get()?.n),
+    busy: isBusy(db) || active,
+    asking: !!hasPermissions && !!db.prepare("SELECT 1 FROM permission_requests WHERE status='pending' LIMIT 1").get(),
+  };
+}
+function summarize(work: Work, dir: string, summary: SummaryFlags): WorkSummary {
+  return { ...work, ...summary, has_cover: existsSync(directPath(dir, 'cover.webp')) };
+}
+const summaryEvents = new Set<CanvasEvent['type']>([
+  'session.updated',
+  'agent.status',
+  'thread.updated',
+  'permission.created',
+  'permission.updated',
+]);
 export class WorkHandle {
   private connection?: DatabaseSync;
   touched = Date.now();
   pending = 0;
   readonly listeners = new Set<(event: CanvasEvent) => void>();
+  private readonly observers = new Set<(event: CanvasEvent) => void>();
   constructor(
     readonly root: string,
     readonly folder: string,
     readonly id: string,
     private readonly publish?: WorkListener,
   ) {}
+  observe(listener: (event: CanvasEvent) => void) {
+    this.observers.add(listener);
+    return () => this.observers.delete(listener);
+  }
   emit(event: CanvasEvent) {
+    for (const listener of this.observers) listener(event);
     this.publish?.(this, event);
     for (const send of this.listeners) send(event);
   }
@@ -66,6 +92,9 @@ export class WorkHandle {
 export class Catalog {
   private readonly handles = new Map<string, WorkHandle>();
   private readonly listeners = new Set<WorkListener>();
+  private readonly summaryListeners = new Set<(summary: WorkSummary) => void>();
+  private readonly summaryFlags = new Map<string, SummaryFlags>();
+  private summaryTimers = new Map<string, NodeJS.Timeout>();
   private timer = setInterval(() => {
     for (const h of this.handles.values()) h.expire();
   }, 30_000).unref();
@@ -73,12 +102,21 @@ export class Catalog {
   close() {
     clearInterval(this.timer);
     this.listeners.clear();
+    this.summaryListeners.clear();
+    for (const timer of this.summaryTimers.values()) clearTimeout(timer);
+    this.summaryTimers.clear();
     for (const h of this.handles.values()) h.close();
   }
   subscribe(listener: WorkListener) {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+  subscribeSummaries(listener: (summary: WorkSummary) => void) {
+    this.summaryListeners.add(listener);
+    return () => {
+      this.summaryListeners.delete(listener);
     };
   }
   workHandles() {
@@ -88,7 +126,25 @@ export class Catalog {
   private handle(folder: string, id: string) {
     return new WorkHandle(this.env.root, folder, id, (h, event) => {
       for (const listener of this.listeners) listener(h, event);
+      if (summaryEvents.has(event.type)) this.scheduleSummary(h);
     });
+  }
+  private scheduleSummary(h: WorkHandle) {
+    const before = this.summaryFlags.get(h.id);
+    const next = flags(h.db, agentBusy(h));
+    if (before?.busy === next.busy && before.unread_count === next.unread_count && before.asking === next.asking)
+      return;
+    this.summaryFlags.set(h.id, next);
+    if (!this.summaryListeners.size || this.summaryTimers.has(h.id)) return;
+    this.summaryTimers.set(
+      h.id,
+      setTimeout(() => {
+        this.summaryTimers.delete(h.id);
+        if (!this.summaryListeners.size || this.handles.get(h.id) !== h) return;
+        const summary = summarize(h.work, h.dir, this.summaryFlags.get(h.id)!);
+        for (const listener of this.summaryListeners) listener(summary);
+      }, 200).unref(),
+    );
   }
   private folder(created: Date, id: string) {
     const input = { kind: 'work' as const, created, id };
@@ -115,12 +171,7 @@ export class Catalog {
       try {
         ro.exec('PRAGMA trusted_schema=OFF');
         const work = getWork(ro, folder);
-        summary = {
-          ...work,
-          unread_count: Number(ro.prepare('SELECT COUNT(*) n FROM threads WHERE unread=1').get()?.n),
-          busy: isBusy(ro),
-          has_cover: existsSync(directPath(dir, 'cover.webp')),
-        };
+        summary = summarize(work, dir, flags(ro, false, true));
       } finally {
         ro.close();
       }
@@ -147,12 +198,20 @@ export class Catalog {
         this.handles.set(summary.id, this.handle(folder, summary.id));
       }
       summary.busy ||= agentBusy(this.handles.get(summary.id)!);
+      this.summaryFlags.set(summary.id, {
+        unread_count: summary.unread_count,
+        busy: summary.busy,
+        asking: summary.asking,
+      });
       if (!!summary.archived_at === archived) found.push(summary);
     }
     for (const [id, h] of this.handles)
       if (!seen.has(id)) {
         h.close();
         this.handles.delete(id);
+        this.summaryFlags.delete(id);
+        clearTimeout(this.summaryTimers.get(id));
+        this.summaryTimers.delete(id);
       }
     return found.sort((a, b) => (b.opened_at ?? b.created_at).localeCompare(a.opened_at ?? a.created_at));
   }
@@ -202,6 +261,7 @@ export class Catalog {
       throw error;
     }
     this.handles.set(h.id, h);
+    this.summaryFlags.set(h.id, { unread_count: 0, busy: false, asking: false });
     return work;
   }
 }

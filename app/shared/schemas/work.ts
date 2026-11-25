@@ -58,6 +58,7 @@ export function imageBackground(
 export const workSummarySchema = workSchema.extend({
   unread_count: z.int().nonnegative(),
   busy: z.boolean(),
+  asking: z.boolean(),
   has_cover: z.boolean(),
 });
 export type WorkSummary = z.infer<typeof workSummarySchema>;

@@ -1,7 +1,7 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync, createReadStream } from 'node:fs';
-import { imageBackground, rest, type CanvasEvent } from '@parallel/shared';
+import { imageBackground, rest } from '@parallel/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
@@ -17,6 +17,8 @@ import { mediaUpload } from './media-upload.js';
 
 import { register } from './register.js';
 import { threadSummaries } from '../db/discussion.js';
+import { answerPermission, pendingPermissions } from '../db/permissions-ask.js';
+import { streamEvents } from './sse.js';
 function snapshot(h: WorkHandle) {
   update(h.db, 'works', h.id, { opened_at: now() });
   const items = h.db
@@ -36,6 +38,7 @@ function snapshot(h: WorkHandle) {
     sessions: h.db.prepare('SELECT * FROM sessions').all(),
     items,
     threads: threadSummaries(h),
+    permissions: pendingPermissions(h),
     layers: listLayers(h),
     seq: latest(h),
   };
@@ -48,36 +51,15 @@ function emitWork(h: WorkHandle, fields: Record<string, unknown>, push: boolean)
     return work;
   });
 }
-function stream(h: WorkHandle, after: number | undefined, reply: FastifyReply) {
-  const events = after === undefined ? [] : replay(h, after);
-  const res = reply.raw;
-  reply.hijack();
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-  });
-  res.write(': connected\n\n');
-  const send = (event: CanvasEvent) => {
-    if (res.destroyed) return;
-    if (res.writableLength > 2 * 1024 * 1024) {
-      res.destroy();
-      return;
-    }
-    res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(rest.events.response.parse(event))}\n\n`);
-  };
-  const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 15_000).unref();
-  h.listeners.add(send);
-  presenceConnection(h);
-  res.once('close', () => {
-    clearInterval(heartbeat);
-    h.listeners.delete(send);
-    presenceConnection(h);
-    h.touched = Date.now();
-  });
-  for (const event of events) send(event);
-}
 export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder) {
+  register(app, 'globalEvents', (_input, reply) => {
+    const stream = streamEvents(reply);
+    stream.onClose(
+      works.subscribeSummaries((payload) =>
+        stream.send(rest.globalEvents.response.parse({ type: 'work.summary', payload })),
+      ),
+    );
+  });
   register(app, 'getSettings', () => getSettings(works.env.platform));
   register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
   register(app, 'putPresence', ({ params, body }) => putPresence(works.get(params.id), body.item_ids));
@@ -89,6 +71,9 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   register(app, 'listWorks', ({ query }) => works.list(query?.archived === '1'));
   register(app, 'createWork', ({ body }) => works.create(body.title, body.copy_settings_from));
   register(app, 'getWork', ({ params }) => snapshot(works.get(params.id)));
+  register(app, 'answerPermission', ({ params, body }) => {
+    return answerPermission(works.get(params.id), params.request_id, body.option_id);
+  });
   register(app, 'patchWork', ({ params, body }) => {
     const h = works.get(params.id),
       renamed = body.title !== undefined && body.title !== h.work.title;
@@ -186,7 +171,19 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) 
   });
   for (const name of ['undo', 'redo'] as const)
     register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'undo'));
-  register(app, 'events', ({ params, query, headers }, reply) =>
-    stream(works.get(params.id), headers?.['last-event-id'] ?? query?.after, reply),
-  );
+  register(app, 'events', ({ params, query, headers }, reply) => {
+    const h = works.get(params.id);
+    const after = headers?.['last-event-id'] ?? query?.after;
+    const events = after === undefined ? [] : replay(h, after);
+    const stream = streamEvents(reply);
+    const send = (event: (typeof events)[number]) => stream.send(rest.events.response.parse(event), event.seq);
+    h.listeners.add(send);
+    presenceConnection(h);
+    stream.onClose(() => {
+      h.listeners.delete(send);
+      presenceConnection(h);
+      h.touched = Date.now();
+    });
+    for (const event of events) send(event);
+  });
 }

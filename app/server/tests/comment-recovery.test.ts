@@ -53,6 +53,7 @@ test('restores the original anchor if publishing a follow-up selection fails', a
   expect(await f.success('getThread', { id, thread_id: thread.id })).toEqual({
     thread,
     messages: [{ message, selections: [] }],
+    permissions: [],
   });
 });
 for (const fault of ['partial write', 'commit', 'rename'])

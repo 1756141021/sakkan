@@ -14,6 +14,7 @@ import { AgentRunner } from '../agents/runner.js';
 import { adapters } from '../agents/registry.js';
 import { terminalRoutes } from './terminal-routes.js';
 import { secure } from './security.js';
+import { cancelOrphanPermissions } from '../db/permissions-ask.js';
 
 export async function createServer(
   env: ReturnType<typeof environment>,
@@ -22,6 +23,12 @@ export async function createServer(
   const app = Fastify({ bodyLimit: maxBytes, forceCloseConnections: true });
   const works = new Catalog(env),
     thumbs = new Thumbnails(env.thumbs);
+  try {
+    for (const h of works.workHandles()) cancelOrphanPermissions(h);
+  } catch (error) {
+    works.close();
+    throw error;
+  }
   app.setErrorHandler((error: Error & { statusCode?: number; publicBody?: unknown }, _req, reply) => {
     const code = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
     reply
