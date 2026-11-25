@@ -8,7 +8,7 @@ import {
   type Version,
   type CanvasEvent,
   type Endpoint,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import { byZ, titleOf } from '../canvas/geometry';
 import { illustration, uid } from './fixtures';
 import type { MockHistory } from './mockHistory';

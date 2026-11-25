@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { ulid } from 'ulid';
-import type { CanvasEvent } from '@parallel/shared';
+import type { CanvasEvent } from '@sakkan/shared';
 import { test } from './fixture.js';
 import { conversation, screenshot } from './discussion-fixture.js';
 import { connect } from './mcp-fixture.js';

@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { rest, type ResponseOf } from '@parallel/shared';
+import { rest, type ResponseOf } from '@sakkan/shared';
 import { directPath, diskName } from './paths.js';
 const filename = 'settings.json';
 export function getSettings(dir: string): ResponseOf<'getSettings'> {

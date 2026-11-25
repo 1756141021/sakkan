@@ -84,13 +84,13 @@ describe('canvas media', () => {
     const pending = bridge.capture();
     const [msg, target] = (source.postMessage as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(target).toBe(origin);
-    const result = { origin, source, data: { type: 'parallel:captured', id: msg.id, png } };
+    const result = { origin, source, data: { type: 'sakkan:captured', id: msg.id, png } };
     expect(bridge.receive({ ...result, origin: 'http://127.0.0.1:8801' })).toBe(false);
     expect(bridge.receive({ ...result, source: {} as Window })).toBe(false);
     expect(bridge.receive({ ...result, data: { ...result.data, id: 'wrong' } })).toBe(false);
     expect(bridge.receive(result)).toBe(true);
     expect(await pending).toBe(png);
-    expect(bridge.receive({ origin, source, data: { type: 'parallel:key', key: 'Escape' } })).toBe(true);
+    expect(bridge.receive({ origin, source, data: { type: 'sakkan:key', key: 'Escape' } })).toBe(true);
     expect(escape).toHaveBeenCalledOnce();
   });
   it('keeps the live page picture on exit and uploads it only when poster is absent', async () => {

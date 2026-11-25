@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Brush, Circle, MoveUpRight, Type, Eye, EyeOff, Trash2 } from 'lucide-react';
-import { strokeDataSchema } from '@parallel/shared';
+import { strokeDataSchema } from '@sakkan/shared';
 import { IconButton, token } from '../../ui/components';
 import { patch, remove, run } from '../../api/workspace';
 import type { Tile } from '../geometry';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Version } from '@parallel/shared';
+import type { Version } from '@sakkan/shared';
 import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import { api } from '../api/client';
 import { newSession } from '../api/discussion';
 import { run, select } from '../api/workspace';

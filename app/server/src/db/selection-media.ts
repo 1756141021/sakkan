@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mediaKind, type Selection } from '@parallel/shared';
+import { mediaKind, type Selection } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { storedPath } from '../blobs/store.js';
 type Rect = NonNullable<Selection['norm_rect_json']>;

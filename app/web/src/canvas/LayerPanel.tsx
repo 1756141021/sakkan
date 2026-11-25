@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Layers, Trash2 } from 'lucide-react';
-import { between, type ImageLayer, type RequestOf, THUMB_SIZES } from '@parallel/shared';
+import { between, type ImageLayer, type RequestOf, THUMB_SIZES } from '@sakkan/shared';
 import { api } from '../api/client';
 import { actorAgent } from '../api/agentView';
 import { token } from '../ui/components';
@@ -107,7 +107,7 @@ function LayerRow({
   const patch = (body: Patch) => api('patchLayer', { params, body });
   const name = layer?.name ?? `原圖 v${t.current_version!.num}`;
   const agent = actorAgent(layer?.created_by ?? t.current_version!.created_by, scene.agents);
-  const transfer = 'application/x-parallel-layer';
+  const transfer = 'application/x-sakkan-layer';
   return (
     <div
       className={chosen ? 'chosen' : ''}

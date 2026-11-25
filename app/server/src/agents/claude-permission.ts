@@ -1,4 +1,5 @@
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
+import { MCP_SERVER_NAME } from '@sakkan/shared';
 import type { AgentContext } from './adapter.js';
 
 function action(name: string) {
@@ -21,7 +22,7 @@ function action(name: string) {
     default: {
       const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
       if (!mcp) return `使用 ${name}`;
-      return mcp[1] === 'parallel' ? `使用畫布工具 ${mcp[2]}` : `使用 ${mcp[1]} 的 ${mcp[2]}`;
+      return mcp[1] === MCP_SERVER_NAME ? `使用畫布工具 ${mcp[2]}` : `使用 ${mcp[1]} 的 ${mcp[2]}`;
     }
   }
 }

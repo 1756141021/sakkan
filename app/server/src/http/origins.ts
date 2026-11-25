@@ -1,4 +1,4 @@
-import { API_PORT, DEV_PORT, HOST } from '@parallel/shared';
+import { API_PORT, DEV_PORT, HOST } from '@sakkan/shared';
 
 export const loopbackHosts = (port: number) => [`${HOST}:${port}`, `localhost:${port}`];
 

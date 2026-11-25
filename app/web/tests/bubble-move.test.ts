@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import { useBubbleDrag } from '../src/comments/useBubbleDrag';
 import { api } from '../src/api/client';
 

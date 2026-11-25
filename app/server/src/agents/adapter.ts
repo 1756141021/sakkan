@@ -1,4 +1,4 @@
-import type { Agent, AskRequest } from '@parallel/shared';
+import type { Agent, AskRequest } from '@sakkan/shared';
 
 type SessionRef = { cwd: string; nativeSessionId: string | null };
 export type TerminalRef = SessionRef & { directory: string; fresh: boolean; heartbeat: number };

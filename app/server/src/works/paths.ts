@@ -1,7 +1,7 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { basename, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { workFolderName } from '@parallel/shared';
+import { workFolderName } from '@sakkan/shared';
 
 export const programRoot = resolve(import.meta.dirname, '../../../..');
 export function fail(statusCode: number, message: string): never {
@@ -13,32 +13,9 @@ export function directPath(parent: string, name: string) {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) fail(400, '不支援連結的資料夾或檔案');
   return path;
 }
-function canonical(path: string): string {
-  if (existsSync(path)) return realpathSync.native(path);
-  return join(canonical(dirname(path)), basename(path));
-}
 export function inside(parent: string, path: string) {
   const rel = relative(parent, path);
   return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
-}
-export function resolveEnv(args = process.argv.slice(2), env = process.env) {
-  const i = args.lastIndexOf('--env');
-  if (i >= 0 && (!args[i + 1] || args[i + 1].startsWith('--'))) fail(400, '--env 需要資料夾');
-  return environment(i >= 0 ? args[i + 1] : env.PARALLEL_ENV || env.INIT_CWD || process.cwd());
-}
-export function environment(input: string) {
-  const env = canonical(resolve(input));
-  if (inside(realpathSync.native(programRoot), env)) fail(400, '請在你的工作資料夾啟動，或設定 PARALLEL_ENV');
-  mkdirSync(env, { recursive: true });
-  const root = directPath(env, 'ParallelWorks');
-  mkdirSync(root, { recursive: true });
-  const platform = directPath(root, '.parallel');
-  mkdirSync(platform, { recursive: true });
-  const cache = directPath(platform, 'cache');
-  mkdirSync(cache, { recursive: true });
-  const thumbs = directPath(cache, 'thumbs');
-  mkdirSync(thumbs, { recursive: true });
-  return { root, platform, thumbs };
 }
 export type ImageName =
   | { kind: 'upload'; original: string }

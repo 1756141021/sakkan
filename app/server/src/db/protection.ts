@@ -1,4 +1,4 @@
-import { titleOf, type Actor, type Item } from '@parallel/shared';
+import { titleOf, type Actor, type Item } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { getItem } from './records.js';

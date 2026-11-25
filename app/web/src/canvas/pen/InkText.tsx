@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Group, Rect, Text } from 'react-konva';
-import type { StrokeData } from '@parallel/shared';
+import type { StrokeData } from '@sakkan/shared';
 import { fontPixels, textBox } from './textStyle';
 
 type Props = {

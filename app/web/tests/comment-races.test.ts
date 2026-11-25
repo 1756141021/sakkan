@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { CanvasEvent } from '@parallel/shared';
+import type { CanvasEvent } from '@sakkan/shared';
 import { api, events } from '../src/api/client';
 import { cover, flushView, openWork, setCapture, useSpace, viewport } from '../src/api/workspace';
 import { beginDraft, editDraft, resetComments, switchCommentWork, useComments } from '../src/comments/state';

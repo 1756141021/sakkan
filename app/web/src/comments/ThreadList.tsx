@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Clock } from 'lucide-react';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import type { Point, Scene } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
 import { Avatar } from './AgentMenu';

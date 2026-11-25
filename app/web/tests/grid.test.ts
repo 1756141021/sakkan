@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gridLevel, gridSpacing } from '../src/canvas/grid';
 
-import { BACKGROUND_PATTERNS } from '@parallel/shared';
+import { BACKGROUND_PATTERNS } from '@sakkan/shared';
 import { gridStyle } from '../src/ui/gridStyle';
 it.each(BACKGROUND_PATTERNS)('does not paint %s at zero and moves the pattern with the viewport', (pattern) => {
   expect(gridStyle({ pattern, grid: 0 }).backgroundImage).toBe('none');

@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { rest, multipartMediaFields } from '@parallel/shared';
+import { rest, multipartMediaFields } from '@sakkan/shared';
 import { stageUpload, putFile, type Thumbnails, type MediaSource } from '../blobs/store.js';
 import { download } from '../blobs/download.js';
 import { maxVideoBytes } from '../blobs/media.js';

@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Circle, Line, Text } from 'react-konva';
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import { noteText } from './noteLayout';
 import { screenPoint, localPoint } from './pen/geometry';
 import { initialView, type Point } from './geometry';
-import { AGENT_COLORS } from '@parallel/shared';
+import { AGENT_COLORS } from '@sakkan/shared';
 import { actorAgent } from '../api/agentView';
 import { connector } from '../comments/model';
 import { token } from '../ui/components';

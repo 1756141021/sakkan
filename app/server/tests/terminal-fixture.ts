@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { ulid } from 'ulid';
-import type { Agent, RequestOf } from '@parallel/shared';
+import type { Agent, RequestOf } from '@sakkan/shared';
 import { host, type TestEnv } from './fixture.js';
 import { conversation } from './discussion-fixture.js';
 import { createServer } from '../src/http/app.js';
@@ -42,7 +42,7 @@ export async function terminalFixture(f: TestEnv, kind: Agent['kind']) {
         host,
         ...(agentAuth
           ? { authorization: `Bearer ${readFileSync(tokenPath, 'utf8')}` }
-          : { cookie: `parallel=${f.cookie}` }),
+          : { cookie: `sakkan=${f.cookie}` }),
       },
       payload,
     });

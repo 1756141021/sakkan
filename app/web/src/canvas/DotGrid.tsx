@@ -1,4 +1,4 @@
-import type { Background } from '@parallel/shared';
+import type { Background } from '@sakkan/shared';
 import { gridStyle } from '../ui/gridStyle';
 import { useState } from 'react';
 import type { View } from './geometry';

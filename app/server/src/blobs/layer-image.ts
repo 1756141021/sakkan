@@ -1,5 +1,5 @@
 import sharp, { type OverlayOptions } from 'sharp';
-import type { ImageLayer, Selection } from '@parallel/shared';
+import type { ImageLayer, Selection } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { imagePixelLimit, filePath, fileRecord } from './store.js';

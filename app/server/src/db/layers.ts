@@ -8,7 +8,7 @@ import {
   imageLayerSchema,
   type Actor,
   type Item,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail, localClock } from '../works/paths.js';
 import { putFile, filePath, fileRecord } from '../blobs/store.js';

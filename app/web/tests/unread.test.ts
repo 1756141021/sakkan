@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 const effects = vi.hoisted(() => [] as (() => unknown)[]);
 vi.mock('react', async (load) => ({
   ...(await load<typeof import('react')>()),

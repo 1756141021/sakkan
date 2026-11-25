@@ -9,8 +9,8 @@ import {
   type Endpoint,
   type Item,
   type Version,
-} from '@parallel/shared';
-import type { ResponseOf } from '@parallel/shared';
+} from '@sakkan/shared';
+import type { ResponseOf } from '@sakkan/shared';
 import { MockLayers } from './mockLayers';
 import { MockHistory } from './mockHistory';
 import { seedAgentScene } from './mockAgentScene';

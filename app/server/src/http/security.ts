@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
-import { sandboxOrigin, HOST, API_PORT, type rest, type Endpoint } from '@parallel/shared';
+import { sandboxOrigin, HOST, API_PORT, type rest, type Endpoint } from '@sakkan/shared';
 import { directPath, fail } from '../works/paths.js';
 import { canvasOrigins, loopbackHosts } from './origins.js';
 
@@ -13,6 +13,7 @@ declare module 'fastify' {
 }
 
 const hosts = loopbackHosts(API_PORT);
+const cookieName = 'sakkan';
 const match = (a: string, b: string) =>
   a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 function credential(platform: string, name: string) {
@@ -49,16 +50,16 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
     if (req.routeOptions.config.auth === 'bearer' || path.startsWith('/api/agent/')) {
       const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!match(token, credential ?? '')) fail(401, '需要有效的 agent 驗證');
-    } else if (path !== '/login' && !match(browser, req.cookies.parallel ?? ''))
+    } else if (path !== '/login' && !match(browser, req.cookies[cookieName] ?? ''))
       fail(401, '請使用啟動時提供的一次性登入網址');
   });
   app.get('/login', (req, reply) => {
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
-    if (match(browser, req.cookies.parallel ?? '')) return reply.redirect('/');
+    if (match(browser, req.cookies[cookieName] ?? '')) return reply.redirect('/');
     const code = (req.query as { code?: unknown }).code;
     if (!ticket || typeof code !== 'string' || !match(ticket, code)) fail(403, '登入網址已失效');
     ticket = '';
-    return reply.setCookie('parallel', browser, { httpOnly: true, sameSite: 'strict', path: '/' }).redirect('/');
+    return reply.setCookie(cookieName, browser, { httpOnly: true, sameSite: 'strict', path: '/' }).redirect('/');
   });
   return { loginPath, agentToken: token };
 }

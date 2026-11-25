@@ -1,4 +1,4 @@
-import { DEFAULT_BACKGROUND, workFolderName, type Item, type Version, type WorkSummary } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, workFolderName, type Item, type Version, type WorkSummary } from '@sakkan/shared';
 
 let serial = 0;
 export const uid = () => (++serial).toString(16).toUpperCase().padStart(26, '0');

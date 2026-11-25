@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { DEFAULT_SESSION_TITLE, type Agent } from '@parallel/shared';
+import { DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
 import type { Scene, Point } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
 import { agentNames, agentSessions, type Target } from './model';

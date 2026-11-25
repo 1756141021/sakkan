@@ -3,7 +3,7 @@ import { AgentControls } from './HistoryMenu';
 import { useMenu } from './useMenu';
 import { Image, ImagePlus } from 'lucide-react';
 import { gridStyle, patternNames } from './gridStyle';
-import { BACKGROUND_PATTERNS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, type Background } from '@parallel/shared';
+import { BACKGROUND_PATTERNS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, type Background } from '@sakkan/shared';
 import { asset } from '../api/client';
 import { run, useSpace } from '../api/workspace';
 import {

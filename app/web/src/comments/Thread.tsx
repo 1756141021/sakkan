@@ -1,6 +1,6 @@
 import { sendReply, setReplyText, useReplies } from './replyDraft';
 import { useLayoutEffect, useRef } from 'react';
-import type { Agent, ThreadSummary } from '@parallel/shared';
+import type { Agent, ThreadSummary } from '@sakkan/shared';
 import { useThread } from './useThread';
 import { run } from '../api/workspace';
 import type { Scene, Tile, View } from '../canvas/geometry';

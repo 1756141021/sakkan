@@ -1,6 +1,6 @@
 import { renameSync, rmSync } from 'node:fs';
 import { relative, sep } from 'node:path';
-import type { Session, Thread } from '@parallel/shared';
+import type { Session, Thread } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { transaction } from './schema.js';
 import { update } from './records.js';

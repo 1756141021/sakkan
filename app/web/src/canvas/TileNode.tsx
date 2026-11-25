@@ -11,7 +11,7 @@ import { Selection } from './Selection';
 import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
 import { actorAgent } from '../api/agentView';
-import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import type { Stroke } from './pen/drawing';
 const noSubscribe = () => () => {};
 const colors = () => ({

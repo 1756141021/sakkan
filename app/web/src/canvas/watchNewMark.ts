@@ -1,4 +1,4 @@
-import type { ResponseOf } from '@parallel/shared';
+import type { ResponseOf } from '@sakkan/shared';
 export function watchNewMark(
   mode: ResponseOf<'getSettings'>['new_mark'] | null,
   selected: boolean,

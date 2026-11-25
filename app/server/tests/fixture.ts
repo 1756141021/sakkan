@@ -2,14 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect } from 'vitest';
-import { API_PORT, HOST, rest, type Endpoint } from '@parallel/shared';
+import { API_PORT, HOST, rest, type Endpoint } from '@sakkan/shared';
 import { createServer } from '../src/http/app.js';
-import { environment } from '../src/works/paths.js';
+import { environment } from '../src/works/environment.js';
 import type { InjectOptions } from 'fastify';
 
 export const host = `${HOST}:${API_PORT}`;
 async function fixture() {
-  const dir = await mkdtemp(join(process.env.PARALLEL_TEST_TMP || tmpdir(), 'parallel-test-'));
+  const dir = await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-test-'));
   const env = environment(dir),
     revealed: string[] = [];
   const server = await createServer(env, {
@@ -22,7 +22,7 @@ async function fixture() {
   const login = await app.inject({ url: loginPath, headers: { host } });
   const cookie = login.cookies[0].value;
   const inject = (opts: InjectOptions) =>
-    app.inject({ ...opts, headers: { host, cookie: `parallel=${cookie}`, ...opts.headers } });
+    app.inject({ ...opts, headers: { host, cookie: `sakkan=${cookie}`, ...opts.headers } });
   const call = (name: Endpoint, params: Record<string, string | number> = {}, payload?: unknown, query = '') => {
     const { method, path } = rest[name];
     const url = path.replace(/:(\w+)/g, (_, k: string) => String(params[k])) + query;
@@ -39,7 +39,7 @@ async function fixture() {
     return rest[name].response.parse(res.json()) as ReturnType<(typeof rest)[K]['response']['parse']>;
   }
   async function upload(id: string, bytes: Buffer, name: string, kind = 'file', fields: Record<string, string> = {}) {
-    const boundary = 'parallel-boundary-5468329';
+    const boundary = 'sakkan-boundary-5468329';
     const payload = Buffer.concat([
       Buffer.from(
         `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\n${kind}\r\n--${boundary}\r\nContent-Disposition: form-data; name="bytes"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`,

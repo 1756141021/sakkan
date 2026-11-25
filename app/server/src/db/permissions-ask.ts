@@ -1,5 +1,5 @@
 import { monotonicFactory } from 'ulid';
-import { permissionRequestSchema, type AskRequest, type PermissionRequest } from '@parallel/shared';
+import { permissionRequestSchema, type AskRequest, type PermissionRequest } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation, type Notify } from './events.js';

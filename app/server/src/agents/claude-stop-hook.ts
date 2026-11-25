@@ -17,5 +17,5 @@ try {
     if (result && 'decision' in result) process.stdout.write(JSON.stringify(result) + '\n');
   }
 } catch {
-  /* Parallel is optional in the terminal. */
+  /* Sakkan is optional in the terminal. */
 }

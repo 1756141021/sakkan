@@ -1,4 +1,4 @@
-import { imageLayerSchema, layerChangesSchema } from '@parallel/shared';
+import { imageLayerSchema, layerChangesSchema } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { decode, update } from './records.js';

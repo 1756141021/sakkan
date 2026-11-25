@@ -1,4 +1,4 @@
-import { THUMB_SIZES } from '@parallel/shared';
+import { THUMB_SIZES } from '@sakkan/shared';
 import { loadImage } from '../layerAssets';
 import { rasterUrl } from './raster';
 import { copyFrame, type Frame, type FrameSource } from './frames';

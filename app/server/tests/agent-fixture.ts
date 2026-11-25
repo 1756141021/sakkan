@@ -1,7 +1,7 @@
 import { conversation } from './discussion-fixture.js';
 import { dropThreadAnchors } from './migration-fixture.js';
 import type { TestEnv } from './fixture.js';
-import type { Version } from '@parallel/shared';
+import type { Version } from '@sakkan/shared';
 export async function scene(f: TestEnv) {
   const context = await conversation(f),
     { id, agent } = context;

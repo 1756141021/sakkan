@@ -7,7 +7,7 @@ import { singlePage, stagePage } from './pages.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
-import { THUMB_SIZES, fileSchema, versionSchema, type FileRecord } from '@parallel/shared';
+import { THUMB_SIZES, fileSchema, versionSchema, type FileRecord } from '@sakkan/shared';
 import { insert, now, decode } from '../db/records.js';
 import { mutation } from '../db/events.js';
 import { directPath, diskName, fail, localClock, type ImageName } from '../works/paths.js';

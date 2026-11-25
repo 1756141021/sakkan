@@ -1,4 +1,4 @@
-import { between, bounds, type Actor, type Item } from '@parallel/shared';
+import { between, bounds, type Actor, type Item } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { change, create, liveItem } from './item-writes.js';

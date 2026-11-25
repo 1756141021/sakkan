@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { arrowHead, imagePoint, screenPoint, simplifyPen } from '../src/canvas/pen/geometry';
 import { fontPixels, fontRatio } from '../src/canvas/pen/textStyle';
-import { strokeDataSchema } from '@parallel/shared';
+import { strokeDataSchema } from '@sakkan/shared';
 describe('image annotations', () => {
   it('renders old text at 14 image pixels without a background and round trips a new font size', () => {
     const data = strokeDataSchema.parse({ tool: 'text', text: '亮度', color: '#ffff00', width: 3, points: [0, 0] });

@@ -1,6 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { createStore } from 'zustand/vanilla';
-import { mediaKind } from '@parallel/shared';
+import { mediaKind } from '@sakkan/shared';
 import type { Tile } from '../geometry';
 import { PlaybackLimit } from './video';
 import type { Frame } from './frames';

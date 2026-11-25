@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
-import { DEFAULT_BACKGROUND, itemSchema, versionSchema, workSchema } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, itemSchema, versionSchema, workSchema } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 
 type Row = Record<string, SQLOutputValue>;

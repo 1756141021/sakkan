@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { query, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { MCP_SERVER_NAME } from '@sakkan/shared';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
@@ -41,9 +42,9 @@ async function connectCanvas(stream: Query, ctx: AgentContext) {
   // Passing mcpServers to query() would serialize its credentials into --mcp-config argv.
   await stream.initializationResult();
   const result = await stream.setMcpServers({
-    parallel: { type: 'http', url: ctx.mcp.url, headers: { Authorization: `Bearer ${ctx.mcp.token}` } },
+    [MCP_SERVER_NAME]: { type: 'http', url: ctx.mcp.url, headers: { Authorization: `Bearer ${ctx.mcp.token}` } },
   });
-  if (result.errors.parallel) throw new AgentFailure('Claude Code 無法連接畫布工具');
+  if (result.errors[MCP_SERVER_NAME]) throw new AgentFailure('Claude Code 無法連接畫布工具');
 }
 function openClaude(ctx: AgentContext, path: string) {
   const input = new Readable({ objectMode: true, read() {} });

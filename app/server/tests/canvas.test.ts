@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { rest, THUMB_SIZES } from '@parallel/shared';
+import { rest, THUMB_SIZES } from '@sakkan/shared';
 import { test } from './fixture.js';
 
 test('rev, lock, archive/restore, durable undo/redo and branch after undo', async ({ f }) => {

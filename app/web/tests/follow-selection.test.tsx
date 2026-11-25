@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import type { Selection } from '@parallel/shared';
+import type { Selection } from '@sakkan/shared';
 import * as marks from '../src/comments/SelectionMark';
 import { MediaContext, MediaSession } from '../src/canvas/media/session';
 import type { Tile } from '../src/canvas/geometry';

@@ -7,7 +7,7 @@ import {
   type Endpoint,
   type RequestOf,
   type ResponseOf,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 
 import { ApiError } from './apiError';
 const mock = import.meta.env.VITE_CANVAS_MOCK === '1' ? await import('./mock') : null;

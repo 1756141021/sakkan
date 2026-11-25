@@ -1,5 +1,5 @@
 {
-  "name": "@parallel/web",
+  "name": "@sakkan/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fontsource/noto-sans-tc": "^5.2.8",
-    "@parallel/shared": "workspace:*",
+    "@sakkan/shared": "workspace:*",
     "konva": "^10.9.1",
     "lucide-react": "^1.76.0",
     "react": "^19.2.0",

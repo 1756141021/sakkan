@@ -32,8 +32,7 @@ test('browser login survives server restart', async ({ f }) => {
   const restarted = await createServer(f.env, { adapters: false });
   try {
     expect(
-      (await restarted.app.inject({ url: '/api/health', headers: { host, cookie: `parallel=${f.cookie}` } }))
-        .statusCode,
+      (await restarted.app.inject({ url: '/api/health', headers: { host, cookie: `sakkan=${f.cookie}` } })).statusCode,
     ).toBe(200);
   } finally {
     await restarted.app.close();

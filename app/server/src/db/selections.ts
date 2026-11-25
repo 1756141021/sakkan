@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import { intersection, titleOf, selectionSchema, type Item, type RequestOf, type Selection } from '@parallel/shared';
+import { intersection, titleOf, selectionSchema, type Item, type RequestOf, type Selection } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail, localClock } from '../works/paths.js';
 import { storedPath, cleanScreenshot, putFile, type PendingFiles } from '../blobs/store.js';

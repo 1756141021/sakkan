@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { rest, type RequestOf } from '@parallel/shared';
+import { rest, type RequestOf } from '@sakkan/shared';
 import type { BridgeConfig } from './terminal-files.js';
 export async function postHook<K extends 'claudeStop' | 'piHeartbeat' | 'piSettled'>(
   config: Pick<BridgeConfig, 'origin' | 'tokenPath'>,

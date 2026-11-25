@@ -5,7 +5,7 @@ import './ui/tokens.css';
 import './home.css';
 import './ui/background.css';
 import './ui/agent.css';
-import { AGENT_COLORS } from '@parallel/shared';
+import { AGENT_COLORS } from '@sakkan/shared';
 import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
@@ -83,7 +83,7 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    document.title = scene ? `${scene.work.title} – Parallel` : 'Parallel';
+    document.title = scene ? `${scene.work.title} – Sakkan` : 'Sakkan';
   }, [scene?.work.title]);
   return (
     <main>

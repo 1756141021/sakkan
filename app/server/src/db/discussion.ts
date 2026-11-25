@@ -12,7 +12,7 @@ import {
   type Message,
   type RequestOf,
   type Thread,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';

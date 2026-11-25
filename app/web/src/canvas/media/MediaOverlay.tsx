@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
-import { sandboxOrigin } from '@parallel/shared';
+import { sandboxOrigin } from '@sakkan/shared';
 import { useStore } from 'zustand';
 import { run, select } from '../../api/workspace';
 import { IconButton } from '../../ui/components';

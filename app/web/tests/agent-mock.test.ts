@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { AGENT_COLORS, rest, type CanvasEvent, type Endpoint, type RequestOf, type ResponseOf } from '@parallel/shared';
+import { AGENT_COLORS, rest, type CanvasEvent, type Endpoint, type RequestOf, type ResponseOf } from '@sakkan/shared';
 import { arrangeDrawing } from '../src/canvas/pen/drawing';
 it('agent fixture: settings, seen, capture filtering, per-step history, 409 and status events match REST', async () => {
   vi.stubGlobal('location', { search: '?fixture=agent' });

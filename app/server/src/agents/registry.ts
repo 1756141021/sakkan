@@ -1,4 +1,4 @@
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import type { AgentAdapter } from './adapter.js';
 import { claudeAdapter } from './claude.js';
 import { piAdapter } from './pi.js';

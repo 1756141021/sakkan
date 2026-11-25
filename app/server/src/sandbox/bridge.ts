@@ -1,4 +1,4 @@
-import type { BridgeMessage } from '@parallel/shared';
+import type { BridgeMessage } from '@sakkan/shared';
 
 // This function is served as plain JavaScript; keep all its runtime dependencies inside it.
 export function bridgeScript(origins: string[]) {
@@ -19,8 +19,8 @@ function installBridge(origins: string[]) {
       if (origin) target.postMessage(data, origin);
     },
     ready() {
-      (window as Window & { __parallelReady?: boolean }).__parallelReady = true;
-      bridge.send({ type: 'parallel:ready' });
+      (window as Window & { __sakkanReady?: boolean }).__sakkanReady = true;
+      bridge.send({ type: 'sakkan:ready' });
     },
   };
   if (document.readyState === 'complete') bridge.ready();
@@ -29,14 +29,14 @@ function installBridge(origins: string[]) {
   addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape') bridge.send({ type: 'parallel:key', key: 'Escape' });
+      if (event.key === 'Escape') bridge.send({ type: 'sakkan:key', key: 'Escape' });
     },
     true,
   );
   addEventListener('message', (event) => {
     if (event.source !== target || event.origin !== origin) return;
     const data = event.data as Partial<BridgeMessage> | null;
-    if (data?.type !== 'parallel:capture' || typeof data.id !== 'string') return;
+    if (data?.type !== 'sakkan:capture' || typeof data.id !== 'string') return;
     const id = data.id;
     requestAnimationFrame(() => {
       const threshold = window.innerWidth * window.innerHeight * 0.8;
@@ -56,7 +56,7 @@ function installBridge(origins: string[]) {
           // The canvas may contain cross-origin pixels.
         }
       }
-      bridge.send({ type: 'parallel:captured', id, png });
+      bridge.send({ type: 'sakkan:captured', id, png });
     });
   });
 }

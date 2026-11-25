@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { API_PORT, HOST, type Agent } from '@parallel/shared';
+import { API_PORT, HOST, MCP_SERVER_NAME, type Agent } from '@sakkan/shared';
 import { agentMcpPath } from '../mcp/route.js';
 import { directPath, programRoot } from '../works/paths.js';
 import { hookCommand } from '../platform/terminal.js';
@@ -36,7 +36,9 @@ export function terminalFiles(platform: string, work: string, agent: Agent, toke
     save(
       'mcp.json',
       JSON.stringify({
-        mcpServers: { parallel: { type: 'http', url: config.mcpUrl, headers: { Authorization: `Bearer ${token}` } } },
+        mcpServers: {
+          [MCP_SERVER_NAME]: { type: 'http', url: config.mcpUrl, headers: { Authorization: `Bearer ${token}` } },
+        },
       }),
     );
     const hook = hookCommand([
@@ -52,7 +54,7 @@ export function terminalFiles(platform: string, work: string, agent: Agent, toke
     const extension = pathToFileURL(join(dist, 'pi-extension.js')).href;
     save(
       'pi-bridge.mjs',
-      `import parallel from ${JSON.stringify(extension)};\nexport default pi => parallel(pi, ${JSON.stringify(config)});\n`,
+      `import sakkan from ${JSON.stringify(extension)};\nexport default pi => sakkan(pi, ${JSON.stringify(config)});\n`,
     );
   }
   return directory;

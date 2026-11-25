@@ -1,7 +1,7 @@
-import type { RequestOf } from '@parallel/shared';
+import type { RequestOf } from '@sakkan/shared';
 import { api } from './client';
 
-const recentKey = (id: string) => `parallel.lastSession:${id}`;
+const recentKey = (id: string) => `sakkan.lastSession:${id}`;
 export function recentSession(id: string) {
   try {
     return localStorage.getItem(recentKey(id));

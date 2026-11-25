@@ -8,7 +8,7 @@ import {
   type Item,
   type HistoryStep,
   type RequestOf,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation, latest, type Notify } from './events.js';

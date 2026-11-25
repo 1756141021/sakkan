@@ -5,7 +5,7 @@ import { ulid } from 'ulid';
 import sharp from 'sharp';
 import { expect, vi } from 'vitest';
 import * as remote from '../src/blobs/download.js';
-import { type Item, type Version } from '@parallel/shared';
+import { type Item, type Version } from '@sakkan/shared';
 import { test } from './fixture.js';
 import { conversation, png } from './discussion-fixture.js';
 import { connect, json, firstText, imageBytes } from './mcp-fixture.js';
@@ -34,7 +34,7 @@ test('SDK discovers all 18 tools; only bearer auth is accepted and unknown targe
     'view_image',
   ]);
   expect((await post(url, {})).status).toBe(401);
-  expect((await post(url, { cookie: `parallel=${f.cookie}` })).status).toBe(401);
+  expect((await post(url, { cookie: `sakkan=${f.cookie}` })).status).toBe(401);
   expect((await post(url, { authorization: `Bearer ${f.cookie}` })).status).toBe(401);
   expect((await post(url.replace(id, ulid()))).status).toBe(404);
   expect((await post(url.replace(agent.id, ulid()))).status).toBe(404);

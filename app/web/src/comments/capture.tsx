@@ -2,7 +2,7 @@ import Konva from 'konva';
 import { Group, Layer, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { visibleLayers, intersection, type ImageLayer, type RequestOf } from '@parallel/shared';
+import { visibleLayers, intersection, type ImageLayer, type RequestOf } from '@sakkan/shared';
 import { imageUrl, loadImage } from '../canvas/layerAssets';
 import { NoteLinks } from '../canvas/AgentNote';
 import { TileNode } from '../canvas/TileNode';

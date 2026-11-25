@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { itemSchema, messageSchema, type Actor } from '@parallel/shared';
+import { itemSchema, messageSchema, type Actor } from '@sakkan/shared';
 
 export const id = itemSchema.shape.id;
 export const label = messageSchema.options[0].shape.text;

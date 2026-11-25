@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import { api } from '../api/client';
 import { run } from '../api/workspace';
 import { useComments } from './state';

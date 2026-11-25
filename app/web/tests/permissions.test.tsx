@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { PermissionRequest, WorkSummary } from '@parallel/shared';
+import type { PermissionRequest, WorkSummary } from '@sakkan/shared';
 import { PermissionPrompt, keepPermissionOpen, permissionPosition } from '../src/comments/PermissionPrompt';
 import { permissionResult, PermissionResult } from '../src/comments/PermissionResult';
 import { ThreadStatus } from '../src/comments/ThreadStatus';

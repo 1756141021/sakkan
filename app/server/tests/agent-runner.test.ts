@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { expect, vi } from 'vitest';
 import { ulid } from 'ulid';
-import { PARALLEL_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@parallel/shared';
+import { SAKKAN_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@sakkan/shared';
 import { createServer } from '../src/http/app.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { claudeAdapter } from '../src/agents/claude.js';
@@ -39,7 +39,7 @@ async function reopen(f: TestEnv, a: AgentAdapter) {
       const r = await s.app.inject({
         url: `/api/works/${id}/messages`,
         method: 'POST',
-        headers: { host, cookie: `parallel=${f.cookie}` },
+        headers: { host, cookie: `sakkan=${f.cookie}` },
         payload: body,
       });
       expect(r.statusCode, r.body).toBe(200);
@@ -105,7 +105,7 @@ test('a reply from the MCP reply service during this turn suppresses only its au
     const early = await s.app.inject({
       method: 'POST',
       url: `/api/works/${id}/sessions/${thread.session_id}/handoff`,
-      headers: { host, cookie: `parallel=${f.cookie}` },
+      headers: { host, cookie: `sakkan=${f.cookie}` },
     });
     expect(early.statusCode).toBe(409);
     expect(a.close).not.toHaveBeenCalled();
@@ -118,7 +118,7 @@ test('a reply from the MCP reply service during this turn suppresses only its au
     await s.app.close();
   }
 });
-test('failed turn posts a Parallel explanation, leaves the comment claimed and returns idle', async ({ f }) => {
+test('failed turn posts a Sakkan explanation, leaves the comment claimed and returns idle', async ({ f }) => {
   const { id, body, agent } = await conversation(f);
   const a = fake();
   const s = await reopen(f, a.adapter);
@@ -131,7 +131,7 @@ test('failed turn posts a Parallel explanation, leaves the comment claimed and r
     await vi.waitFor(() => expect(a.close).toHaveBeenCalledOnce());
     const rows = threadDetail(h, thread.id).messages;
     expect(rows[0].message.status).toBe('claimed');
-    expect(rows[1].message).toMatchObject({ author: PARALLEL_AUTHOR, text: '找不到 pi 指令' });
+    expect(rows[1].message).toMatchObject({ author: SAKKAN_AUTHOR, text: '找不到 pi 指令' });
     expect(s.works.list()[0].busy).toBe(false);
   } finally {
     await s.app.close();

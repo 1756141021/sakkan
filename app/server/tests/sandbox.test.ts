@@ -2,7 +2,7 @@ import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { ulid } from 'ulid';
-import { API_PORT, BRIDGE_PATH, DEV_PORT, HOST, HTML_PORT, pageUrl } from '@parallel/shared';
+import { API_PORT, BRIDGE_PATH, DEV_PORT, HOST, HTML_PORT, pageUrl } from '@sakkan/shared';
 import { createSandbox } from '../src/sandbox/server.js';
 import { putFile } from '../src/blobs/store.js';
 import { placeItem } from '../src/db/canvas.js';

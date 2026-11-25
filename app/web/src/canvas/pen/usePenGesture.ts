@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type Konva from 'konva';
-import type { StrokeData } from '@parallel/shared';
+import type { StrokeData } from '@sakkan/shared';
 import { api } from '../../api/client';
 import { run, useSpace } from '../../api/workspace';
 import { useComments } from '../../comments/state';

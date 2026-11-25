@@ -25,7 +25,7 @@ export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefin
         const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: readyTimeout });
         if (!response?.ok()) throw new Error(`網頁回應 ${response?.status() ?? '無'}`);
         await page.waitForFunction(
-          () => (window as Window & { __parallelReady?: boolean }).__parallelReady === true,
+          () => (window as Window & { __sakkanReady?: boolean }).__sakkanReady === true,
           undefined,
           { timeout: Math.max(1, end - performance.now()) },
         );

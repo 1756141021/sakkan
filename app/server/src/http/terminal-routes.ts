@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import type { AgentRunner } from '../agents/runner.js';
 import { terminalFeedback, transcriptEnd } from '../agents/terminal-feedback.js';
 import type { Catalog } from '../works/catalog.js';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { itemSchema, versionSchema, strokeDataSchema, cspDomainsSchema } from '@parallel/shared';
+import { itemSchema, versionSchema, strokeDataSchema, cspDomainsSchema } from '@sakkan/shared';
 import { addNote } from '../db/annotations.js';
 import { placeItem, patchItem, addVersion, archiveItem } from '../db/canvas.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';

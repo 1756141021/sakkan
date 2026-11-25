@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import type { WorkSummary } from '@parallel/shared';
+import type { WorkSummary } from '@sakkan/shared';
 import { ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
 import { lists, newWork, run, useSpace } from '../api/workspace';
 import { Panel } from './components';

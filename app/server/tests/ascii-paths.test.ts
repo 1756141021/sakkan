@@ -1,7 +1,7 @@
 import { readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { rest } from '@parallel/shared';
+import { rest } from '@sakkan/shared';
 import { conversation, png, screenshot, uploadImage } from './discussion-fixture.js';
 import { test } from './fixture.js';
 
@@ -33,7 +33,7 @@ test('clipboard uses paste on disk and the same clock in its Chinese display nam
   expect(readdirSync(join(f.works.get(id).dir, 'images'))).toEqual([`paste_${clock}_v1.png`]);
 });
 
-test('every component under ParallelWorks is ASCII after uploads, version, selection message and background', async ({
+test('every component under SakkanWorks is ASCII after uploads, version, selection message and background', async ({
   f,
 }) => {
   const { id, body } = await conversation(f);
@@ -64,7 +64,7 @@ test('every component under ParallelWorks is ASCII after uploads, version, selec
   expect(background.statusCode).toBe(200);
   expect(background.json().background_json.kind).toBe('image');
   await f.thumbs.drain();
-  const root = join(realpathSync.native(f.dir), 'ParallelWorks');
+  const root = join(realpathSync.native(f.dir), 'SakkanWorks');
   expect(f.env.root).toBe(root);
   const entries = readdirSync(root, { recursive: true, withFileTypes: true });
   for (const entry of entries) expect(entry.name, join(entry.parentPath, entry.name)).toMatch(/^[A-Za-z0-9._-]+$/);

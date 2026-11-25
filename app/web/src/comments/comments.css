@@ -396,11 +396,11 @@
 .thread-messages small {
   color: var(--text-soft);
 }
-.thread-messages .parallel-message,
-.thread-messages .parallel-message small {
+.thread-messages .sakkan-message,
+.thread-messages .sakkan-message small {
   color: var(--text-faint);
 }
-.parallel-message small {
+.sakkan-message small {
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync } from 'node:fs';
-import { BRIDGE_PATH, versionSchema } from '@parallel/shared';
+import { BRIDGE_PATH, versionSchema } from '@sakkan/shared';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { decode } from '../db/records.js';
 import { directPath, fail, inside } from '../works/paths.js';

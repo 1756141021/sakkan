@@ -1,12 +1,12 @@
 import { Info } from 'lucide-react';
-import { PARALLEL_AUTHOR, type Agent, type Message } from '@parallel/shared';
+import { SAKKAN_AUTHOR, type Agent, type Message } from '@sakkan/shared';
 export function MessageText({ message, agent }: { message: Message; agent: Agent }) {
-  if (message.role === 'agent' && message.author === PARALLEL_AUTHOR)
+  if (message.role === 'agent' && message.author === SAKKAN_AUTHOR)
     return (
-      <div className="parallel-message">
+      <div className="sakkan-message">
         <small>
           <Info size={14} aria-hidden="true" />
-          {PARALLEL_AUTHOR}
+          {SAKKAN_AUTHOR}
         </small>
         <p>{message.text}</p>
       </div>

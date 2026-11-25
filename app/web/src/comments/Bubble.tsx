@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Clock, SquareTerminal } from 'lucide-react';
-import type { Agent, ThreadSummary } from '@parallel/shared';
+import type { Agent, ThreadSummary } from '@sakkan/shared';
 import { select } from '../api/workspace';
 import { PermissionPrompt } from './PermissionPrompt';
 import type { Scene, Tile, View } from '../canvas/geometry';

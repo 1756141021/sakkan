@@ -1,6 +1,6 @@
-# @parallel/shared
+# @sakkan/shared
 
-前後端皆從 `@parallel/shared` 匯入。`index.ts` 是公開入口；不需從 `dist/` 或各個 schema 檔案直接匯入。
+前後端皆從 `@sakkan/shared` 匯入。`index.ts` 是公開入口；不需從 `dist/` 或各個 schema 檔案直接匯入。
 
 | 功能 | 定義位置 | 使用方式 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 `createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`createSession`（POST 至同一 agent 的 `/sessions`）不用帶 `body`，也可給 `{}`，回傳 `Session`。
 
-`PARALLEL_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
+`SAKKAN_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
 
 權限詢問的 `options_json` 是 `{id,label,role}[]`；`choice` 在回答後記錄選項 ID。`getWork.permissions` 是作品內待回答的詢問，`getThread.permissions` 是該 session 的全部詢問。`permission.created`、`permission.updated` 都送整列 `PermissionRequest`，隨後送 `thread.updated`；session 只要有待回答的詢問，串摘要的 `state` 就是 `asking`。`answerPermission`（POST `/api/works/:id/permissions/:request_id`）送 `{option_id}` 並回傳更新後的列。詢問已結束回 409、選項不存在回 400。
 
@@ -47,4 +47,4 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 影片版本的 `media_json` 是 `{duration_sec: number | null}`（`media.ts`）；`null` 表示檔頭沒有可用的片長，仍可上傳、播放。
 
-從 `app/` 執行 `pnpm dev` 或 `pnpm build` 會先編譯 shared。型別檢查和 shared 自己的測試讀原始碼；改過契約後先執行 `pnpm --filter @parallel/shared build`，再執行 `pnpm -r test`，讓 server 和 web 測到更新後的執行檔。
+從 `app/` 執行 `pnpm dev` 或 `pnpm build` 會先編譯 shared。型別檢查和 shared 自己的測試讀原始碼；改過契約後先執行 `pnpm --filter @sakkan/shared build`，再執行 `pnpm -r test`，讓 server 和 web 測到更新後的執行檔。

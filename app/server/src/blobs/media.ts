@@ -1,6 +1,6 @@
 import { openSync, closeSync, readSync, statSync } from 'node:fs';
 import sharp from 'sharp';
-import type { Version } from '@parallel/shared';
+import type { Version } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import { mp4Metadata, webmMetadata } from './video.js';
 import { maxBytes } from './download.js';

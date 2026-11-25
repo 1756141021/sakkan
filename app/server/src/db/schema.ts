@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { DEFAULT_BACKGROUND } from '@parallel/shared';
+import { DEFAULT_BACKGROUND } from '@sakkan/shared';
 
 const migrations = [
   `
@@ -109,7 +109,7 @@ export function openDb(path: string) {
     transaction(db, () => {
       db.exec('CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY)');
       const version = Number(db.prepare('SELECT MAX(version) AS n FROM schema_version').get()?.n ?? 0);
-      if (version > migrations.length) throw new Error('作品資料庫的版本較新，請更新 Parallel');
+      if (version > migrations.length) throw new Error('作品資料庫的版本較新，請更新 Sakkan');
       for (let i = version; i < migrations.length; i++) {
         const migration = migrations[i];
         if (typeof migration === 'string') db.exec(migration);

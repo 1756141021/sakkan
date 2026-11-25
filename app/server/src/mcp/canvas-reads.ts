@@ -1,5 +1,5 @@
 import { listLayers } from '../db/layer-records.js';
-import { mediaKind, titleOf, type Item } from '@parallel/shared';
+import { mediaKind, titleOf, type Item } from '@sakkan/shared';
 import { liveItem } from '../db/item-writes.js';
 import { versions } from '../db/records.js';
 import { operating } from '../db/runtime.js';

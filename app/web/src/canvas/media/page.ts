@@ -1,5 +1,5 @@
-import type { BridgeMessage } from '@parallel/shared';
-import { pageUrl, sandboxOrigin } from '@parallel/shared';
+import type { BridgeMessage } from '@sakkan/shared';
+import { pageUrl, sandboxOrigin } from '@sakkan/shared';
 import { screen } from '../../comments/model';
 export function pageTransform(
   t: { x: number; y: number; w: number; h: number; rotation: number },
@@ -32,7 +32,7 @@ export class PageBridge {
         clearTimeout(timeout);
         resolve(png);
       });
-      this.frame()?.postMessage({ type: 'parallel:capture', id } satisfies BridgeMessage, this.origin);
+      this.frame()?.postMessage({ type: 'sakkan:capture', id } satisfies BridgeMessage, this.origin);
     });
   }
   receive(event: Pick<MessageEvent, 'origin' | 'source' | 'data'>) {
@@ -40,11 +40,11 @@ export class PageBridge {
     if (!frame || event.origin !== this.origin || event.source !== frame) return false;
     if (!event.data || typeof event.data !== 'object') return false;
     const data = event.data as BridgeMessage;
-    if (data.type === 'parallel:key' && data.key === 'Escape') {
+    if (data.type === 'sakkan:key' && data.key === 'Escape') {
       this.escape();
       return true;
     }
-    if (data.type !== 'parallel:captured' || typeof data.id !== 'string') return false;
+    if (data.type !== 'sakkan:captured' || typeof data.id !== 'string') return false;
     const settle = this.active.get(data.id);
     if (!settle) return false;
     this.active.delete(data.id);

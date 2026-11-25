@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ImageLayer, THUMB_SIZES } from '@parallel/shared';
+import type { ImageLayer, THUMB_SIZES } from '@sakkan/shared';
 import { asset } from '../api/client';
 import { byZ } from './geometry';
 export function versionLayers(layers: ImageLayer[], version: string | null) {

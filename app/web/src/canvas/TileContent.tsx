@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Image as KImage, Text } from 'react-konva';
 import { imageUrl, useImage, type Quality } from './layerAssets';
-import { visibleLayers, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
+import { visibleLayers, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import { titleOf, type Tile } from './geometry';
 import { AgentNote } from './AgentNote';
 import { Strokes } from './pen/Strokes';

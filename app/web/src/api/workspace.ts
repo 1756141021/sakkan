@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@parallel/shared';
+import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@sakkan/shared';
 import { loadSettings, openAgentView, useAgentView } from './agentView';
 import { ApiError } from './apiError';
 import { flushBackground } from './background';

@@ -1,11 +1,11 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { StrokeData } from '@parallel/shared';
+import type { StrokeData } from '@sakkan/shared';
 import { token } from '../../ui/components';
 import { fontRange } from './textStyle';
 
 type Tool = StrokeData['tool'];
 function useSettings(work: string) {
-  const key = `parallel:annotations:${work}`;
+  const key = `sakkan:annotations:${work}`;
   const [show, setShow] = useState(() => {
     try {
       return localStorage.getItem(key) !== 'hidden';

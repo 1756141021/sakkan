@@ -30,13 +30,13 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
         instructions = req.appendSystemPrompt;
         respond(msg.request_id, { commands: [], models: [], agents: [], account: {} });
       } else if (req.subtype === 'mcp_set_servers') {
-        const header = req.servers.parallel.headers.Authorization;
+        const header = req.servers.sakkan.headers.Authorization;
         const secret = header.slice(7);
         configured =
           header.startsWith('Bearer ') &&
           !!secret &&
           !process.argv.some((arg) => arg.includes(secret) || /--(permission-mode|setting-sources)/.test(arg));
-        respond(msg.request_id, { added: ['parallel'], removed: [], errors: {} });
+        respond(msg.request_id, { added: ['sakkan'], removed: [], errors: {} });
       } else if (req.subtype === 'interrupt') {
         respond(msg.request_id, {});
         result('interrupted', true);

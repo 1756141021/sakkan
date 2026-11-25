@@ -1,4 +1,4 @@
-import { pageUrl } from '@parallel/shared';
+import { pageUrl } from '@sakkan/shared';
 import { setPoster } from '../blobs/store.js';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 
@@ -93,7 +93,7 @@ export class SnapshotQueue {
     if (!row) return;
     this.browser ??= await this.launch();
     if (!this.browser) {
-      if (!this.stopped) this.log('找不到可用的 Chrome、Edge 或 PARALLEL_CHROME，已停用網頁預覽圖拍攝');
+      if (!this.stopped) this.log('找不到可用的 Chrome、Edge 或 SAKKAN_CHROME，已停用網頁預覽圖拍攝');
       this.stop();
       return;
     }

@@ -7,7 +7,7 @@ import { filePath, fileRecord } from '../src/blobs/store.js';
 import { test } from './fixture.js';
 import { placePage } from './page-fixture.js';
 
-test.skipIf(process.env.PARALLEL_TEST_CHROME !== '1')(
+test.skipIf(process.env.SAKKAN_TEST_CHROME !== '1')(
   'saves a PNG from a page rendered in installed Chrome',
   async ({ f }) => {
     const sandbox = createSandbox(f.works, { port: 0 });

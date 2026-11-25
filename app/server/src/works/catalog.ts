@@ -1,13 +1,15 @@
 import { DatabaseSync } from 'node:sqlite';
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ulid } from 'ulid';
-import { DEFAULT_BACKGROUND, type CanvasEvent, type WorkSummary, type Work, agentSchema } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, type CanvasEvent, type WorkSummary, type Work, agentSchema } from '@sakkan/shared';
 import { fileRecord, filePath } from '../blobs/store.js';
 import { openDb, transaction } from '../db/schema.js';
 import { agentBusy } from '../db/runtime.js';
 import { getWork, insert, isBusy, now } from '../db/records.js';
-import { directPath, diskName, environment, fail } from './paths.js';
+import { directPath, diskName, fail } from './paths.js';
+import type { environment } from './environment.js';
+import { scanWorkFolders } from './storage-migration.js';
 
 type Env = ReturnType<typeof environment>;
 type WorkListener = (h: WorkHandle, event: CanvasEvent) => void;
@@ -155,10 +157,7 @@ export class Catalog {
   list(archived = false) {
     const found: WorkSummary[] = [],
       seen = new Set<string>();
-    const folders = readdirSync(this.env.root, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && e.name !== '.parallel')
-      .map((e) => e.name)
-      .sort();
+    const folders = scanWorkFolders(this.env.root);
     // Preserve the identity of already known folders when a copy sorts before its original.
     const known = new Set([...this.handles.values()].map((h) => h.folder));
     folders.sort((a, b) => Number(known.has(b)) - Number(known.has(a)));

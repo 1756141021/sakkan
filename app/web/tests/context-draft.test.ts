@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from 'vitest';
-import type { Agent, Session } from '@parallel/shared';
+import type { Agent, Session } from '@sakkan/shared';
 import type { Scene } from '../src/canvas/geometry';
 import { work } from '../src/api/fixtures';
 import { beginDraft, editDraft, escapeComments, resetComments, useComments } from '../src/comments/state';

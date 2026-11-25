@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answerPermission } from './permissionAnswer';
-import type { PermissionRequest } from '@parallel/shared';
+import type { PermissionRequest } from '@sakkan/shared';
 import type { Point } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { panelPosition, type Rect, type Size } from './model';

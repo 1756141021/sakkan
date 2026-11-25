@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { HOST, API_PORT, DEV_PORT } from '@parallel/shared';
+import { HOST, API_PORT, DEV_PORT } from '@sakkan/shared';
 
 const target = `http://${HOST}:${API_PORT}`;
 export default defineConfig({

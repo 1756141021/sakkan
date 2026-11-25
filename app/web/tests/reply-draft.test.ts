@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import { postMessage } from '../src/api/discussion';
 vi.mock('../src/api/discussion', () => ({ postMessage: vi.fn() }));
 import * as state from '../src/comments/state';

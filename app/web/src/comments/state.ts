@@ -1,7 +1,7 @@
 import { ulid } from 'ulid';
 import { recentSession } from '../api/discussion';
 import { create } from 'zustand';
-import type { RequestOf, ResponseOf } from '@parallel/shared';
+import type { RequestOf, ResponseOf } from '@sakkan/shared';
 import { type Point, type Scene } from '../canvas/geometry';
 import { defaultTarget, remainingText, type Mark, type Rect, type Target } from './model';
 

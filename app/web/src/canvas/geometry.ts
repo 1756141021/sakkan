@@ -1,4 +1,4 @@
-import { THUMB_SIZES, type ResponseOf, type Work } from '@parallel/shared';
+import { THUMB_SIZES, type ResponseOf, type Work } from '@sakkan/shared';
 export type View = NonNullable<Work['viewport_json']>;
 export type Scene = ResponseOf<'getWork'>;
 export type Tile = Scene['items'][number];
@@ -38,7 +38,7 @@ export function visible(
     y + v.scale * Math.min(0, dy, ey, dy + ey) < height + margin
   );
 }
-export { titleOf } from '@parallel/shared';
+export { titleOf } from '@sakkan/shared';
 export const opacityOf = (t: Tile) =>
   typeof t.data_json.opacity === 'number' ? Math.min(1, Math.max(0, t.data_json.opacity)) : 1;
 export const byZ = (a: Pick<Tile, 'z' | 'id'>, b: Pick<Tile, 'z' | 'id'>) =>

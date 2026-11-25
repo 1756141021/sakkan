@@ -7,7 +7,7 @@ import {
   type Actor,
   type Item,
   type RequestOf,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { fileRecord } from '../blobs/store.js';

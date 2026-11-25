@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { DEFAULT_BACKGROUND, type Background } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, type Background } from '@sakkan/shared';
 import type { Point } from '../canvas/geometry';
 import { gridSpacing } from '../canvas/grid';
 

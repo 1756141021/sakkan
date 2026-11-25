@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { itemToWorld, type Thread, type ThreadSummary } from '@parallel/shared';
+import { itemToWorld, type Thread, type ThreadSummary } from '@sakkan/shared';
 import type { TilePosition } from '../canvas/media/session';
 import { api } from '../api/client';
 import { run } from '../api/workspace';

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, ChevronDown, FolderOpen, Pencil } from 'lucide-react';
-import type { WorkSummary } from '@parallel/shared';
+import type { WorkSummary } from '@sakkan/shared';
 import { api } from '../api/client';
 import { archive, openWork, rename, run, useSpace } from '../api/workspace';
 import { Panel } from './components';

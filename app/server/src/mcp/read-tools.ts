@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { messageStatus, selectionSchema, THUMB_SIZES, agentStatusSchema, type Actor } from '@parallel/shared';
+import { messageStatus, selectionSchema, THUMB_SIZES, agentStatusSchema, type Actor } from '@sakkan/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail, agentReply } from '../db/discussion.js';

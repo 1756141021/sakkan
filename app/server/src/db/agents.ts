@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import { DEFAULT_SESSION_TITLE, agentSchema, sessionSchema, type RequestOf } from '@parallel/shared';
+import { DEFAULT_SESSION_TITLE, agentSchema, sessionSchema, type RequestOf } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation } from './events.js';

@@ -3,10 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ulid } from 'ulid';
-import { rest } from '@parallel/shared';
+import { rest } from '@sakkan/shared';
 import Fastify from 'fastify';
 import { secure } from '../src/http/security.js';
-import { diskName, environment, programRoot, resolveEnv } from '../src/works/paths.js';
+import { diskName, programRoot } from '../src/works/paths.js';
+import { environment, resolveEnv } from '../src/works/environment.js';
 import { test, host } from './fixture.js';
 
 vi.mock('ulid', async (load) => {
@@ -17,10 +18,10 @@ vi.mock('ulid', async (load) => {
 test('rejects program directory including a nonexistent descendant; env arg takes priority', ({ f }) => {
   for (const dir of [programRoot, join(programRoot, 'new-env')])
     expect(() => environment(dir)).toThrow('請在你的工作資料夾啟動');
-  expect(resolveEnv(['--env', f.dir], { PARALLEL_ENV: programRoot })).toEqual(f.env);
+  expect(resolveEnv(['--env', f.dir], { SAKKAN_ENV: programRoot })).toEqual(f.env);
 });
-test('security checks Host, Origin, single-use login, strict cookie and authorization', async ({ f }) => {
-  expect(f.login.cookies[0]).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
+test('security checks Host, Origin, single-use login, strict sakkan cookie and authorization', async ({ f }) => {
+  expect(f.login.cookies[0]).toMatchObject({ name: 'sakkan', httpOnly: true, sameSite: 'Strict' });
   expect((await f.app.inject({ url: f.loginPath, headers: { host } })).statusCode).toBe(403);
   expect((await f.app.inject({ url: rest.health.path, headers: { host } })).statusCode).toBe(401);
   expect((await f.inject({ url: rest.health.path, headers: { host: 'evil.test:8800' } })).statusCode).toBe(403);
@@ -46,7 +47,7 @@ test('signed-in login redirects used and wrong URLs without spending a fresh tic
   const app = Fastify();
   try {
     const { loginPath } = await secure(app, f.env.platform, false);
-    const response = await app.inject({ url: loginPath, headers: { host, cookie: `parallel=${f.cookie}` } });
+    const response = await app.inject({ url: loginPath, headers: { host, cookie: `sakkan=${f.cookie}` } });
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe('/');
     expect(response.cookies).toHaveLength(0);

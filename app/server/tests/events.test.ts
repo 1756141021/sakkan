@@ -1,6 +1,6 @@
 import { get } from 'node:http';
 import { expect } from 'vitest';
-import { eventSchema } from '@parallel/shared';
+import { eventSchema } from '@sakkan/shared';
 import { test, host } from './fixture.js';
 
 // Use a real socket for an intentionally unending response; inject buffers until end.
@@ -18,7 +18,7 @@ test('SSE replays, remains live across rename, honors Last-Event-ID, resets larg
         get(
           `${addr}/api/works/${w.id}/events${query}`,
           {
-            headers: { host, cookie: `parallel=${f.cookie}`, ...(last ? { 'last-event-id': last } : {}) },
+            headers: { host, cookie: `sakkan=${f.cookie}`, ...(last ? { 'last-event-id': last } : {}) },
             signal: controller.signal,
           },
           resolve,

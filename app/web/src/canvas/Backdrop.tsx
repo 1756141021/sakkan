@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import type { Background } from '@parallel/shared';
+import type { Background } from '@sakkan/shared';
 import { asset } from '../api/client';
 
 type Frame = { key: string; setting: Background; id: string };

@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm';
 import { expect } from 'vitest';
-import { API_PORT, BRIDGE_PATH, DEV_PORT, HOST, HTML_PORT } from '@parallel/shared';
+import { API_PORT, BRIDGE_PATH, DEV_PORT, HOST, HTML_PORT } from '@sakkan/shared';
 import { createSandbox } from '../src/sandbox/server.js';
 import { test as withWork } from './fixture.js';
 
@@ -15,7 +15,7 @@ function bridge(script: string, referrer: string, ancestor?: string, framed = tr
     listeners = new Map<string, (event?: unknown) => void>();
   const canvases: unknown[] = [];
   const main = { postMessage: (...args: unknown[]) => sent.push(args) };
-  const window = { __parallelReady: false, parent: framed ? main : undefined, innerWidth: 100, innerHeight: 100 };
+  const window = { __sakkanReady: false, parent: framed ? main : undefined, innerWidth: 100, innerHeight: 100 };
   if (!framed) Object.assign(window, { parent: window });
   runInNewContext(script, {
     window,
@@ -51,14 +51,14 @@ it('bridge posts ready and Escape only to the allowed parent origin', ({ script 
     ['', dev, dev],
   ]) {
     const b = bridge(script, referrer!, ancestor);
-    expect(b.window.__parallelReady).toBe(false);
+    expect(b.window.__sakkanReady).toBe(false);
     b.listeners.get('load')?.();
     b.listeners.get('keydown')?.({ key: 'Enter' });
     b.listeners.get('keydown')?.({ key: 'Escape' });
-    expect(b.window.__parallelReady).toBe(true);
+    expect(b.window.__sakkanReady).toBe(true);
     expect(b.sent).toEqual([
-      [{ type: 'parallel:ready' }, target],
-      [{ type: 'parallel:key', key: 'Escape' }, target],
+      [{ type: 'sakkan:ready' }, target],
+      [{ type: 'sakkan:key', key: 'Escape' }, target],
     ]);
   }
 });
@@ -66,7 +66,7 @@ it('bridge posts ready and Escape only to the allowed parent origin', ({ script 
 it('bridge ignores untrusted sources and captures visible canvases on the next frame', ({ script }) => {
   const b = bridge(script, allowed);
   const message = b.listeners.get('message')!;
-  const data = { type: 'parallel:capture', id: 'request' };
+  const data = { type: 'sakkan:capture', id: 'request' };
   message({ origin: allowed, source: {}, data });
   message({ origin: dev, source: b.main, data });
   message({ origin: allowed, source: b.main, data: { ...data, id: 1 } });
@@ -81,7 +81,7 @@ it('bridge ignores untrusted sources and captures visible canvases on the next f
     expect(b.sent).toEqual([]);
     expect(b.raf).toHaveLength(1);
     b.raf.shift()!();
-    expect(b.sent.pop()).toEqual([{ type: 'parallel:captured', id: 'request', png: expected }, allowed]);
+    expect(b.sent.pop()).toEqual([{ type: 'sakkan:captured', id: 'request', png: expected }, allowed]);
   };
   capture(null);
   const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 80, bottom: 100 }), toDataURL: () => png };
@@ -102,7 +102,7 @@ it('bridge marks top-level previews ready without addressing an unknown origin',
     const b = bridge(script, referrer, ancestor, framed);
     b.listeners.get('load')?.();
     b.listeners.get('keydown')?.({ key: 'Escape' });
-    expect(b.window.__parallelReady).toBe(true);
+    expect(b.window.__sakkanReady).toBe(true);
     expect(b.sent).toEqual([]);
   }
 });

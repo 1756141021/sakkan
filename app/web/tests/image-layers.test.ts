@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { layerPosition } from '../src/canvas/layerPosition';
 import { versionLayers } from '../src/canvas/layerAssets';
-import { visibleLayers, type ImageLayer } from '@parallel/shared';
+import { visibleLayers, type ImageLayer } from '@sakkan/shared';
 const panel = { width: 260, height: 242 },
   viewport = { width: 1280, height: 800 };
 it('panel anchors beside the selection and flips at the viewport edge', () => {

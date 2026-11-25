@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Agent, Session, ThreadSummary } from '@parallel/shared';
+import type { Agent, Session, ThreadSummary } from '@sakkan/shared';
 import type { Tile } from '../src/canvas/geometry';
 import { canvasShortcuts } from '../src/canvas/shortcuts';
 import {

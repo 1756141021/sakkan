@@ -1,5 +1,5 @@
 import { Group } from 'react-konva';
-import { intersection, type StrokeData } from '@parallel/shared';
+import { intersection, type StrokeData } from '@sakkan/shared';
 import type { Drawing } from './pen/drawing';
 import { visible, type View } from './geometry';
 import { NoteLinks } from './AgentNote';

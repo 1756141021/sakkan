@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { ulid } from 'ulid';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import { postMessage } from '../api/discussion';
 import { remainingText } from './model';
 

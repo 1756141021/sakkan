@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ThreadSummary } from '@parallel/shared';
+import type { ThreadSummary } from '@sakkan/shared';
 import { durationLabel } from '../ui/duration';
 
 function Elapsed({ since }: { since: string }) {

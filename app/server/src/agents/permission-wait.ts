@@ -1,4 +1,4 @@
-import type { AskRequest } from '@parallel/shared';
+import type { AskRequest } from '@sakkan/shared';
 import { cancelPermission, createPermission } from '../db/permissions-ask.js';
 import type { WorkHandle } from '../works/catalog.js';
 

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { BRIDGE_PATH, HOST, HTML_PORT } from '@parallel/shared';
+import { BRIDGE_PATH, HOST, HTML_PORT } from '@sakkan/shared';
 import { canvasOrigins, loopbackHosts } from '../http/origins.js';
 import { fail } from '../works/paths.js';
 import type { Catalog } from '../works/catalog.js';

@@ -6,7 +6,7 @@ import {
   type Endpoint,
   type HistoryStep,
   type Item,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import { ApiError } from './apiError';
 import { uid } from './fixtures';
 type Extra = { item: string; apply: (redo: boolean) => void };

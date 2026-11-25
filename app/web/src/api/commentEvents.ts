@@ -1,4 +1,4 @@
-import type { CanvasEvent } from '@parallel/shared';
+import type { CanvasEvent } from '@sakkan/shared';
 import type { Scene } from '../canvas/geometry';
 import { useComments } from '../comments/state';
 

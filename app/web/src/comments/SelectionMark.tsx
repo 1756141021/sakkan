@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { itemToWorld, type Selection } from '@parallel/shared';
+import { itemToWorld, type Selection } from '@sakkan/shared';
 import type { Tile, View } from '../canvas/geometry';
 import { useTilePosition, type TilePosition } from '../canvas/media/session';
 import { screenRect, type Rect } from './model';

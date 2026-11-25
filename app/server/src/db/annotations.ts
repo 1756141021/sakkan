@@ -1,4 +1,4 @@
-import { AGENT_COLORS, bounds, strokeDataSchema, type Actor, type Item, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, bounds, strokeDataSchema, type Actor, type Item, type StrokeData } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { emptyRight } from './copies.js';

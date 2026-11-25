@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 test('tries installed Chrome, Edge, then only the configured executable', async () => {
-  vi.stubEnv('PARALLEL_CHROME', 'C:/browser/chrome.exe');
+  vi.stubEnv('SAKKAN_CHROME', 'C:/browser/chrome.exe');
   const browser = { close: vi.fn() };
   launch
     .mockRejectedValueOnce(new Error('no Chrome'))
@@ -25,7 +25,7 @@ test('tries installed Chrome, Edge, then only the configured executable', async 
 });
 
 test('does not search arbitrary browsers or download Chromium when no candidate is installed', async () => {
-  vi.stubEnv('PARALLEL_CHROME', '');
+  vi.stubEnv('SAKKAN_CHROME', '');
   launch.mockRejectedValue(new Error('not installed'));
   await expect(launchLocalChrome()).resolves.toBeUndefined();
   expect(launch.mock.calls.map(([options]) => options)).toEqual([

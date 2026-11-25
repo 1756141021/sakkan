@@ -1,4 +1,4 @@
-import { strokeDataSchema, type StrokeData } from '@parallel/shared';
+import { strokeDataSchema, type StrokeData } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 
 type Box = { left: number; top: number; width: number; height: number };

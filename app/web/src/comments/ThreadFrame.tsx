@@ -27,7 +27,7 @@ export function ThreadFrame({
   title: ReactNode;
   children: ReactNode;
 }) {
-  const key = `parallel:thread-offset:${session}`;
+  const key = `sakkan:thread-offset:${session}`;
   const [offset, setOffset] = useState(() => readOffset(key)),
     [height, setHeight] = useState(0),
     [headerBottom, setHeaderBottom] = useState(0);

@@ -1,4 +1,4 @@
-import type { Actor } from '@parallel/shared';
+import type { Actor } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';

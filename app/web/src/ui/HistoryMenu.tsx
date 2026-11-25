@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, History } from 'lucide-react';
-import type { HistoryStep } from '@parallel/shared';
+import type { HistoryStep } from '@sakkan/shared';
 import { api } from '../api/client';
 import { actorAgent, historyTitle, toggleNotes, useAgentView } from '../api/agentView';
 import { historyAction, run, select, useSpace } from '../api/workspace';

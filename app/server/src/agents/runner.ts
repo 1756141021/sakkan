@@ -1,7 +1,7 @@
 import { dirname } from 'node:path';
 import { TerminalOwner } from './terminal-owner.js';
 import { mcpUrl } from './terminal-files.js';
-import { PARALLEL_AUTHOR, type Actor, type Agent } from '@parallel/shared';
+import { SAKKAN_AUTHOR, type Actor, type Agent } from '@sakkan/shared';
 import { type Catalog, type WorkHandle } from '../works/catalog.js';
 import { getAgent, getSession, saveNativeSession, sessionWriter } from '../db/agents.js';
 import { claimMessages, resolveMessages, retainClaim } from '../db/feedback.js';
@@ -110,7 +110,7 @@ class SessionRunner {
       succeeded = true;
     } catch (error) {
       retainClaim(this.h, actor, id);
-      agentReply(this.h, `subagent:${agentId}:${PARALLEL_AUTHOR}`, thread, publicError(error));
+      agentReply(this.h, `subagent:${agentId}:${SAKKAN_AUTHOR}`, thread, publicError(error));
     } finally {
       this.permissions?.close();
       this.permissions = undefined;

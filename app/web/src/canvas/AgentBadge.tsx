@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Group, Rect, Text } from 'react-konva';
-import { AGENT_COLORS, type Agent } from '@parallel/shared';
+import { AGENT_COLORS, type Agent } from '@sakkan/shared';
 import { api } from '../api/client';
 import { useAgentView, actorAgent } from '../api/agentView';
 import { run } from '../api/workspace';

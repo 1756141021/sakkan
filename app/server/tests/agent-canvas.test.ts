@@ -1,5 +1,5 @@
 import { expect, vi } from 'vitest';
-import { AGENT_COLORS } from '@parallel/shared';
+import { AGENT_COLORS } from '@sakkan/shared';
 import { test, type TestEnv } from './fixture.js';
 import { scene, versionFields } from './agent-fixture.js';
 import { uploadImage } from './discussion-fixture.js';

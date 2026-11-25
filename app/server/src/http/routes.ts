@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync, createReadStream } from 'node:fs';
-import { imageBackground, rest } from '@parallel/shared';
+import { imageBackground, rest } from '@sakkan/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';

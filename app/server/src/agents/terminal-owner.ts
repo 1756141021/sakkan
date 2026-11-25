@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import { getAgent, getSession, sessionWriter } from '../db/agents.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';

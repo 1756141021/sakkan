@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Actor, Agent, ResponseOf } from '@parallel/shared';
+import type { Actor, Agent, ResponseOf } from '@sakkan/shared';
 import { api } from './client';
 
 type Mode = ResponseOf<'getSettings'>['new_mark'];
@@ -25,7 +25,7 @@ export async function saveMode(new_mark: Mode) {
   const saved = await api('patchSettings', { body: { new_mark } });
   useAgentView.setState({ mode: saved.new_mark });
 }
-const storageKey = (id: string) => `parallel.agentNotes.hidden:${id}`;
+const storageKey = (id: string) => `sakkan.agentNotes.hidden:${id}`;
 export function openAgentView(id: string) {
   let hidden = false;
   try {

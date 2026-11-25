@@ -1,6 +1,6 @@
-# Parallel 畫布
+# Sakkan 畫布
 
-在 `app/` 執行 `pnpm dev`，依後端啟動提示進入作品。正式模式使用同來源的 `/api`，所有請求與 SSE 事件皆使用 `@parallel/shared` 的契約。
+在 `app/` 執行 `pnpm dev`，依後端啟動提示進入作品。正式模式使用同來源的 `/api`，所有請求與 SSE 事件皆使用 `@sakkan/shared` 的契約。
 
 | 功能 | 入口 | 責任 |
 | --- | --- | --- |

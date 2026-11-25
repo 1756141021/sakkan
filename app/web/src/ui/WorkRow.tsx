@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
-import type { WorkSummary } from '@parallel/shared';
+import type { WorkSummary } from '@sakkan/shared';
 import { gridStyle } from './gridStyle';
 import { asset } from '../api/client';
 import { restore, run } from '../api/workspace';

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { PARALLEL_AUTHOR, type Agent, type Message, type ThreadSummary } from '@parallel/shared';
+import { SAKKAN_AUTHOR, type Agent, type Message, type ThreadSummary } from '@sakkan/shared';
 import { MessageText } from '../src/comments/MessageText';
 import { Handoff } from '../src/comments/Handoff';
 import { Bubble } from '../src/comments/Bubble';
@@ -8,11 +8,11 @@ import type { Scene } from '../src/canvas/geometry';
 import { ThreadCard } from '../src/comments/Thread';
 vi.mock('../src/comments/Composer', () => ({ MarkBox: () => null }));
 const agent = { kind: 'pi', name: '畫師' } as Agent;
-it('marks only Parallel messages with a faint style and 14px Info icon', () => {
+it('marks only Sakkan messages with a faint style and 14px Info icon', () => {
   const text = (author: string | null) =>
     renderToStaticMarkup(<MessageText agent={agent} message={{ role: 'agent', author, text: '說明' } as Message} />);
-  expect(text(PARALLEL_AUTHOR)).toMatch(/parallel-message.*width="14".*height="14".*Parallel.*說明/);
-  expect(text(null)).not.toContain('parallel-message');
+  expect(text(SAKKAN_AUTHOR)).toMatch(/sakkan-message.*width="14".*height="14".*Sakkan.*說明/);
+  expect(text(null)).not.toContain('sakkan-message');
   expect(text('ink')).not.toContain('<svg');
 });
 it('handoff has a 14px terminal button and disables it while a managed turn is running', () => {

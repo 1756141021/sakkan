@@ -2,7 +2,7 @@ import { get } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { ulid } from 'ulid';
-import { rest, type ResponseOf } from '@parallel/shared';
+import { rest, type ResponseOf } from '@sakkan/shared';
 import type { AgentAdapter } from '../src/agents/adapter.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { createServer } from '../src/http/app.js';
@@ -176,7 +176,7 @@ test('global SSE requires cookie and canvas Origin, then broadcasts asking on an
     const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
       get(
         `${url}/api/events`,
-        { headers: { host, cookie: `parallel=${f.cookie}`, 'last-event-id': '1' }, signal: controller.signal },
+        { headers: { host, cookie: `sakkan=${f.cookie}`, 'last-event-id': '1' }, signal: controller.signal },
         resolve,
       ).once('error', reject);
     });

@@ -25,7 +25,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @parallel/shared build
+      - run: pnpm --filter @sakkan/shared build
       - run: pnpm format:check
       - run: pnpm -r typecheck
       - run: pnpm -r test

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { workSchema, type Background, type Work } from '@parallel/shared';
+import { workSchema, type Background, type Work } from '@sakkan/shared';
 import { api } from './client';
 import { run, useSpace } from './workspace';
 
@@ -11,7 +11,7 @@ export function lastImage(id: string) {
   const cached = remembered.get(id);
   if (cached || import.meta.env.VITE_CANVAS_MOCK === '1') return cached;
   try {
-    const raw = localStorage.getItem(`parallel:last-image:${id}`);
+    const raw = localStorage.getItem(`sakkan:last-image:${id}`);
     if (!raw) return;
     const b = workSchema.shape.background_json.parse(JSON.parse(raw));
     if (b.kind === 'image') {
@@ -26,7 +26,7 @@ export function rememberImage(id: string, b: ImageSetting) {
   remembered.set(id, b);
   if (import.meta.env.VITE_CANVAS_MOCK === '1') return;
   try {
-    localStorage.setItem(`parallel:last-image:${id}`, JSON.stringify(b));
+    localStorage.setItem(`sakkan:last-image:${id}`, JSON.stringify(b));
   } catch {
     /* In-memory fallback. */
   }

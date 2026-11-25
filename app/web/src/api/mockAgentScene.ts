@@ -1,4 +1,4 @@
-import { AGENT_COLORS, titleOf, type Agent, type Item } from '@parallel/shared';
+import { AGENT_COLORS, titleOf, type Agent, type Item } from '@sakkan/shared';
 import { item } from './fixtures';
 import type { MockHistory } from './mockHistory';
 export function seedAgentScene(target: Item, agent: Agent, items: Map<string, Item>, history: MockHistory) {

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { rest, type Endpoint } from '@parallel/shared';
+import { rest, type Endpoint } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 
 type Input<K extends Endpoint> = ReturnType<(typeof rest)[K]['request']['parse']>;

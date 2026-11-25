@@ -1,4 +1,4 @@
-import { AGENT_COLORS, strokeDataSchema, type Agent, type ImageLayer, type StrokeData } from '@parallel/shared';
+import { AGENT_COLORS, strokeDataSchema, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import { versionLayers } from '../layerAssets';
 import { byZ, isShown, type Tile } from '../geometry';
 

@@ -1,5 +1,5 @@
-import { API_PORT, HOST } from '@parallel/shared';
-import { resolveEnv } from './works/paths.js';
+import { API_PORT, HOST } from '@sakkan/shared';
+import { resolveEnv } from './works/environment.js';
 import { createServer } from './http/app.js';
 import { createSandbox, listenSandbox } from './sandbox/server.js';
 import { launchSnapshotBrowser } from './snapshots/chrome.js';

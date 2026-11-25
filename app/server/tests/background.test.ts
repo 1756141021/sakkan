@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import sharp from 'sharp';
-import { DEFAULT_BACKGROUND, imageBackground, rest } from '@parallel/shared';
+import { DEFAULT_BACKGROUND, imageBackground, rest } from '@sakkan/shared';
 import { replay } from '../src/db/events.js';
 import { dropAgentColumns } from './agent-fixture.js';
 import { test } from './fixture.js';

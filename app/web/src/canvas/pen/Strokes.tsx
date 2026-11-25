@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Arrow, Circle, Ellipse, Group, Line } from 'react-konva';
-import type { StrokeData } from '@parallel/shared';
+import type { StrokeData } from '@sakkan/shared';
 import type { Tile } from '../geometry';
 import type { Stroke } from './drawing';
 import { InkText } from './InkText';

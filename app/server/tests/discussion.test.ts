@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { ulid } from 'ulid';
-import { rest, type CanvasEvent } from '@parallel/shared';
+import { rest, type CanvasEvent } from '@sakkan/shared';
 import { test, host } from './fixture.js';
 import { replay } from '../src/db/events.js';
 import { conversation } from './discussion-fixture.js';
@@ -129,8 +129,7 @@ test('waiting, working and replied snapshots; agent bearer only, ordinary routes
   expect((await f.inject({ ...opts, headers: { authorization: 'Basic invalid' } })).statusCode).toBe(401);
   const agentCredential = readFileSync(join(f.env.platform, 'token'), 'utf8');
   expect(
-    (await f.app.inject({ url: rest.health.path, headers: { host, cookie: `parallel=${agentCredential}` } }))
-      .statusCode,
+    (await f.app.inject({ url: rest.health.path, headers: { host, cookie: `sakkan=${agentCredential}` } })).statusCode,
   ).toBe(401);
   const headers = { host, authorization: `Bearer ${agentCredential}` };
   expect((await f.app.inject({ url: rest.health.path, headers })).statusCode).toBe(401);

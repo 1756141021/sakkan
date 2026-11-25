@@ -1,4 +1,4 @@
-import { between, type RequestOf } from '@parallel/shared';
+import { between, type RequestOf } from '@sakkan/shared';
 import { api } from '../api/client';
 import { patch, select } from '../api/workspace';
 import { byZ, type Scene, type Tile } from './geometry';

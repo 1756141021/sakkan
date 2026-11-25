@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { rest } from '@parallel/shared';
+import { rest } from '@sakkan/shared';
 
 it('mock work folders use local creation time and id and survive a busy-agent rename', async () => {
   vi.setSystemTime(new Date(2026, 10, 20, 15, 30));

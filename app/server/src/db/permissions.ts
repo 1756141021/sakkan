@@ -1,4 +1,4 @@
-import { PERMISSIONS, itemSchema, type Actor, type Agent } from '@parallel/shared';
+import { PERMISSIONS, itemSchema, type Actor, type Agent } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { getAgent } from './agents.js';
 import { fail } from '../works/paths.js';

@@ -15,7 +15,7 @@ import {
   type Session,
   type Thread,
   type ThreadSummary,
-} from '@parallel/shared';
+} from '@sakkan/shared';
 import { uid } from './fixtures';
 import { agentNames } from '../comments/model';
 const stamp = () => new Date().toISOString();

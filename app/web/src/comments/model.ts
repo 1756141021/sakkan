@@ -1,5 +1,5 @@
-import { intersection } from '@parallel/shared';
-import type { Agent, Selection, Session, ThreadSummary } from '@parallel/shared';
+import { intersection } from '@sakkan/shared';
+import type { Agent, Selection, Session, ThreadSummary } from '@sakkan/shared';
 import { mediaTile } from '../canvas/media/session';
 import { resolution, titleOf, type Point, type Tile, type View } from '../canvas/geometry';
 
@@ -16,7 +16,7 @@ export const screenRect = (r: Rect, v: View): Rect => ({ ...screen(r, v), w: r.w
 export function box(a: Point, b: Point): Rect {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
 }
-export { bounds } from '@parallel/shared';
+export { bounds } from '@sakkan/shared';
 export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
   const hits = tiles.flatMap((t) => {
     const hit = mediaTile(t) && intersection(t, area);

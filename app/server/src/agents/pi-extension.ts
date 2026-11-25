@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { MCP_SERVER_NAME } from '@sakkan/shared';
 import { postHook } from './hook-client.js';
 import type { BridgeConfig } from './terminal-files.js';
-export const mcpEnv = { url: 'PARALLEL_MCP_URL', token: 'PARALLEL_MCP_TOKEN' } as const;
+export const mcpEnv = { url: 'SAKKAN_MCP_URL', token: 'SAKKAN_MCP_TOKEN' } as const;
 type Server = { type: 'streamable-http'; url: string; headers: { Authorization: string }; exposure: 'direct' };
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 type Entry = { id: string; type: string; message?: { role: string; content: Content[] } };
@@ -57,7 +58,7 @@ function terminal(pi: Pi, config: BridgeConfig) {
     }
   });
 }
-export default function parallel(pi: Pi, config?: BridgeConfig) {
+export default function sakkan(pi: Pi, config?: BridgeConfig) {
   let url = process.env[mcpEnv.url],
     token = process.env[mcpEnv.token];
   if (config) {
@@ -69,8 +70,8 @@ export default function parallel(pi: Pi, config?: BridgeConfig) {
     }
     terminal(pi, config);
   }
-  if (!url || !token) throw Error('Parallel MCP configuration is missing');
-  pi.registerMcpServer('parallel', {
+  if (!url || !token) throw Error('Sakkan MCP configuration is missing');
+  pi.registerMcpServer(MCP_SERVER_NAME, {
     type: 'streamable-http',
     url,
     headers: { Authorization: `Bearer ${token}` },

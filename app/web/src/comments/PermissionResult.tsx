@@ -1,5 +1,5 @@
 import { ShieldCheck, ShieldX } from 'lucide-react';
-import type { PermissionRequest } from '@parallel/shared';
+import type { PermissionRequest } from '@sakkan/shared';
 
 export function permissionResult(request: PermissionRequest) {
   const detail = request.detail || request.title;

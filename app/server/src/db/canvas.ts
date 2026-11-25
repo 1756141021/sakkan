@@ -1,5 +1,5 @@
 import { itemMediaKind } from '../blobs/media.js';
-import { mediaKind, titleOf, rest, type Actor, type Item, type RequestOf, type FileRecord } from '@parallel/shared';
+import { mediaKind, titleOf, rest, type Actor, type Item, type RequestOf, type FileRecord } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { apply, editCanvas, type Changes, type Step } from './history.js';
@@ -108,7 +108,7 @@ export function placeItem(
     w?: number;
     design?: { width: number; height: number };
     sourceUrl?: string;
-    media_json?: import('@parallel/shared').Version['media_json'];
+    media_json?: import('@sakkan/shared').Version['media_json'];
     source_version_id?: string;
     at_sec?: number;
   } = {},

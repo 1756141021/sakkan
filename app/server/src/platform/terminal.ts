@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import type { Agent } from '@parallel/shared';
+import type { Agent } from '@sakkan/shared';
 import type { TerminalRef } from '../agents/adapter.js';
 
 const config = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');

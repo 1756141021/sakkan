@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { renderLayers, regionPixels, type Region } from '../blobs/layer-image.js';
 import { listLayers } from '../db/layer-records.js';
-import { mediaKind, visibleLayers, type FileRecord } from '@parallel/shared';
+import { mediaKind, visibleLayers, type FileRecord } from '@sakkan/shared';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { liveItem } from '../db/item-writes.js';
 import type { WorkHandle } from '../works/catalog.js';

@@ -7,7 +7,7 @@ import { piAdapter } from '../src/agents/pi.js';
 import extension, { mcpEnv } from '../src/agents/pi-extension.js';
 import { killTree } from '../src/platform/agent-process.js';
 import { adapters } from '../src/agents/registry.js';
-import { AGENT_KINDS } from '@parallel/shared';
+import { AGENT_KINDS } from '@sakkan/shared';
 const fixture = (name: string) => fileURLToPath(new URL(`./fake-${name}.mjs`, import.meta.url));
 const ctx = () => ({
   cwd: import.meta.dirname,
@@ -144,7 +144,7 @@ it('pi extension registers a direct HTTP MCP server from child-only environment'
   const registerMcpServer = vi.fn();
   try {
     extension({ registerMcpServer });
-    expect(registerMcpServer.mock.calls[0][0]).toBe('parallel');
+    expect(registerMcpServer.mock.calls[0][0]).toBe('sakkan');
     const config = registerMcpServer.mock.calls[0][1];
     expect(config.url).toBe(c.mcp.url);
     expect(config.type).toBe('streamable-http');

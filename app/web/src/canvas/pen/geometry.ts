@@ -1,4 +1,4 @@
-import type { StrokeData } from '@parallel/shared';
+import type { StrokeData } from '@sakkan/shared';
 import { screen } from '../../comments/model';
 import { world, type Point, type Tile, type View } from '../geometry';
 

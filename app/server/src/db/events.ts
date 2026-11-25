@@ -1,4 +1,4 @@
-import { eventSchema, type CanvasEvent } from '@parallel/shared';
+import { eventSchema, type CanvasEvent } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { transaction } from './schema.js';
 import { now } from './records.js';

@@ -1,4 +1,4 @@
-import { bounds, titleOf, type Item } from '@parallel/shared';
+import { bounds, titleOf, type Item } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { Step } from './history.js';

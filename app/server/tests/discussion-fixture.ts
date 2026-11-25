@@ -1,6 +1,6 @@
 import { ulid } from 'ulid';
 import sharp from 'sharp';
-import { rest, type Agent, type RequestOf } from '@parallel/shared';
+import { rest, type Agent, type RequestOf } from '@sakkan/shared';
 import type { TestEnv } from './fixture.js';
 
 export async function conversation(f: TestEnv, kind: Agent['kind'] = 'pi') {

@@ -1,4 +1,4 @@
-import { agentStatusSchema, type Actor, type Item, type ResponseOf } from '@parallel/shared';
+import { agentStatusSchema, type Actor, type Item, type ResponseOf } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { mutation } from './events.js';
 import { getItem, update } from './records.js';

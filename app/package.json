@@ -1,12 +1,12 @@
 {
-  "name": "parallel-workspace",
+  "name": "sakkan-workspace",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.18.0",
   "scripts": {
-    "dev": "pnpm --filter @parallel/shared build && pnpm -r --parallel dev",
+    "dev": "pnpm --filter @sakkan/shared build && pnpm -r --no-sort --workspace-concurrency=Infinity --stream dev",
     "build": "pnpm -r build",
-    "start": "pnpm --filter @parallel/server start",
+    "start": "pnpm --filter @sakkan/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "format": "prettier --write \"**/*.{ts,tsx,mjs,css,json}\"",

@@ -1,10 +1,10 @@
 import { HOST, HTML_PORT } from './constants.js';
 export type BridgeMessage =
-  | { type: 'parallel:ready' }
-  | { type: 'parallel:key'; key: 'Escape' }
-  | { type: 'parallel:capture'; id: string }
-  | { type: 'parallel:captured'; id: string; png: string | null };
-export const BRIDGE_PATH = '/_parallel/bridge.js';
+  | { type: 'sakkan:ready' }
+  | { type: 'sakkan:key'; key: 'Escape' }
+  | { type: 'sakkan:capture'; id: string }
+  | { type: 'sakkan:captured'; id: string; png: string | null };
+export const BRIDGE_PATH = '/_sakkan/bridge.js';
 export function sandboxOrigin(hostname: string) {
   return `http://${hostname === HOST ? 'localhost' : HOST}:${HTML_PORT}`;
 }

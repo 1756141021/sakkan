@@ -1,5 +1,5 @@
 import { expect, vi } from 'vitest';
-import { HOST, pageUrl } from '@parallel/shared';
+import { HOST, pageUrl } from '@sakkan/shared';
 import { SnapshotQueue, type SnapshotBrowser } from '../src/snapshots/queue.js';
 import { setPoster } from '../src/blobs/store.js';
 import type { WorkHandle } from '../src/works/catalog.js';

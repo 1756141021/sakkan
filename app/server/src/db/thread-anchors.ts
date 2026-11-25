@@ -1,4 +1,4 @@
-import { itemToWorld, worldToItem, type Item, type Thread } from '@parallel/shared';
+import { itemToWorld, worldToItem, type Item, type Thread } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { update } from './records.js';
 

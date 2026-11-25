@@ -42,7 +42,7 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
     const mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
     const credential = readFileSync(t.tokenPath, 'utf8');
-    expect(mcp.mcpServers.parallel.headers.Authorization === `Bearer ${credential}`).toBe(true);
+    expect(mcp.mcpServers.sakkan.headers.Authorization === `Bearer ${credential}`).toBe(true);
     expect(r.json().command.includes(credential)).toBe(false);
     expect(r.json().command).toContain('--resume');
     expect(Object.keys(settings)).toEqual(['hooks']);
@@ -182,7 +182,7 @@ test('an unpasted handoff survives restart and does not open a managed writer', 
       restarted.recoverQueued();
       const snapshot = await restarted.app.inject({
         url: `/api/works/${t.id}`,
-        headers: { host, cookie: `parallel=${f.cookie}` },
+        headers: { host, cookie: `sakkan=${f.cookie}` },
       });
       expect(snapshot.json().sessions[0]).toMatchObject({ writer_mode: 'attached', native_session_id: native });
       expect(t.open).not.toHaveBeenCalled();
