@@ -22,6 +22,7 @@ import { publishMessageFiles } from './message-files.js';
 import { latest, mutation, type Notify } from './events.js';
 import { decode, getItem, insert, now, update } from './records.js';
 import { absoluteRefs, prepareScreenshots, saveSelections } from './selections.js';
+import { itemAnchor } from './thread-anchors.js';
 
 function getThread(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM threads WHERE id=?').get(id) ?? fail(404, '找不到留言串');
@@ -51,7 +52,14 @@ export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
       const message = messageSchema.parse(row);
       return { message, selections: byMessage.get(message.id) ?? [] };
     });
-  return { thread, messages, permissions: sessionPermissions(h, thread.session_id) };
+  const archived_items = h.db
+    .prepare(
+      `SELECT DISTINCT i.id,i.x,i.y,i.w,i.h,i.rotation
+    FROM messages m JOIN selections s ON s.message_id=m.id JOIN items i ON i.id=s.item_id
+    WHERE m.thread_id=? AND i.archived_at IS NOT NULL`,
+    )
+    .all(id);
+  return { thread, messages, archived_items, permissions: sessionPermissions(h, thread.session_id) };
 }
 export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
@@ -78,8 +86,12 @@ export function threadSummaries(h: WorkHandle, id?: string) {
 }
 export function patchThread(h: WorkHandle, id: string, fields: RequestOf<'patchThread'>['body']) {
   return mutation(h, (notify) => {
-    getThread(h, id);
-    update(h.db, 'threads', id, { ...fields, updated_at: now() });
+    const previous = getThread(h, id);
+    const binding =
+      fields.anchor_x === undefined && fields.anchor_y === undefined
+        ? null
+        : itemAnchor(h, { ...previous, ...fields }, previous.anchor_item_id);
+    update(h.db, 'threads', id, { ...fields, ...binding, updated_at: now() });
     const thread = getThread(h, id);
     notify({ type: 'thread.updated', payload: threadSummaries(h, id)[0] });
     return thread;
@@ -122,7 +134,13 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
         const seq = latest(h);
         const time = now();
         const id = existing ? String(existing.id) : ulid();
-        const position = { anchor_x: body.anchor_x, anchor_y: body.anchor_y, updated_at: time };
+        const binding = itemAnchor(h, body, body.anchor_item_id);
+        const position = {
+          anchor_x: body.anchor_x,
+          anchor_y: body.anchor_y,
+          ...(binding ?? { anchor_item_id: null, anchor_u: null, anchor_v: null }),
+          updated_at: time,
+        };
         if (existing) update(h.db, 'threads', id, position);
         else insert(h.db, 'threads', { id, session_id: session.id, unread: false, created_at: time, ...position });
         const thread = getThread(h, id);

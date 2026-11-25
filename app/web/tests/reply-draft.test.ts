@@ -15,8 +15,14 @@ it('keeps unsent replies per session through close, Escape and work changes', ()
   expect(useReplies.getState().a.text).toBe('第一串');
   expect(useReplies.getState().b.text).toBe('第二串');
 });
-it('sends a reply with its current thread anchor', async () => {
-  const t = { work_id: 'work', session_id: 'positioned', anchor_x: 80, anchor_y: -20 } as ThreadSummary;
+it('sends a reply with its current world anchor and item binding', async () => {
+  const t = {
+    work_id: 'work',
+    session_id: 'positioned',
+    anchor_x: 80,
+    anchor_y: -20,
+    anchor_item_id: 'item',
+  } as ThreadSummary;
   setReplyText(t.session_id, '回覆');
   await sendReply(t);
   expect(postMessage).toHaveBeenLastCalledWith(
@@ -24,6 +30,7 @@ it('sends a reply with its current thread anchor', async () => {
     expect.objectContaining({
       anchor_x: t.anchor_x,
       anchor_y: t.anchor_y,
+      anchor_item_id: t.anchor_item_id,
       session_id: t.session_id,
       selections: [],
     }),

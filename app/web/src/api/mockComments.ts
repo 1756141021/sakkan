@@ -1,6 +1,9 @@
 import {
   DEFAULT_SESSION_TITLE as newSessionTitle,
   MESSAGE_PREVIEW_LENGTH,
+  itemToWorld,
+  worldToItem,
+  type Item,
   type PermissionRequest,
   rest,
   type Agent,
@@ -20,9 +23,10 @@ type Detail = ResponseOf<'getThread'>;
 type Emit = (e: CanvasEvent) => void;
 type StoreScreenshot = (url: string) => Promise<string>;
 type InputSelection = RequestOf<'createMessage'>['body']['selections'][number];
+type LookupItem = (itemId: string) => Item | undefined;
 type HistoryLabel = Pick<
   ResponseOf<'createMessage'>['selections'][number],
-  'item_id' | 'item_title' | 'version_id' | 'version_num'
+  'item_id' | 'item_title' | 'version_id' | 'version_num' | 'norm_rect_json'
 >;
 const posted = new Map<string, ResponseOf<'createMessage'>>();
 export const agents: Agent[] = [];
@@ -86,11 +90,14 @@ function addThread(work_id: string, session_id: string, anchor_x: number, anchor
     session_id,
     anchor_x,
     anchor_y,
+    anchor_item_id: null,
+    anchor_u: null,
+    anchor_v: null,
     unread: false,
     created_at: stamp(),
     updated_at: stamp(),
   };
-  const detail: Detail = { thread, messages: [], permissions: [] };
+  const detail: Detail = { thread, messages: [], archived_items: [], permissions: [] };
   details.push(detail);
   return detail;
 }
@@ -158,10 +165,11 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
     if (fixture === 'asking' && i === 0) seedAsks(d);
   }
 }
-function summary(d: Detail): ThreadSummary {
+function summary(d: Detail, itemFor: LookupItem): ThreadSummary {
   const { role, text, created_at, status, claimed_at } = d.messages.at(-1)!.message;
   return {
     ...d.thread,
+    ...anchorCoordinates(d.thread, itemFor),
     last_message: { role, created_at, text: Array.from(text).slice(0, MESSAGE_PREVIEW_LENGTH).join('') },
     last_user_message_at: d.messages.filter((m) => m.message.role === 'user').at(-1)!.message.created_at,
     agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
@@ -177,23 +185,38 @@ function summary(d: Detail): ThreadSummary {
     working_since: status === 'claimed' ? claimed_at : null,
   };
 }
-export function commentSnapshot(id: string) {
+function anchorCoordinates(thread: Thread, itemFor: LookupItem) {
+  const item = thread.anchor_item_id && itemFor(thread.anchor_item_id);
+  if (!item || thread.anchor_u === null || thread.anchor_v === null) return {};
+  const { x, y } = itemToWorld(item, { u: thread.anchor_u, v: thread.anchor_v });
+  return { anchor_x: x, anchor_y: y };
+}
+function setAnchor(thread: Thread, itemFor: LookupItem, itemId: string | null | undefined) {
+  const item = itemId && itemFor(itemId);
+  const local = item && worldToItem(item, { x: thread.anchor_x, y: thread.anchor_y });
+  Object.assign(thread, {
+    anchor_item_id: local ? item.id : null,
+    anchor_u: local ? local.u : null,
+    anchor_v: local ? local.v : null,
+  });
+}
+export function commentSnapshot(id: string, itemFor: LookupItem) {
   const own = agents.filter((a) => a.work_id === id);
   return {
     agents: own,
     sessions: sessions.filter((s) => own.some((a) => a.id === s.agent_id)),
-    threads: details.filter((d) => d.thread.work_id === id).map(summary),
+    threads: details.filter((d) => d.thread.work_id === id).map((d) => summary(d, itemFor)),
     permissions: details.filter((d) => d.thread.work_id === id).flatMap((d) => d.permissions),
   };
 }
-function notify(d: Detail, s: Session, m: Message, emit: Emit) {
+function notify(d: Detail, s: Session, m: Message, emit: Emit, itemFor: LookupItem) {
   s.updated_at = stamp();
   d.thread.updated_at = s.updated_at;
   emit({ seq: 0, type: 'session.updated', payload: s });
-  emit({ seq: 0, type: 'thread.updated', payload: summary(d) });
+  emit({ seq: 0, type: 'thread.updated', payload: summary(d, itemFor) });
   emit({ seq: 0, type: 'message.created', payload: m });
 }
-function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
+function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit, itemFor: LookupItem) {
   if (m.role !== 'user') return;
   setTimeout(() => {
     if (s.writer_mode === 'attached') return;
@@ -209,7 +232,7 @@ function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
     s.writer_mode = 'idle';
     emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'idle' } });
     m.status = 'resolved';
-    notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit);
+    notify(d, s, reply(d, '收到，我會依這則留言調整。'), emit, itemFor);
   }, 3200);
 }
 export async function commentDispatch(
@@ -219,6 +242,7 @@ export async function commentDispatch(
   emit: Emit,
   store: StoreScreenshot,
   label: (s: InputSelection) => HistoryLabel,
+  itemFor: LookupItem,
 ) {
   switch (key) {
     case 'answerPermission': {
@@ -230,7 +254,7 @@ export async function commentDispatch(
       request.answered_at = stamp();
       emit({ seq: 0, type: 'permission.updated', payload: request });
       const owner = details.find((detail) => detail.permissions.includes(request));
-      if (owner) emit({ seq: 0, type: 'thread.updated', payload: summary(owner) });
+      if (owner) emit({ seq: 0, type: 'thread.updated', payload: summary(owner, itemFor) });
       return request;
     }
     case 'createAgent': {
@@ -253,13 +277,25 @@ export async function commentDispatch(
       emit({ seq: 0, type: 'session.updated', payload: s });
       return s;
     }
-    case 'getThread':
-      return details.find((d) => d.thread.id === rest.getThread.request.parse(input).params.thread_id);
+    case 'getThread': {
+      const d = details.find((d) => d.thread.id === rest.getThread.request.parse(input).params.thread_id);
+      if (!d) return;
+      const ids = new Set(d.messages.flatMap((m) => m.selections).map((m) => m.item_id));
+      const archived_items = [...ids].flatMap((id) => {
+        const item = id && itemFor(id);
+        if (!item || !item.archived_at) return [];
+        const { x, y, w, h, rotation } = item;
+        return [{ id: item.id, x, y, w, h, rotation }];
+      });
+      return { ...d, thread: { ...d.thread, ...anchorCoordinates(d.thread, itemFor) }, archived_items };
+    }
     case 'patchThread': {
       const { params, body } = rest.patchThread.request.parse(input);
       const d = details.find((d) => d.thread.id === params.thread_id)!;
-      Object.assign(d.thread, body, { updated_at: stamp() });
-      emit({ seq: 0, type: 'thread.updated', payload: summary(d) });
+      Object.assign(d.thread, anchorCoordinates(d.thread, itemFor), body, { updated_at: stamp() });
+      if (body.anchor_x !== undefined || body.anchor_y !== undefined)
+        setAnchor(d.thread, itemFor, d.thread.anchor_item_id);
+      emit({ seq: 0, type: 'thread.updated', payload: summary(d, itemFor) });
       return d.thread;
     }
     case 'createMessage': {
@@ -278,15 +314,15 @@ export async function commentDispatch(
           id: uid(),
           message_id: message.id,
           ...label(sel),
-          norm_rect_json: null,
           image_refs_json: [],
           screenshot_blob: await store(sel.screenshot),
         })),
       );
       d.messages.push({ message, selections });
       Object.assign(d.thread, { anchor_x: body.anchor_x, anchor_y: body.anchor_y, unread: false });
-      notify(d, s, message, emit);
-      simulateAgent(d, s, message, emit);
+      setAnchor(d.thread, itemFor, body.anchor_item_id);
+      notify(d, s, message, emit, itemFor);
+      simulateAgent(d, s, message, emit, itemFor);
       const response = { message, selections, thread: d.thread };
       posted.set(key, response);
       return response;

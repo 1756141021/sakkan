@@ -4,7 +4,7 @@ export * from './media.js';
 export { layerChangesSchema, visibleLayers, compositeParts } from './image-layers.js';
 export { between } from './z-order.js';
 export { workFolderName } from './work-folder-name.js';
-export { bounds, intersection, titleOf } from './selection-geometry.js';
+export { bounds, intersection, itemToWorld, titleOf, worldToItem } from './selection-geometry.js';
 export * from './schemas/work.js';
 export * from './schemas/item.js';
 export { strokeDataSchema, type StrokeData } from './schemas/stroke.js';

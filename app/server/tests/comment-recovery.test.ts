@@ -41,7 +41,9 @@ test('browser login survives server restart', async ({ f }) => {
 });
 test('restores the original anchor if publishing a follow-up selection fails', async ({ f }) => {
   const { id, body } = await conversation(f);
-  const { thread, message } = await f.success('createMessage', { id }, body);
+  const item = await f.success('createItem', { id }, { kind: 'image' });
+  const { thread, message } = await f.success('createMessage', { id }, { ...body, anchor_item_id: item.id });
+  expect(thread.anchor_item_id).toBe(item.id);
   const selections = [
     { kind: 'area' as const, images: [], world_rect_json: { x: 0, y: 0, w: 1, h: 1 }, screenshot: await screenshot() },
   ];
@@ -53,6 +55,7 @@ test('restores the original anchor if publishing a follow-up selection fails', a
   expect(await f.success('getThread', { id, thread_id: thread.id })).toEqual({
     thread,
     messages: [{ message, selections: [] }],
+    archived_items: [],
     permissions: [],
   });
 });

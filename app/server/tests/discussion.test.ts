@@ -6,6 +6,7 @@ import { rest, type CanvasEvent } from '@parallel/shared';
 import { test, host } from './fixture.js';
 import { replay } from '../src/db/events.js';
 import { conversation } from './discussion-fixture.js';
+import { dropThreadAnchors } from './migration-fixture.js';
 
 test('merges a session into one thread, moves its anchor and keeps the first title', async ({ f }) => {
   const { id, session, agent, body } = await conversation(f);
@@ -49,6 +50,7 @@ test('merges a session into one thread, moves its anchor and keeps the first tit
   expect(await f.success('getThread', params)).toEqual({
     thread: reply.thread,
     messages: [first, second, reply].map(({ message, selections }) => ({ message, selections })),
+    archived_items: [],
     permissions: [],
   });
 });
@@ -57,7 +59,7 @@ test('migrates existing claims and their replayed events with null timestamps', 
   const { id, body } = await conversation(f);
   const { thread, message } = await f.success('createMessage', { id }, body);
   const h = f.works.get(id);
-  h.db.exec(`DROP TABLE permission_requests;
+  h.db.exec(`${dropThreadAnchors} DROP TABLE permission_requests;
     ALTER TABLE messages DROP COLUMN claimed_at;
     UPDATE messages SET status='claimed';
     UPDATE events SET payload_json=json_remove(payload_json,'$.working_since','$.claimed_at');

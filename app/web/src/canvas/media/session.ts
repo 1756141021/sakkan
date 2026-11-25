@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import { createStore } from 'zustand/vanilla';
 import { mediaKind } from '@parallel/shared';
 import type { Tile } from '../geometry';
@@ -66,3 +66,10 @@ export class MediaSession {
 }
 export const MediaContext = createContext<MediaSession | null>(null);
 export const useMediaSession = () => useContext(MediaContext);
+
+const noSubscribe = () => () => {};
+export function useTilePosition(tile?: Tile): TilePosition | undefined {
+  const session = useMediaSession();
+  const position = () => (tile && session?.state.getState().positions.get(tile.id)) ?? tile;
+  return useSyncExternalStore(session?.state.subscribe ?? noSubscribe, position, position);
+}

@@ -27,6 +27,7 @@ export async function sendReply(t: ThreadSummary) {
       session_id: id,
       anchor_x: t.anchor_x,
       anchor_y: t.anchor_y,
+      ...(t.anchor_item_id ? { anchor_item_id: t.anchor_item_id } : {}),
     });
     const rest = remainingText(useReplies.getState()[id].text, pending.text);
     if (rest) update(id, { text: rest, pending: undefined });

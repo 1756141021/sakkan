@@ -139,6 +139,9 @@ export const thread: Thread = {
   session_id: id,
   anchor_x: 100,
   anchor_y: -100,
+  anchor_item_id: null,
+  anchor_u: null,
+  anchor_v: null,
   unread: false,
   ...times,
 };

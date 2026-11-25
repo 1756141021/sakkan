@@ -4,6 +4,7 @@ import { test as it, type TestEnv } from './fixture.js';
 import { png } from './discussion-fixture.js';
 import { mp4 } from './video-fixture.js';
 import { openDb } from '../src/db/schema.js';
+import { dropThreadAnchors } from './migration-fixture.js';
 const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"/>');
 it('serves SVG with a restrictive CSP and renders its thumbnail', async ({ f }) => {
   const { id } = await f.success('createWork', {}, {});
@@ -68,7 +69,7 @@ it('upgrades a pre-media work database in place and preserves its version rows',
   const db = openDb(path);
   try {
     db.exec(
-      'DROP TABLE permission_requests; ALTER TABLE versions DROP COLUMN media_json; ALTER TABLE versions DROP COLUMN poster_sha; ALTER TABLE selections DROP COLUMN context_json; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=10',
+      `${dropThreadAnchors} DROP TABLE permission_requests; ALTER TABLE versions DROP COLUMN media_json; ALTER TABLE versions DROP COLUMN poster_sha; ALTER TABLE selections DROP COLUMN context_json; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=10`,
     );
   } finally {
     db.close();

@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 import sharp from 'sharp';
 import { test, type TestEnv } from './fixture.js';
 import { scene } from './agent-fixture.js';
+import { dropThreadAnchors } from './migration-fixture.js';
 import { uploadImage, png } from './discussion-fixture.js';
 import { addLayer } from '../src/db/layers.js';
 import { fileRecord, filePath } from '../src/blobs/store.js';
@@ -31,7 +32,7 @@ test('layer import rejects aspect ratio mismatch, resizes matching input and cle
 test('v6 migration preserves existing layer rows and their base version', async ({ f }) => {
   const { h, id, item, version } = await setup(f);
   h.db.exec(
-    'DROP TABLE permission_requests; DROP INDEX layers_by_version; ALTER TABLE image_layers DROP COLUMN archived_at; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=7;',
+    `${dropThreadAnchors} DROP TABLE permission_requests; DROP INDEX layers_by_version; ALTER TABLE image_layers DROP COLUMN archived_at; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=7;`,
   );
   h.db
     .prepare('INSERT INTO image_layers VALUES(?,?,?,?,?,?,?,?,?,?)')

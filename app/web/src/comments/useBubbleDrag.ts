@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
-import type { ThreadSummary } from '@parallel/shared';
+import { itemToWorld, type Thread, type ThreadSummary } from '@parallel/shared';
+import type { TilePosition } from '../canvas/media/session';
 import { api } from '../api/client';
 import { run } from '../api/workspace';
 import type { Point, View } from '../canvas/geometry';
@@ -8,21 +9,25 @@ import { clickDistance } from './useOutsideComments';
 import { screen } from './model';
 import { useAnimatedAnchor } from './useAnimatedAnchor';
 
-export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void) {
+export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void, tile?: TilePosition) {
   const [preview, setPreview] = useState<Point | null>(null),
-    [pending, setPending] = useState<(Point & { ack?: string }) | null>(null);
-  const override = preview ?? pending;
-  const anchor = useAnimatedAnchor(override?.x ?? t.anchor_x, override?.y ?? t.anchor_y, !!override);
+    [pending, setPending] = useState<(Point & { ack?: Thread }) | null>(null);
+  const target =
+    tile && t.anchor_u != null && t.anchor_v != null
+      ? itemToWorld(tile, { u: t.anchor_u, v: t.anchor_v })
+      : { x: t.anchor_x, y: t.anchor_y };
+  const anchor = useAnimatedAnchor(target, t.last_user_message_at, preview ?? pending);
   const drag = useRef<{ id: number; from: Point; at: Point; moved: boolean } | null>(null),
     writes = useRef(Promise.resolve());
   useLayoutEffect(() => {
-    if (
-      pending?.ack &&
-      (t.updated_at > pending.ack ||
-        (t.updated_at === pending.ack && pending.x === t.anchor_x && pending.y === t.anchor_y))
-    )
-      setPending(null);
-  }, [pending, t.updated_at, t.anchor_x, t.anchor_y]);
+    const saved = pending?.ack;
+    if (!saved || t.updated_at < saved.updated_at) return;
+    // An item move can change the saved canvas point before its acknowledgement arrives.
+    const matches = saved.anchor_item_id
+      ? t.anchor_item_id === saved.anchor_item_id && t.anchor_u === saved.anchor_u && t.anchor_v === saved.anchor_v
+      : t.anchor_x === saved.anchor_x && t.anchor_y === saved.anchor_y;
+    if (t.updated_at > saved.updated_at || matches) setPending(null);
+  }, [pending, t.updated_at, t.anchor_item_id, t.anchor_u, t.anchor_v, t.anchor_x, t.anchor_y]);
   function position(e: PointerEvent, d: NonNullable<typeof drag.current>) {
     return { x: d.at.x + (e.clientX - d.from.x) / view.scale, y: d.at.y + (e.clientY - d.from.y) / view.scale };
   }
@@ -69,7 +74,7 @@ export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void) 
         run(async () => {
           try {
             const saved = await save;
-            setPending((p) => (p === next ? { ...next, ack: saved.updated_at } : p));
+            setPending((p) => (p === next ? { ...next, ack: saved } : p));
           } catch (error) {
             setPending((p) => (p === next ? null : p));
             throw error;

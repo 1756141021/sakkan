@@ -24,12 +24,35 @@ function extent(points: number[][]): Rect {
     y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
-function worldCorners(image: ImageRect, c: number, s: number) {
-  return corners(image.w, image.h).map(([x, y]) => [image.x + c * x - s * y, image.y + s * x + c * y]);
+function angle(image: ImageRect) {
+  return (image.rotation * Math.PI) / 180;
+}
+// Rotation pivots around the item's top-left corner. The relative coordinates are not clipped.
+export function worldToItem(image: ImageRect, point: { x: number; y: number }) {
+  if (image.w <= 0 || image.h <= 0) return null;
+  const x = point.x - image.x,
+    y = point.y - image.y,
+    a = angle(image),
+    c = Math.cos(a),
+    s = Math.sin(a);
+  return { u: (c * x + s * y) / image.w, v: (c * y - s * x) / image.h };
+}
+export function itemToWorld(image: ImageRect, point: { u: number; v: number }) {
+  const x = point.u * image.w,
+    y = point.v * image.h,
+    a = angle(image),
+    c = Math.cos(a),
+    s = Math.sin(a);
+  return { x: image.x + c * x - s * y, y: image.y + s * x + c * y };
+}
+function worldCorners(image: ImageRect) {
+  return corners(1, 1).map(([u, v]) => {
+    const { x, y } = itemToWorld(image, { u, v });
+    return [x, y];
+  });
 }
 export function bounds(image: ImageRect): Rect {
-  const a = (image.rotation * Math.PI) / 180;
-  return extent(worldCorners(image, Math.cos(a), Math.sin(a)));
+  return extent(worldCorners(image));
 }
 // Intersect a convex polygon with one axis-aligned half-plane.
 function clip(points: number[][], axis: number, edge: number, sign: number) {
@@ -50,13 +73,9 @@ function clip(points: number[][], axis: number, edge: number, sign: number) {
 // A canvas rotation pivots around the image's top-left corner.
 export function intersection(image: ImageRect, area: Rect) {
   if (image.w <= 0 || image.h <= 0 || area.w <= 0 || area.h <= 0) return null;
-  const a = (image.rotation * Math.PI) / 180;
-  const c = Math.cos(a),
-    s = Math.sin(a);
-  const normalize = ([wx, wy]: number[]) => {
-    const x = wx - image.x,
-      y = wy - image.y;
-    return [(c * x + s * y) / image.w, (c * y - s * x) / image.h];
+  const normalize = ([x, y]: number[]) => {
+    const { u, v } = worldToItem(image, { x, y })!;
+    return [u, v];
   };
   const local = corners(area.w, area.h).map(([dx, dy]) => normalize([area.x + dx, area.y + dy]));
   const left = Math.min(...local.map(([x]) => x)),
@@ -64,7 +83,7 @@ export function intersection(image: ImageRect, area: Rect) {
   const top = Math.min(...local.map(([, y]) => y)),
     bottom = Math.max(...local.map(([, y]) => y));
   if (left >= 1 || right <= 0 || top >= 1 || bottom <= 0) return null;
-  const world = worldCorners(image, c, s);
+  const world = worldCorners(image);
   if (
     world.every(([x]) => x <= area.x) ||
     world.every(([x]) => x >= area.x + area.w) ||

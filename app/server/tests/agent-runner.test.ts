@@ -11,6 +11,7 @@ import { threadDetail, threadSummaries } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages } from '../src/db/feedback.js';
 import { getSession } from '../src/db/agents.js';
 import { conversation, uploadImage, screenshot } from './discussion-fixture.js';
+import { dropThreadAnchors } from './migration-fixture.js';
 import { test, host, type TestEnv } from './fixture.js';
 function fake(kind: AgentAdapter['kind'] = 'pi') {
   const finish: ((r: AgentResult) => void)[] = [];
@@ -236,7 +237,7 @@ test('upgrade skips pre-M4 queued comments once, preserves claimed and never sen
   claimMessages(h, `agent:${agent.id}`, [first.message.id]);
   await f.success('createMessage', { id }, { ...body, client_key: ulid() });
   h.db.exec(
-    'DROP TABLE permission_requests; DROP TABLE terminal_state; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=8',
+    `${dropThreadAnchors} DROP TABLE permission_requests; DROP TABLE terminal_state; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=8`,
   );
   const a = fake();
   const s = await reopen(f, a.adapter);

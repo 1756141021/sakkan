@@ -73,11 +73,12 @@ function Overlays({
   view: View;
   size: Size;
 }) {
+  const tiles = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   return (
     <>
       {scene.threads.map((t) => {
         const a = scene.agents.find((a) => a.id === t.agent_id);
-        return a && <Bubble key={t.id} thread={t} agent={a} view={view} scene={scene} size={size} />;
+        return a && <Bubble key={t.id} thread={t} agent={a} view={view} scene={scene} size={size} tiles={tiles} />;
       })}
       <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
     </>

@@ -94,8 +94,8 @@ export const TileNode = memo(function TileNode({
   function syncPosition() {
     const g = group.current,
       s = shape.current;
-    if (!g || !s || !session || !t.current_version) return;
-    session.position(key, {
+    if (!g || !s || !session || captureImage !== undefined) return;
+    session.position(t.id, {
       x: g.x(),
       y: g.y(),
       w: s.width() * s.scaleX(),
@@ -104,10 +104,10 @@ export const TileNode = memo(function TileNode({
     });
   }
   useEffect(() => {
-    if (!session) return;
-    session.position(key);
-    return () => session.position(key);
-  }, [key, session, t.x, t.y, t.w, t.h, t.rotation]);
+    if (!session || captureImage !== undefined) return;
+    session.position(t.id);
+    return () => session.position(t.id);
+  }, [captureImage, session, t.id, t.rev, t.x, t.y, t.w, t.h, t.rotation]);
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
   return (
@@ -129,6 +129,7 @@ export const TileNode = memo(function TileNode({
         onDragEnd={(e) => {
           operating?.(null);
           e.cancelBubble = true;
+          syncPosition();
           run(() => patch(id, t.id, { x: e.target.x(), y: e.target.y(), rev: t.rev }));
         }}
       >

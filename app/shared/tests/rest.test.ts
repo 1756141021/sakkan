@@ -137,7 +137,12 @@ const examples: Examples = {
     { ...f.message, role: 'agent', status: null, claimed_at: null },
     {},
   ],
-  getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail], permissions: [f.permission] }, f.thread],
+  getThread: [
+    byThread,
+    byId,
+    { thread: f.thread, messages: [messageDetail], archived_items: [], permissions: [f.permission] },
+    f.thread,
+  ],
   answerPermission: [
     { params: { ...params, request_id: f.id }, body: { option_id: 'allow' } },
     { params: { ...params, request_id: f.id }, body: { option_id: '' } },

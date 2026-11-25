@@ -29,7 +29,8 @@ export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSe
       const session_id = draft.target.sessionId ?? (await newSession(id, agent_id)).id;
       if (!active()) return;
       editDraft({ target: { agentId: agent_id, sessionId: session_id } });
-      const first = marks[0]?.world_rect_json;
+      const first = marks[0];
+      const rect = first?.world_rect_json;
       request = {
         text: draft.text,
         body: {
@@ -37,8 +38,9 @@ export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSe
           session_id,
           text: draft.text.trim(),
           selections,
-          anchor_x: first ? first.x + first.w : draft.point.x,
-          anchor_y: first?.y ?? draft.point.y,
+          anchor_x: rect ? rect.x + rect.w : draft.point.x,
+          anchor_y: rect?.y ?? draft.point.y,
+          ...(first?.item_id ? { anchor_item_id: first.item_id } : {}),
         },
       };
       editDraft({ pending: request });

@@ -3,7 +3,8 @@ import { Clock, SquareTerminal } from 'lucide-react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { select } from '../api/workspace';
 import { PermissionPrompt } from './PermissionPrompt';
-import type { Scene, View } from '../canvas/geometry';
+import type { Scene, Tile, View } from '../canvas/geometry';
+import { useTilePosition } from '../canvas/media/session';
 import { ThreadCard } from './Thread';
 import { useBubbleDrag } from './useBubbleDrag';
 import { type Size } from './model';
@@ -35,12 +36,14 @@ export function Bubble({
   view,
   scene,
   size,
+  tiles,
 }: {
   thread: ThreadSummary;
   agent: Agent;
   view: View;
   scene: Scene;
   size: Size;
+  tiles?: Map<string, Tile>;
 }) {
   const labels = {
     skipped: '未送出',
@@ -58,7 +61,8 @@ export function Bubble({
   useLayoutEffect(() => {
     if (button.current) setDimensions({ w: button.current.offsetWidth, h: button.current.offsetHeight });
   }, [t.state, t.unread]);
-  const { anchor, handlers } = useBubbleDrag(t, view, toggle);
+  const tile = useTilePosition(t.anchor_item_id ? tiles?.get(t.anchor_item_id) : undefined);
+  const { anchor, handlers } = useBubbleDrag(t, view, toggle, tile);
   const bubble = { x: anchor.x, y: anchor.y - dimensions.h, ...dimensions };
   const bubbleVisible =
     bubble.x + bubble.w > 0 && bubble.x < size.width && bubble.y + bubble.h > 0 && bubble.y < size.height;
@@ -101,7 +105,7 @@ export function Bubble({
           size={size}
         />
       )}
-      {opened && <ThreadCard scene={scene} size={size} t={t} agent={agent} view={view} bubble={bubble} />}
+      {opened && <ThreadCard scene={scene} size={size} t={t} agent={agent} view={view} bubble={bubble} tiles={tiles} />}
     </>
   );
 }

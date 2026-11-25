@@ -1,4 +1,5 @@
 import { conversation } from './discussion-fixture.js';
+import { dropThreadAnchors } from './migration-fixture.js';
 import type { TestEnv } from './fixture.js';
 import type { Version } from '@parallel/shared';
 export async function scene(f: TestEnv) {
@@ -17,7 +18,7 @@ export function versionFields(v: Version) {
   const { id, item_id, created_by, created_at, num, ...fields } = v;
   return { ...fields, parent_version_id: id };
 }
-export const dropAgentColumns = `DROP TABLE permission_requests;
+export const dropAgentColumns = `${dropThreadAnchors} DROP TABLE permission_requests;
   DROP INDEX layers_by_version;
   ALTER TABLE image_layers DROP COLUMN archived_at;
   ALTER TABLE messages DROP COLUMN claimed_at;

@@ -10,20 +10,9 @@ import { CommentInput } from './Input';
 import { PanelHandle } from './PanelHandle';
 import { Floating } from './Floating';
 import { sendDraft } from './sendDraft';
-import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Rect, type Size } from './model';
+import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Size } from './model';
+import { MarkBox } from './SelectionMark';
 import { editDraft, useComments } from './state';
-export function MarkBox({ n, r, view, mode }: { n: number; r: Rect; view: View; mode: string }) {
-  const b = screenRect(r, view),
-    pad = mode === 'element' ? 4 : 0;
-  return (
-    <div
-      className={'comment-mark ' + mode}
-      style={{ left: b.x - pad, top: b.y - pad, width: b.w + 2 * pad, height: b.h + 2 * pad }}
-    >
-      <b>#{n}</b>
-    </div>
-  );
-}
 function currentMark(mark: Mark, items: Tile[]) {
   const tile = mark.kind === 'element' && items.find((t) => t.id === mark.item_id);
   return tile && tile.kind !== 'stroke' ? { ...mark, world_rect_json: bounds(tile) } : mark;

@@ -1,5 +1,6 @@
 import {
   titleOf,
+  intersection,
   imageBackground,
   rest,
   workSchema,
@@ -115,7 +116,7 @@ function summaryWork(id: string) {
   const row = works.find((work) => work.id === id);
   if (!row) return;
   const details = row;
-  const snapshot = commentSnapshot(id);
+  const snapshot = commentSnapshot(id, (itemId) => workItem(id, itemId));
   const sessions = snapshot.sessions;
   const threads = snapshot.threads;
   details.asking = snapshot.permissions.some((permission) => permission.status === 'pending');
@@ -203,6 +204,10 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
   if (key === 'listVersions') return versions.get(item_id!) ?? [];
   return recordMutation(key, input, id, t);
 }
+function workItem(id: string, itemId: string) {
+  const item = items.get(itemId);
+  return item?.work_id === id ? item : undefined;
+}
 function discussion(key: Endpoint, input: unknown, id: string) {
   return commentDispatch(
     key,
@@ -218,7 +223,7 @@ function discussion(key: Endpoint, input: unknown, id: string) {
         const t = items.get(i.item_id);
         return t ? [summary(t)] : [];
       });
-      const t = sel.kind === 'element' ? items.get(sel.item_id) : owner(sel, tiles);
+      const t = sel.item_id ? workItem(id, sel.item_id) : owner(sel, tiles);
       const image = sel.images.find((i) => i.item_id === t?.id);
       const v = t && versions.get(t.id)?.find((v) => v.id === image?.version_id);
       return {
@@ -226,8 +231,10 @@ function discussion(key: Endpoint, input: unknown, id: string) {
         item_title: t ? titleOf(t) : null,
         version_id: v?.id ?? null,
         version_num: v?.num ?? null,
+        norm_rect_json: t && sel.kind === 'area' ? (intersection(t, sel.world_rect_json)?.clipped ?? null) : null,
       };
     },
+    (itemId) => workItem(id, itemId),
   );
 }
 async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[number]) {
@@ -239,7 +246,7 @@ async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[num
       w.opened_at = stamp();
       return {
         work: strip(w),
-        ...commentSnapshot(id),
+        ...commentSnapshot(id, (itemId) => workItem(id, itemId)),
         seq: seq.get(id) ?? 0,
         layers: layers.snapshot(id),
         items: records(id)

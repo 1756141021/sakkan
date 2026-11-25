@@ -82,6 +82,12 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    );
    CREATE INDEX permissions_by_session ON permission_requests(session_id,created_at);
    CREATE INDEX permissions_pending ON permission_requests(session_id) WHERE status='pending';`,
+  `ALTER TABLE threads ADD COLUMN anchor_item_id TEXT REFERENCES items;
+   ALTER TABLE threads ADD COLUMN anchor_u REAL;
+   ALTER TABLE threads ADD COLUMN anchor_v REAL;
+   CREATE INDEX threads_by_anchor_item ON threads(anchor_item_id) WHERE anchor_item_id IS NOT NULL;
+   UPDATE events SET payload_json=json_set(payload_json,'$.anchor_item_id',NULL,'$.anchor_u',NULL,'$.anchor_v',NULL)
+     WHERE type='thread.updated';`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

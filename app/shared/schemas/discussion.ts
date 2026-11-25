@@ -9,6 +9,9 @@ export const threadSchema = z.strictObject({
   session_id: id,
   anchor_x: z.number(),
   anchor_y: z.number(),
+  anchor_item_id: id.nullable(),
+  anchor_u: z.number().nullable(),
+  anchor_v: z.number().nullable(),
   unread: z.boolean(),
   ...timestamps,
 });

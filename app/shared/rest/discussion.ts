@@ -21,6 +21,7 @@ const selectionInput = z.discriminatedUnion('kind', [
 ]);
 const anchor = threadSchema.pick({ anchor_x: true, anchor_y: true });
 const createMessage = anchor.extend({
+  anchor_item_id: threadSchema.shape.anchor_item_id.unwrap().optional(),
   client_key: threadSchema.shape.id,
   session_id: threadSchema.shape.session_id,
   text: messageSchema.options[0].shape.text,
@@ -28,6 +29,9 @@ const createMessage = anchor.extend({
 });
 const messageDetail = z.strictObject({ message: messageSchema, selections: z.array(selectionSchema) });
 const threadDetail = z.strictObject({
+  archived_items: z.array(
+    selectionSchema.shape.world_rect_json.extend({ id: threadSchema.shape.id, rotation: z.number() }),
+  ),
   thread: threadSchema,
   messages: z.array(messageDetail),
   permissions: z.array(permissionRequestSchema),

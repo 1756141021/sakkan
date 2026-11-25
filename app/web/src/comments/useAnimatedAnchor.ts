@@ -2,30 +2,40 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { easeOut, type Point } from '../canvas/geometry';
 
 const duration = 250;
-export function useAnimatedAnchor(x: number, y: number, snap: boolean): Point {
-  const [point, setPoint] = useState({ x, y });
-  const current = useRef(point);
-  const wasSnapped = useRef(snap);
+const zero: Point = { x: 0, y: 0 };
+export function useAnimatedAnchor(target: Point, messageAt: string, override: Point | null): Point {
+  const [offset, setOffset] = useState(zero);
+  const current = useRef(target);
+  const lastMessage = useRef(messageAt);
+  const point = override ?? { x: target.x + offset.x, y: target.y + offset.y };
   useLayoutEffect(() => {
     const from = current.current;
-    // Drag previews, server acknowledgements and failed saves keep their immediate positioning.
-    const immediate = snap || wasSnapped.current;
-    wasSnapped.current = snap;
-    if (from.x === x && from.y === y) return;
-    const move = (next: Point) => setPoint((current.current = next));
-    if (immediate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      move({ x, y });
+    const changed = lastMessage.current !== messageAt;
+    lastMessage.current = messageAt;
+    const delta = { x: from.x - target.x, y: from.y - target.y };
+    if (
+      !changed ||
+      override ||
+      Math.hypot(delta.x, delta.y) < 1e-9 ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setOffset(zero);
       return;
     }
+    setOffset(delta);
     const start = performance.now();
     let frame = requestAnimationFrame(step);
     function step(time: number) {
       const progress = Math.max(0, Math.min(1, (time - start) / duration));
-      const eased = easeOut(progress);
-      move(progress === 1 ? { x, y } : { x: from.x + (x - from.x) * eased, y: from.y + (y - from.y) * eased });
+      const remaining = 1 - easeOut(progress);
+      setOffset(progress === 1 ? zero : { x: delta.x * remaining, y: delta.y * remaining });
       if (progress < 1) frame = requestAnimationFrame(step);
     }
     return () => cancelAnimationFrame(frame);
-  }, [x, y, snap]);
-  return snap ? { x, y } : point;
+    // Start a slide only for a new message. The live target can still move beneath the offset.
+  }, [messageAt, override]);
+  useLayoutEffect(() => {
+    current.current = point;
+  }, [point.x, point.y]);
+  return point;
 }

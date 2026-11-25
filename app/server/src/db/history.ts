@@ -17,6 +17,8 @@ import { authorize, type Action } from './permissions.js';
 
 import { applyLayer, type LayerChanges } from './layer-records.js';
 import { itemMediaKind } from '../blobs/media.js';
+import { threadSummaries } from './discussion.js';
+import { moveThreadAnchors } from './thread-anchors.js';
 export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev'> & Pick<Partial<Item>, 'archived_at'>;
 type Operation = { id: string; changes: Changes } | { id: string; layer: string; changes: LayerChanges };
 type Description = {
@@ -99,6 +101,7 @@ export function apply(
     type: changes.archived_at === undefined ? 'item.updated' : changes.archived_at ? 'item.archived' : 'item.restored',
     payload: result,
   });
+  moveThreadAnchors(h, item, result, (id) => notify({ type: 'thread.updated', payload: threadSummaries(h, id)[0] }));
   return result;
 }
 export class Step {

@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef } from 'react';
 import type { Agent, ThreadSummary } from '@parallel/shared';
 import { useThread } from './useThread';
 import { run } from '../api/workspace';
-import type { Scene, View } from '../canvas/geometry';
+import type { Scene, Tile, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
-import { MarkBox } from './Composer';
+import { SelectionMark } from './SelectionMark';
 import { MessageText } from './MessageText';
 import { Handoff } from './Handoff';
 import { ThreadFrame } from './ThreadFrame';
@@ -20,6 +20,7 @@ export function ThreadCard({
   view,
   size,
   bubble,
+  tiles,
 }: {
   t: ThreadSummary;
   agent: Agent;
@@ -27,6 +28,7 @@ export function ThreadCard({
   view: View;
   size: Size;
   bubble: Rect;
+  tiles?: Map<string, Tile>;
 }) {
   const detail = useThread(t),
     reply = useReplies((s) => s[t.session_id]);
@@ -54,7 +56,14 @@ export function ThreadCard({
       {detail?.messages
         .flatMap((m) => m.selections)
         .map((m, i) => (
-          <MarkBox key={m.id} r={m.world_rect_json} n={i + 1} view={view} mode="history-mark" />
+          <SelectionMark
+            key={m.id}
+            n={i + 1}
+            selection={m}
+            tile={m.item_id ? tiles?.get(m.item_id) : undefined}
+            archived={detail.archived_items.find((item) => item.id === m.item_id)}
+            view={view}
+          />
         ))}
       <ThreadFrame
         session={t.session_id}

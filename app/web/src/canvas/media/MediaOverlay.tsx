@@ -183,7 +183,7 @@ export function MediaOverlay({
         return (
           transport &&
           (transport.playing || selected === t.id) && (
-            <Timeline key={key} t={t} transport={transport} position={positions.get(key) ?? t} view={view} />
+            <Timeline key={key} t={t} transport={transport} position={positions.get(t.id) ?? t} view={view} />
           )
         );
       })}
@@ -192,7 +192,7 @@ export function MediaOverlay({
           key={page.key}
           id={id}
           t={live}
-          position={positions.get(page.key) ?? live}
+          position={positions.get(live.id) ?? live}
           view={view}
           session={session}
         />
