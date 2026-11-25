@@ -235,7 +235,9 @@ test('upgrade skips pre-M4 queued comments once, preserves claimed and never sen
   const first = await f.success('createMessage', { id }, body);
   claimMessages(h, `agent:${agent.id}`, [first.message.id]);
   await f.success('createMessage', { id }, { ...body, client_key: ulid() });
-  h.db.exec('DROP TABLE terminal_state; DELETE FROM schema_version WHERE version>=8');
+  h.db.exec(
+    'DROP TABLE terminal_state; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=8',
+  );
   const a = fake();
   const s = await reopen(f, a.adapter);
   try {

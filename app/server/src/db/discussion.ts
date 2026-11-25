@@ -55,14 +55,23 @@ export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
 export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
     .prepare(
-      `SELECT t.*,s.agent_id, json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,(SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at, CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' WHEN m.status='skipped' THEN 'skipped' ELSE 'waiting' END state
+      `SELECT t.*,s.agent_id,
+        json_object('role',m.role,'text',substr(m.text,1,${MESSAGE_PREVIEW_LENGTH}),'created_at',m.created_at) last_message_json,
+        (SELECT MAX(created_at) FROM messages WHERE thread_id=t.id AND role='user') last_user_message_at,
+        CASE WHEN m.role='agent' THEN 'replied' WHEN m.status='claimed' THEN 'working' WHEN m.status='skipped' THEN 'skipped' ELSE 'waiting' END state,
+        m.claimed_at
     FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.rowid=(
       SELECT rowid FROM messages WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1) ${id ? 'WHERE t.id=?' : ''} ORDER BY t.rowid`,
     )
     .all(...(id ? [id] : []))
     .map((row) => {
-      const { last_message_json: last_message, ...fields } = decode(row);
-      return threadSummarySchema.parse({ ...fields, work_id: h.id, last_message });
+      const { last_message_json: last_message, claimed_at, ...fields } = decode(row);
+      return threadSummarySchema.parse({
+        ...fields,
+        work_id: h.id,
+        last_message,
+        working_since: fields.state === 'working' ? claimed_at : null,
+      });
     });
 }
 export function patchThread(h: WorkHandle, id: string, fields: RequestOf<'patchThread'>['body']) {
@@ -111,17 +120,9 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
         const seq = latest(h);
         const time = now();
         const id = existing ? String(existing.id) : ulid();
-        if (existing) update(h.db, 'threads', id, { updated_at: time });
-        else
-          insert(h.db, 'threads', {
-            id,
-            session_id: session.id,
-            anchor_x: body.anchor_x,
-            anchor_y: body.anchor_y,
-            unread: false,
-            created_at: time,
-            updated_at: time,
-          });
+        const position = { anchor_x: body.anchor_x, anchor_y: body.anchor_y, updated_at: time };
+        if (existing) update(h.db, 'threads', id, position);
+        else insert(h.db, 'threads', { id, session_id: session.id, unread: false, created_at: time, ...position });
         const thread = getThread(h, id);
         const message: Message = {
           id: ulid(),
@@ -130,6 +131,7 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
           author: null,
           text: body.text,
           status: 'queued',
+          claimed_at: null,
           created_at: time,
         };
         recordMessage(h, thread, message, notify, !existing && session.title === DEFAULT_SESSION_TITLE);
@@ -162,6 +164,7 @@ export function agentReply(h: WorkHandle, actor: Actor, id: string, text: string
       thread_id: id,
       role: 'agent',
       status: null,
+      claimed_at: null,
       author,
       text,
       created_at: time,

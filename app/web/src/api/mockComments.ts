@@ -71,7 +71,16 @@ function addThread(work_id: string, session_id: string, anchor_x: number, anchor
   return detail;
 }
 function userMessage(thread_id: string, text: string): Message {
-  return { id: uid(), thread_id, role: 'user', author: null, status: 'queued', text, created_at: stamp() };
+  return {
+    id: uid(),
+    thread_id,
+    role: 'user',
+    author: null,
+    status: 'queued',
+    claimed_at: null,
+    text,
+    created_at: stamp(),
+  };
 }
 function reply(d: Detail, text: string) {
   const m: Message = {
@@ -79,6 +88,7 @@ function reply(d: Detail, text: string) {
     thread_id: d.thread.id,
     role: 'agent',
     status: null,
+    claimed_at: null,
     author: null,
     text,
     created_at: stamp(),
@@ -116,12 +126,15 @@ export function seedComments(id: string, fixture: string | null, item_id?: strin
       ],
     });
     if (m.role === 'user' && i % 3 !== 0) m.status = i % 3 === 1 ? 'claimed' : 'resolved';
-    if (i % 3 === 1) s.writer_mode = 'managed';
+    if (m.role === 'user' && m.status === 'claimed') {
+      m.claimed_at = m.created_at;
+      s.writer_mode = 'managed';
+    }
     if (i % 3 === 2) reply(d, '可以保留遠山的冷色，讓近處輪廓更清楚。');
   }
 }
 function summary(d: Detail): ThreadSummary {
-  const { role, text, created_at, status } = d.messages.at(-1)!.message;
+  const { role, text, created_at, status, claimed_at } = d.messages.at(-1)!.message;
   return {
     ...d.thread,
     last_message: { role, created_at, text: Array.from(text).slice(0, MESSAGE_PREVIEW_LENGTH).join('') },
@@ -129,6 +142,7 @@ function summary(d: Detail): ThreadSummary {
     agent_id: sessions.find((s) => s.id === d.thread.session_id)!.agent_id,
     state:
       role === 'agent' ? 'replied' : status === 'claimed' ? 'working' : status === 'skipped' ? 'skipped' : 'waiting',
+    working_since: status === 'claimed' ? claimed_at : null,
   };
 }
 export function commentSnapshot(id: string) {
@@ -154,6 +168,7 @@ function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit) {
     emit({ seq: 0, type: 'session.updated', payload: s });
     emit({ seq: 0, type: 'agent.status', payload: { agent_id: s.agent_id, state: 'working' } });
     m.status = 'claimed';
+    m.claimed_at = stamp();
     emit({ seq: 0, type: 'message.status', payload: { id: m.id, status: 'claimed' } });
   }, 1200);
   setTimeout(() => {
@@ -224,7 +239,7 @@ export async function commentDispatch(
         })),
       );
       d.messages.push({ message, selections });
-      d.thread.unread = false;
+      Object.assign(d.thread, { anchor_x: body.anchor_x, anchor_y: body.anchor_y, unread: false });
       notify(d, s, message, emit);
       simulateAgent(d, s, message, emit);
       const response = { message, selections, thread: d.thread };

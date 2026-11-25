@@ -7,7 +7,8 @@ import { Picture, Pill } from './Picture';
 import { copyFrame, pngBlob, type MediaModule, type PictureProps } from './frames';
 import { original, posterFrame, posterUrl, putPoster } from './assets';
 import { mediaKey } from './session';
-import { durationLabel, posterTime, videoFrame, videoFrames } from './video';
+import { posterTime, videoFrame, videoFrames } from './video';
+import { durationLabel } from '../../ui/duration';
 
 const storedDuration = (t: PictureProps['t']) => {
   const meta = t.current_version?.media_json;

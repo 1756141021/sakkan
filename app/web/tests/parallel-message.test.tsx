@@ -43,6 +43,32 @@ it('a replied thread allows handoff once its session is idle, but not during an 
   expect(button('idle')).toContain('title="交給終端"');
   expect(button('idle')).not.toContain('disabled');
 });
+it('shows queued, elapsed or legacy working status at the bottom of the messages', () => {
+  const started = '2026-11-25T17:00:00.000Z';
+  const t = { id: 'thread', work_id: 'work', session_id: 'session', last_message: { role: 'user' } } as ThreadSummary;
+  const html = (state: ThreadSummary['state'], working_since: string | null) =>
+    renderToStaticMarkup(
+      <ThreadCard
+        t={{ ...t, state, working_since }}
+        agent={agent}
+        scene={{ sessions: [] } as unknown as Scene}
+        view={{ x: 0, y: 0, scale: 1 }}
+        size={{ width: 800, height: 600 }}
+        bubble={{ x: 10, y: 10, w: 30, h: 30 }}
+      />,
+    );
+  vi.useFakeTimers({ now: new Date('2026-11-25T17:59:59.000Z') });
+  try {
+    expect(html('waiting', null)).toMatch(/thread-messages[^>]*>.*排隊中.*thread-reply/);
+    expect(html('working', started)).toMatch(/typing.*<i><\/i><i><\/i><i><\/i>.*處理中 59:59/);
+    vi.advanceTimersByTime(1000);
+    expect(html('working', started)).toContain('處理中 1:00:00');
+    expect(html('working', null)).toMatch(/typing.*>處理中</);
+    expect(html('replied', started)).not.toContain('處理中');
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('skipped bubble renders only the user avatar without a clock or spinner', () => {
   const html = renderToStaticMarkup(
     <Bubble

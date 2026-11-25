@@ -3,6 +3,7 @@ export type View = NonNullable<Work['viewport_json']>;
 export type Scene = ResponseOf<'getWork'>;
 export type Tile = Scene['items'][number];
 export type Point = { x: number; y: number };
+export const easeOut = (progress: number) => 1 - (1 - progress) ** 3;
 export const initialView: View = { x: 0, y: 0, scale: 1 };
 export const world = (p: Point, v: View) => ({ x: (p.x - v.x) / v.scale, y: (p.y - v.y) / v.scale });
 export function zoom(p: Point, v: View, delta: number): View {

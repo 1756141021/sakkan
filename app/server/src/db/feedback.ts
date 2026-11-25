@@ -4,7 +4,7 @@ import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';
 import { mutation } from './events.js';
 import { threadSummaries } from './discussion.js';
-import { update } from './records.js';
+import { now, update } from './records.js';
 function setMessages(h: WorkHandle, actor: Actor, ids: string[], status: 'claimed' | 'resolved', restoreClaim = false) {
   const agent = authorize(h, actor, 'discussion') ?? fail(400, '請提供 agent');
   return mutation(h, (notify) => {
@@ -14,7 +14,7 @@ function setMessages(h: WorkHandle, actor: Actor, ids: string[], status: 'claime
       const row =
         h.db
           .prepare(
-            `SELECT m.status,m.role,m.thread_id,s.agent_id FROM messages m JOIN threads t ON t.id=m.thread_id JOIN sessions s ON s.id=t.session_id WHERE m.id=?`,
+            `SELECT m.status,m.role,m.thread_id,m.claimed_at,s.agent_id FROM messages m JOIN threads t ON t.id=m.thread_id JOIN sessions s ON s.id=t.session_id WHERE m.id=?`,
           )
           .get(id) ?? fail(404, '找不到留言');
       if (row.agent_id !== agent.id) fail(403, '這則留言屬於其他 agent');
@@ -25,7 +25,8 @@ function setMessages(h: WorkHandle, actor: Actor, ids: string[], status: 'claime
         (status === 'claimed' && !restoreClaim && row.status !== 'queued')
       )
         continue;
-      update(h.db, 'messages', id, { status });
+      const firstClaim = !restoreClaim && status === 'claimed' && row.claimed_at === null;
+      update(h.db, 'messages', id, { status, ...(firstClaim ? { claimed_at: now() } : {}) });
       updated.push(id);
       notify({ type: 'message.status', payload: { id, status } });
       threads.add(String(row.thread_id));

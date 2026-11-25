@@ -39,6 +39,22 @@ test('browser login survives server restart', async ({ f }) => {
     await restarted.app.close();
   }
 });
+test('restores the original anchor if publishing a follow-up selection fails', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const { thread, message } = await f.success('createMessage', { id }, body);
+  const selections = [
+    { kind: 'area' as const, images: [], world_rect_json: { x: 0, y: 0, w: 1, h: 1 }, screenshot: await screenshot() },
+  ];
+  vi.mocked(renameSync).mockImplementationOnce(() => {
+    throw Error('cannot rename');
+  });
+  const result = await f.call('createMessage', { id }, { ...body, client_key: ulid(), anchor_x: 80, selections });
+  expect(result.statusCode).toBe(500);
+  expect(await f.success('getThread', { id, thread_id: thread.id })).toEqual({
+    thread,
+    messages: [{ message, selections: [] }],
+  });
+});
 for (const fault of ['partial write', 'commit', 'rename'])
   test(`no orphan screenshot on ${fault} failure`, async ({ f }) => {
     const { id, body } = await conversation(f),

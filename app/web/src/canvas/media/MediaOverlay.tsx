@@ -7,7 +7,7 @@ import { IconButton } from '../../ui/components';
 import { bounds, screenRect } from '../../comments/model';
 import { titleOf, type Tile, type View } from '../geometry';
 import { createPageUrl, finishPage, PageBridge, pageTransform } from './page';
-import { durationLabel } from './video';
+import { durationLabel } from '../../ui/duration';
 import { mediaKey, type MediaSession, type TilePosition, type Transport } from './session';
 import { loadImage } from '../layerAssets';
 import { putPoster } from './assets';

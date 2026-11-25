@@ -35,7 +35,3 @@ export const posterTime = (duration: number | null) => Math.min(1, (duration ?? 
 export function videoFrame(video: HTMLVideoElement, time = video.currentTime) {
   return { image: video, context: { time_sec: time } };
 }
-export function durationLabel(seconds: number) {
-  const time = Math.floor(seconds);
-  return `${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}`;
-}

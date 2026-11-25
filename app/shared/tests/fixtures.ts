@@ -134,6 +134,7 @@ export const threadSummary: ThreadSummary = {
   last_message: { role: 'user', text: '請調整明度', created_at: now },
   agent_id: agent.id,
   state: 'waiting',
+  working_since: null,
 };
 export const message: Message = {
   id,
@@ -142,6 +143,7 @@ export const message: Message = {
   author: null,
   text: '請調整明度',
   status: 'queued',
+  claimed_at: null,
   created_at: now,
 };
 export const selection: Selection = {

@@ -53,14 +53,12 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
       fail(401, '請使用啟動時提供的一次性登入網址');
   });
   app.get('/login', (req, reply) => {
+    reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
+    if (match(browser, req.cookies.parallel ?? '')) return reply.redirect('/');
     const code = (req.query as { code?: unknown }).code;
     if (!ticket || typeof code !== 'string' || !match(ticket, code)) fail(403, '登入網址已失效');
     ticket = '';
-    return reply
-      .header('Cache-Control', 'no-store')
-      .header('Referrer-Policy', 'no-referrer')
-      .setCookie('parallel', browser, { httpOnly: true, sameSite: 'strict', path: '/' })
-      .redirect('/');
+    return reply.setCookie('parallel', browser, { httpOnly: true, sameSite: 'strict', path: '/' }).redirect('/');
   });
   return { loginPath, agentToken: token };
 }

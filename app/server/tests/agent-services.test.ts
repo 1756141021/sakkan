@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from './fixture.js';
@@ -7,7 +7,7 @@ import { setStatus } from '../src/db/runtime.js';
 import { latest, replay } from '../src/db/events.js';
 import { Catalog } from '../src/works/catalog.js';
 import { agentReply } from '../src/db/discussion.js';
-import { claimMessages, resolveMessages } from '../src/db/feedback.js';
+import { claimMessages, resolveMessages, retainClaim } from '../src/db/feedback.js';
 
 test('settings default to click; atomic updates persist across works and reject unknown values', async ({ f }) => {
   expect(await f.success('getSettings')).toEqual({ new_mark: 'click' });
@@ -72,4 +72,32 @@ test('view agents claim, reply and resolve their own feedback only', async ({ f 
   expect(resolveMessages(h, sub, ids)).toEqual(ids);
   expect(claimMessages(h, actor, ids)).toEqual([]);
   expect((await f.success('getThread', { id, thread_id: thread.id })).messages[0].message.status).toBe('resolved');
+});
+
+test('uses the first claim time for the latest working message and preserves it on retainClaim', async ({ f }) => {
+  const { id, h, actor, body } = await scene(f);
+  const { thread, message } = await f.success('createMessage', { id }, body);
+  const params = { id, thread_id: thread.id },
+    ids = [message.id];
+  const summary = async () => (await f.success('getWork', { id })).threads[0];
+  const stored = async () => (await f.success('getThread', params)).messages[0].message;
+  const time = '2026-11-25T17:00:00.000Z';
+  vi.setSystemTime(new Date(time));
+  try {
+    claimMessages(h, actor, ids);
+    expect(await stored()).toMatchObject({ status: 'claimed', claimed_at: time });
+    expect(await summary()).toMatchObject({ state: 'working', working_since: time });
+    expect(replay(h, 0).at(-1)).toMatchObject({ type: 'thread.updated', payload: { working_since: time } });
+    resolveMessages(h, actor, ids);
+    expect((await summary()).working_since).toBeNull();
+    vi.setSystemTime(new Date('2026-11-25T17:01:00.000Z'));
+    retainClaim(h, actor, message.id);
+    expect(await stored()).toMatchObject({ status: 'claimed', claimed_at: time });
+    h.close();
+    expect(await summary()).toMatchObject({ state: 'working', working_since: time });
+    agentReply(f.works.get(id), actor, thread.id, '完成');
+    expect(await summary()).toMatchObject({ state: 'replied', working_since: null });
+  } finally {
+    vi.useRealTimers();
+  }
 });

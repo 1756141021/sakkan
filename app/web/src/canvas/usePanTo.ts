@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSpace, viewport } from '../api/workspace';
-import type { Point } from './geometry';
+import { easeOut, type Point } from './geometry';
 export function usePanTo() {
   const frame = useRef(0);
   const cancel = () => cancelAnimationFrame(frame.current);
@@ -12,7 +12,7 @@ export function usePanTo() {
     let previous = origin;
     function step(progress: number) {
       if (useSpace.getState().view !== previous) return;
-      const eased = 1 - (1 - progress) ** 3;
+      const eased = easeOut(progress);
       previous = {
         ...origin,
         x: origin.x + (innerWidth / 2 - point.x) * eased,

@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ulid } from 'ulid';
 import { rest } from '@parallel/shared';
+import Fastify from 'fastify';
+import { secure } from '../src/http/security.js';
 import { diskName, environment, programRoot, resolveEnv } from '../src/works/paths.js';
 import { test, host } from './fixture.js';
 
@@ -19,7 +21,7 @@ test('rejects program directory including a nonexistent descendant; env arg take
 });
 test('security checks Host, Origin, single-use login, strict cookie and authorization', async ({ f }) => {
   expect(f.login.cookies[0]).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
-  expect((await f.inject({ url: f.loginPath })).statusCode).toBe(403);
+  expect((await f.app.inject({ url: f.loginPath, headers: { host } })).statusCode).toBe(403);
   expect((await f.app.inject({ url: rest.health.path, headers: { host } })).statusCode).toBe(401);
   expect((await f.inject({ url: rest.health.path, headers: { host: 'evil.test:8800' } })).statusCode).toBe(403);
   expect(
@@ -34,6 +36,25 @@ test('security checks Host, Origin, single-use login, strict cookie and authoriz
   ).toBe(403);
   expect((await f.inject({ url: `/api/works/${ulid()}/events`, headers: { origin: 'null' } })).statusCode).toBe(403);
   await f.success('health');
+});
+test('signed-in login redirects used and wrong URLs without spending a fresh ticket', async ({ f }) => {
+  for (const url of [f.loginPath, '/login?code=wrong']) {
+    const response = await f.inject({ url });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('/');
+  }
+  const app = Fastify();
+  try {
+    const { loginPath } = await secure(app, f.env.platform, false);
+    const response = await app.inject({ url: loginPath, headers: { host, cookie: `parallel=${f.cookie}` } });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe('/');
+    expect(response.cookies).toHaveLength(0);
+    expect((await app.inject({ url: loginPath, headers: { host } })).statusCode).toBe(302);
+    expect((await app.inject({ url: loginPath, headers: { host } })).statusCode).toBe(403);
+  } finally {
+    await app.close();
+  }
 });
 test('Chinese title and busy-agent rename preserve folder; lifecycle, viewport, agent copy without sessions', async ({
   f,

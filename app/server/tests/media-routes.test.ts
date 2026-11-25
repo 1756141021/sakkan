@@ -68,7 +68,7 @@ it('upgrades a pre-media work database in place and preserves its version rows',
   const db = openDb(path);
   try {
     db.exec(
-      'ALTER TABLE versions DROP COLUMN media_json; ALTER TABLE versions DROP COLUMN poster_sha; ALTER TABLE selections DROP COLUMN context_json; DELETE FROM schema_version WHERE version=(SELECT MAX(version) FROM schema_version)',
+      'ALTER TABLE versions DROP COLUMN media_json; ALTER TABLE versions DROP COLUMN poster_sha; ALTER TABLE selections DROP COLUMN context_json; ALTER TABLE messages DROP COLUMN claimed_at; DELETE FROM schema_version WHERE version>=10',
     );
   } finally {
     db.close();

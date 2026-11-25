@@ -412,10 +412,17 @@
   border-top: 1px solid var(--line);
   padding-top: 6px;
 }
+.thread-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  font-size: var(--font-size-small);
+  color: var(--text-faint);
+}
 .typing {
   display: flex;
   gap: 3px;
-  padding: 5px 0;
 }
 .typing i {
   height: 4px;

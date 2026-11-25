@@ -29,8 +29,10 @@ export function publishMessageFiles(
       h.db.prepare('DELETE FROM selections WHERE message_id=?').run(messageId);
       h.db.prepare('DELETE FROM message_keys WHERE message_id=?').run(messageId);
       h.db.prepare('DELETE FROM messages WHERE id=?').run(messageId);
-      if (previous) update(h.db, 'threads', threadId, { updated_at: previous.updated_at });
-      else h.db.prepare('DELETE FROM threads WHERE id=?').run(threadId);
+      if (previous) {
+        const { updated_at, anchor_x, anchor_y } = previous;
+        update(h.db, 'threads', threadId, { updated_at, anchor_x, anchor_y });
+      } else h.db.prepare('DELETE FROM threads WHERE id=?').run(threadId);
       update(h.db, 'sessions', session.id, { updated_at: session.updated_at, title: session.title });
       const forget = h.db.prepare('DELETE FROM files WHERE rel_path=?');
       for (const path of pending.keys()) forget.run(relative(h.dir, path).split(sep).join('/'));

@@ -24,14 +24,20 @@ export const threadSummarySchema = threadSchema.extend({
     created_at: timestamp,
   }),
   state: z.enum(['waiting', 'working', 'replied', 'skipped']),
+  working_since: timestamp.nullable(),
 });
 export type ThreadSummary = z.infer<typeof threadSummarySchema>;
 
 const messageFields = { id, thread_id: id, author: label.nullable(), text: label, created_at: timestamp };
 export const messageStatus = z.enum(MESSAGE_STATUSES);
 export const messageSchema = z.discriminatedUnion('role', [
-  z.strictObject({ ...messageFields, role: z.literal('user'), status: messageStatus }),
-  z.strictObject({ ...messageFields, role: z.literal('agent'), status: z.null() }),
+  z.strictObject({
+    ...messageFields,
+    role: z.literal('user'),
+    status: messageStatus,
+    claimed_at: timestamp.nullable(),
+  }),
+  z.strictObject({ ...messageFields, role: z.literal('agent'), status: z.null(), claimed_at: z.null() }),
 ]);
 export type Message = z.infer<typeof messageSchema>;
 

@@ -7,7 +7,7 @@ import { test, host } from './fixture.js';
 import { replay } from '../src/db/events.js';
 import { conversation } from './discussion-fixture.js';
 
-test('merges a session into one thread, keeps its anchor and first 16 Unicode characters', async ({ f }) => {
+test('merges a session into one thread, moves its anchor and keeps the first title', async ({ f }) => {
   const { id, session, agent, body } = await conversation(f);
   const events: CanvasEvent[] = [];
   f.works.get(id).listeners.add((e) => events.push(e));
@@ -19,7 +19,9 @@ test('merges a session into one thread, keeps its anchor and first 16 Unicode ch
   const title = Array.from(firstText).slice(0, 16).join('');
   expect((await f.success('getWork', { id })).sessions[0].title).toBe(title);
   const second = await f.success('createMessage', { id }, { ...body, client_key: ulid(), anchor_x: 2, anchor_y: 6 });
-  expect(second.thread).toMatchObject({ id: first.thread.id, anchor_x: 40, anchor_y: -12 });
+  const anchor = { anchor_x: 2, anchor_y: 6 };
+  expect(second.thread).toMatchObject({ id: first.thread.id, ...anchor });
+  expect(events.at(-2)).toMatchObject({ type: 'thread.updated', payload: { id: first.thread.id, ...anchor } });
   const snap = await f.success('getWork', { id });
   expect(snap.threads).toEqual([
     {
@@ -27,6 +29,7 @@ test('merges a session into one thread, keeps its anchor and first 16 Unicode ch
       last_user_message_at: second.message.created_at,
       agent_id: agent.id,
       state: 'waiting',
+      working_since: null,
       last_message: { role: 'user', text: second.message.text, created_at: second.message.created_at },
     },
   ]);
@@ -39,14 +42,33 @@ test('merges a session into one thread, keeps its anchor and first 16 Unicode ch
   const params = { id, thread_id: first.thread.id };
   const changed = await f.success('patchThread', params, { anchor_x: 30, anchor_y: 80 });
   expect(changed).toMatchObject({ anchor_x: 30, anchor_y: 80 });
+  const replyAnchor = { anchor_x: changed.anchor_x, anchor_y: changed.anchor_y };
+  const reply = await f.success('createMessage', { id }, { ...body, client_key: ulid(), ...replyAnchor });
+  expect(reply.thread).toMatchObject(replyAnchor);
   f.works.get(id).close();
   expect(await f.success('getThread', params)).toEqual({
-    thread: changed,
-    messages: [
-      { message: first.message, selections: [] },
-      { message: second.message, selections: [] },
-    ],
+    thread: reply.thread,
+    messages: [first, second, reply].map(({ message, selections }) => ({ message, selections })),
   });
+});
+
+test('migrates existing claims and their replayed events with null timestamps', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const { thread, message } = await f.success('createMessage', { id }, body);
+  const h = f.works.get(id);
+  h.db.exec(`ALTER TABLE messages DROP COLUMN claimed_at;
+    UPDATE messages SET status='claimed';
+    UPDATE events SET payload_json=json_remove(payload_json,'$.working_since','$.claimed_at');
+    DELETE FROM schema_version WHERE version=11;`);
+  h.close();
+  expect((await f.success('getWork', { id })).threads[0]).toMatchObject({ state: 'working', working_since: null });
+  expect((await f.success('getThread', { id, thread_id: thread.id })).messages[0].message).toMatchObject({
+    id: message.id,
+    claimed_at: null,
+  });
+  const events = replay(f.works.get(id), 0);
+  expect(events.find((e) => e.type === 'message.created')?.payload.claimed_at).toBeNull();
+  expect(events.find((e) => e.type === 'thread.updated')?.payload.working_since).toBeNull();
 });
 
 test('rejects foreign sessions and missing threads, invalid input for each discussion endpoint', async ({ f }) => {

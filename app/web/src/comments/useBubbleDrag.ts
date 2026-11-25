@@ -6,11 +6,13 @@ import { run } from '../api/workspace';
 import type { Point, View } from '../canvas/geometry';
 import { clickDistance } from './useOutsideComments';
 import { screen } from './model';
+import { useAnimatedAnchor } from './useAnimatedAnchor';
 
 export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void) {
   const [preview, setPreview] = useState<Point | null>(null),
     [pending, setPending] = useState<(Point & { ack?: string }) | null>(null);
-  const anchor = preview ?? pending ?? { x: t.anchor_x, y: t.anchor_y };
+  const override = preview ?? pending;
+  const anchor = useAnimatedAnchor(override?.x ?? t.anchor_x, override?.y ?? t.anchor_y, !!override);
   const drag = useRef<{ id: number; from: Point; at: Point; moved: boolean } | null>(null),
     writes = useRef(Promise.resolve());
   useLayoutEffect(() => {

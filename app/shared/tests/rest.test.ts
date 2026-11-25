@@ -133,7 +133,7 @@ const examples: Examples = {
   agentReply: [
     { ...byThread, body: { text: '完成了', author: '助手' } },
     { ...byThread, body: { author: '助手' } },
-    { ...f.message, role: 'agent', status: null },
+    { ...f.message, role: 'agent', status: null, claimed_at: null },
     {},
   ],
   getThread: [byThread, byId, { thread: f.thread, messages: [messageDetail] }, f.thread],

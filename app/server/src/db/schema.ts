@@ -58,7 +58,23 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    INSERT INTO events(type,payload_json,created_at) SELECT 'snapshot.reset','{}',strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE changes()>0;`,
   `CREATE TABLE IF NOT EXISTS terminal_state(session_id TEXT PRIMARY KEY REFERENCES sessions, deadline INTEGER NOT NULL DEFAULT 0,
    provisional INTEGER NOT NULL DEFAULT 0, heartbeat INTEGER NOT NULL DEFAULT 0, cursor TEXT, message_ids_json TEXT, reply_count INTEGER);`,
-  ``,
+  (db: DatabaseSync) => {
+    // These columns may already exist on databases created during M5 development.
+    const columns = (table: string) =>
+      new Set(
+        db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .map((row) => row.name),
+      );
+    if (!columns('versions').has('poster_sha'))
+      db.exec('ALTER TABLE versions ADD COLUMN poster_sha TEXT REFERENCES files');
+    if (!columns('versions').has('media_json')) db.exec('ALTER TABLE versions ADD COLUMN media_json TEXT');
+    if (!columns('selections').has('context_json')) db.exec('ALTER TABLE selections ADD COLUMN context_json TEXT');
+  },
+  `ALTER TABLE messages ADD COLUMN claimed_at TEXT;
+   UPDATE events SET payload_json=json_set(payload_json,'$.claimed_at',NULL) WHERE type='message.created';
+   UPDATE events SET payload_json=json_set(payload_json,'$.working_since',NULL) WHERE type='thread.updated';`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
@@ -82,21 +98,9 @@ export function openDb(path: string) {
       const version = Number(db.prepare('SELECT MAX(version) AS n FROM schema_version').get()?.n ?? 0);
       if (version > migrations.length) throw new Error('作品資料庫的版本較新，請更新 Parallel');
       for (let i = version; i < migrations.length; i++) {
-        db.exec(migrations[i]);
-        if (i === migrations.length - 1) {
-          const columns = (table: string) =>
-            new Set(
-              db
-                .prepare(`PRAGMA table_info(${table})`)
-                .all()
-                .map((row) => String(row.name)),
-            );
-          if (!columns('versions').has('poster_sha'))
-            db.exec('ALTER TABLE versions ADD COLUMN poster_sha TEXT REFERENCES files');
-          if (!columns('versions').has('media_json')) db.exec('ALTER TABLE versions ADD COLUMN media_json TEXT');
-          if (!columns('selections').has('context_json'))
-            db.exec('ALTER TABLE selections ADD COLUMN context_json TEXT');
-        }
+        const migration = migrations[i];
+        if (typeof migration === 'string') db.exec(migration);
+        else migration(db);
         db.prepare('INSERT INTO schema_version VALUES(?)').run(i + 1);
       }
     });

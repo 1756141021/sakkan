@@ -9,6 +9,7 @@ import { MarkBox } from './Composer';
 import { MessageText } from './MessageText';
 import { Handoff } from './Handoff';
 import { ThreadFrame } from './ThreadFrame';
+import { ThreadStatus } from './ThreadStatus';
 import { CommentInput } from './Input';
 import { selectionLabel, type Rect, type Size } from './model';
 export function ThreadCard({
@@ -31,7 +32,7 @@ export function ThreadCard({
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [detail]);
+  }, [detail, t.state]);
   const session = scene.sessions.find((s) => s.id === t.session_id);
   let n = 0;
   return (
@@ -82,13 +83,7 @@ export function ThreadCard({
               )}
             </article>
           ))}
-          {t.state === 'working' && (
-            <div className="typing" aria-label="處理中">
-              <i />
-              <i />
-              <i />
-            </div>
-          )}
+          <ThreadStatus state={t.state} working_since={t.working_since} />
         </div>
         <div className="thread-reply">
           <CommentInput
