@@ -1,0 +1,143 @@
+import { request, type IncomingMessage } from 'node:http';
+import { API_PORT, HOST, HTML_PORT } from '@sakkan/shared';
+import { createServer } from './http/app.js';
+import { loginTicketEndpoint, readAgentToken } from './http/security.js';
+import { openBrowser as defaultOpenBrowser } from './platform/open-browser.js';
+import { createSandbox, listenSandbox } from './sandbox/server.js';
+import { launchSnapshotBrowser } from './snapshots/chrome.js';
+import { SnapshotQueue } from './snapshots/queue.js';
+import { environment, resolveEnv, resolveEnvDir } from './works/environment.js';
+import { directPath } from './works/paths.js';
+import { settingsName, worksName } from './works/storage-migration.js';
+
+const originFor = (port: number) => `http://${HOST}:${port}`;
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
+
+async function requestTicket(port: number, token: string): Promise<unknown> {
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    request(
+      `${originFor(port)}${loginTicketEndpoint}`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        // The environment's Bearer token must go directly to loopback, never to a proxy or redirect.
+        agent: false,
+        signal: AbortSignal.timeout(3_000),
+      },
+      resolve,
+    )
+      .once('error', reject)
+      .end();
+  });
+  if (response.statusCode !== 200) {
+    response.destroy();
+    throw new Error(`登入網址請求失敗（${response.statusCode}）`);
+  }
+  let body = '';
+  for await (const chunk of response.setEncoding('utf8')) {
+    body += chunk;
+    if (body.length > 4_096) throw new Error('登入網址回應格式錯誤');
+  }
+  return (JSON.parse(body) as { path?: unknown } | null)?.path;
+}
+
+type StartupResult = { code: 0; close?: () => Promise<void> } | { code: 1; close?: never };
+
+function occupied(port: number): StartupResult {
+  console.error(`${port} 已被別的程式使用，請先關掉它`);
+  return { code: 1 };
+}
+
+export async function startup(
+  args = process.argv.slice(2),
+  { apiPort = API_PORT, htmlPort = HTML_PORT, requestLoginPath = requestTicket, openBrowser = defaultOpenBrowser } = {},
+): Promise<StartupResult> {
+  const dev = args.includes('--dev');
+  if (!args.includes('--open')) return startServer(resolveEnv(args), dev, apiPort, htmlPort);
+
+  const envDir = resolveEnvDir(args);
+  async function openLoginPage(url: string) {
+    try {
+      await openBrowser(url);
+    } catch {
+      console.warn(`無法開啟預設瀏覽器，請手動開啟登入網址：${url}`);
+    }
+  }
+  const token = readAgentToken(directPath(directPath(envDir, worksName), settingsName));
+  if (token !== undefined) {
+    let path: unknown;
+    try {
+      path = await requestLoginPath(apiPort, token);
+      if (typeof path !== 'string' || !/^\/login\?code=[0-9a-f]{32}$/.test(path)) return occupied(apiPort);
+    } catch (error) {
+      if (errorCode(error) !== 'ECONNREFUSED') return occupied(apiPort);
+    }
+    if (typeof path === 'string') {
+      await openLoginPage(`${originFor(apiPort)}${path}`);
+      return { code: 0 };
+    }
+  }
+  return startServer(environment(envDir), dev, apiPort, htmlPort, openLoginPage);
+}
+
+async function startServer(
+  env: ReturnType<typeof environment>,
+  dev: boolean,
+  apiPort: number,
+  htmlPort: number,
+  openLoginPage?: (url: string) => Promise<void>,
+): Promise<StartupResult> {
+  const { app, loginPath, works, recoverQueued } = await createServer(env, { dev });
+  const sandbox = createSandbox(works, { dev, port: htmlPort });
+  const signals = ['SIGINT', 'SIGTERM'] as const;
+  let snapshots: SnapshotQueue | undefined;
+  let closing: Promise<void> | undefined;
+  function close() {
+    return (closing ??= (async () => {
+      for (const signal of signals) process.off(signal, onSignal);
+      try {
+        await snapshots?.close();
+      } finally {
+        await Promise.all([sandbox.close(), app.close()]);
+        process.off('exit', closeWorks);
+      }
+    })());
+  }
+  function closeWorks() {
+    works.close();
+  }
+  function onSignal() {
+    void close().catch((error: unknown) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
+  }
+
+  // The synchronous fallback also handles an explicit normal process.exit().
+  process.once('exit', closeWorks);
+  for (const signal of signals) process.once(signal, onSignal);
+  let binding: number | undefined = htmlPort;
+  let url: string | undefined;
+  try {
+    const origin = await listenSandbox(sandbox, htmlPort);
+    binding = undefined;
+    if (!closing) {
+      snapshots = new SnapshotQueue(works, origin, launchSnapshotBrowser);
+      snapshots.start();
+      binding = apiPort;
+      const apiOrigin = await app.listen({ host: HOST, port: apiPort });
+      binding = undefined;
+      if (!closing) {
+        recoverQueued();
+        url = `${apiOrigin}${loginPath}`;
+        console.log(`請在本機瀏覽器開啟一次性登入網址：${url}`);
+      }
+    }
+  } catch (error) {
+    await close();
+    if (openLoginPage && binding !== undefined && errorCode(error) === 'EADDRINUSE') return occupied(binding);
+    throw error;
+  }
+  if (url) await openLoginPage?.(url);
+  return { code: 0, close };
+}

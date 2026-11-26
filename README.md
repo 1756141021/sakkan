@@ -32,6 +32,8 @@ pnpm build
 
 啟動後終端機會印出一次性的登入網址，用瀏覽器打開就能進入。伺服器只監聽本機 `127.0.0.1:8800`。
 
+直接執行後端時可加 `--open`（`node <Sakkan 資料夾>/app/server/dist/index.js --env <工作資料夾> --open`），讓預設瀏覽器自動開啟並登入；同一個環境的 Sakkan 已開著時，只會再開一次瀏覽器。
+
 ## 操作
 
 | 操作 | Windows、Linux | macOS |

@@ -14,8 +14,25 @@ declare module 'fastify' {
 
 const hosts = loopbackHosts(API_PORT);
 const cookieName = 'sakkan';
+const tokenFile = 'token';
+export const loginTicketEndpoint = '/api/login-ticket';
 const match = (a: string, b: string) =>
   a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+function readCredential(path: string) {
+  const token = readFileSync(path, 'utf8');
+  if (!/^[0-9a-f]{32}$/.test(token)) throw new Error('本機驗證檔格式錯誤');
+  return token;
+}
+
+export function readAgentToken(platform: string) {
+  try {
+    return readCredential(directPath(platform, tokenFile));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
 function credential(platform: string, name: string) {
   const path = directPath(platform, name);
   try {
@@ -23,16 +40,15 @@ function credential(platform: string, name: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  const token = readFileSync(path, 'utf8');
-  if (!/^[0-9a-f]{32}$/.test(token)) throw new Error('本機驗證檔格式錯誤');
-  return token;
+  return readCredential(path);
 }
 export async function secure(app: FastifyInstance, platform: string, dev: boolean) {
-  const token = credential(platform, 'token');
+  const token = credential(platform, tokenFile);
   const browser = credential(platform, 'browser-secret');
   if (match(token, browser)) throw Error('本機驗證檔不能共用');
-  let ticket = randomBytes(16).toString('hex');
-  const loginPath = `/login?code=${ticket}`;
+  let ticket = '';
+  const issueTicket = () => `/login?code=${(ticket = randomBytes(16).toString('hex'))}`;
+  const loginPath = issueTicket();
   const origins = canvasOrigins(dev);
   await app.register(cookie);
   app.addHook('onRequest', async (req, reply) => {
@@ -53,6 +69,9 @@ export async function secure(app: FastifyInstance, platform: string, dev: boolea
     } else if (path !== '/login' && !match(browser, req.cookies[cookieName] ?? ''))
       fail(401, '請使用啟動時提供的一次性登入網址');
   });
+  app.post(loginTicketEndpoint, { config: { auth: 'bearer' } }, (_req, reply) =>
+    reply.header('Cache-Control', 'no-store').send({ path: issueTicket() }),
+  );
   app.get('/login', (req, reply) => {
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
     if (match(browser, req.cookies[cookieName] ?? '')) return reply.redirect('/');
