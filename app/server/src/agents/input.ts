@@ -1,9 +1,20 @@
 import { readFile } from 'node:fs/promises';
+import { itemToWorld, type Thread } from '@sakkan/shared';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail } from '../db/discussion.js';
+import { getItem } from '../db/records.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { AgentInput } from './adapter.js';
+
+function commentPosition(h: WorkHandle, thread: Thread) {
+  const { anchor_item_id, anchor_u, anchor_v, anchor_x, anchor_y } = thread;
+  if (anchor_item_id && anchor_u !== null && anchor_v !== null) {
+    const item = getItem(h.db, h.id, anchor_item_id);
+    if (!item.archived_at) return itemToWorld(item, { u: anchor_u, v: anchor_v });
+  }
+  return { x: anchor_x, y: anchor_y };
+}
 
 export async function turnInput(
   h: WorkHandle,
@@ -11,7 +22,11 @@ export async function turnInput(
   messageId: string,
   attachImages = true,
 ): Promise<AgentInput> {
-  const { message, selections } = threadDetail(h, threadId, messageId).messages[0];
+  const {
+    thread,
+    messages: [{ message, selections }],
+  } = threadDetail(h, threadId, messageId);
+  const position = commentPosition(h, thread);
   const images: AgentInput['images'] = [];
   const context = [];
   for (const selection of selections) {
@@ -31,7 +46,7 @@ export async function turnInput(
     });
   }
   return {
-    text: `${JSON.stringify({ work: h.work.title, thread_id: threadId, message_id: messageId, selections: context })}\n\n${message.text}`,
+    text: `${JSON.stringify({ work: h.work.title, thread_id: threadId, message_id: messageId, position, selections: context })}\n\n${message.text}`,
     images,
   };
 }

@@ -1,37 +1,96 @@
 import { EventEmitter } from 'node:events';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { revealFolder } from '../src/platform/reveal-folder.js';
 
-const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock('node:child_process', () => ({ spawn }));
+const { spawn, execFile } = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn() }));
+vi.mock('node:child_process', () => ({ spawn, execFile }));
+
+afterEach(() => vi.resetAllMocks());
+
+const posixFolder = '/works/含空格 & 符號';
+const posixFile = `${posixFolder}/a b.png`;
+const windowsFolder = "E:\\作品\\含空格 & %PATH% '資料";
+const windowsFile = `${windowsFolder}\\a b.png`;
+
+function mockSpawn() {
+  const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+  spawn.mockImplementationOnce(() => {
+    queueMicrotask(() => child.emit('spawn'));
+    return child;
+  });
+  return child;
+}
 
 it.each([
-  ['darwin', 'open'],
-  ['linux', 'xdg-open'],
-  ['win32', 'explorer.exe'],
-] as const)('opens folders on %s without invoking a shell', async (platform, command) => {
-  const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
-  spawn.mockReturnValueOnce(child);
-  const dir = 'work folder & pictures';
-  const opening = revealFolder(dir, platform);
-  expect(spawn).toHaveBeenLastCalledWith(command, [dir], { stdio: 'ignore', windowsHide: true });
-  child.emit('spawn');
-  await opening;
-  expect(child.unref).toHaveBeenCalledOnce();
+  ['darwin', 'open', ['-R', posixFile]],
+  ['linux', 'xdg-open', [posixFolder]],
+] as const)('opens folders and reveals files on %s without invoking a shell', async (platform, command, args) => {
+  for (const [path, select, expected] of [
+    [posixFile, true, args],
+    [posixFolder, false, [posixFolder]],
+  ] as const) {
+    const child = mockSpawn();
+    await revealFolder(path, platform, select);
+    expect(spawn).toHaveBeenLastCalledWith(command, expected, { stdio: 'ignore', windowsHide: true });
+    expect(child.unref).toHaveBeenCalledOnce();
+  }
 });
 
-const posixFile = '/works/含空格 & 符號/a b.png';
-const windowsFile = 'E:\\作品\\含空格 & 符號\\a b.png';
 it.each([
-  ['win32', windowsFile, 'explorer.exe', ['/select,', windowsFile]],
-  ['darwin', posixFile, 'open', ['-R', posixFile]],
-  ['linux', posixFile, 'xdg-open', ['/works/含空格 & 符號']],
-] as const)('reveals a version path on %s with safe arguments', async (platform, path, command, args) => {
-  const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
-  spawn.mockReturnValueOnce(child);
-  const opening = revealFolder(path, platform, true);
-  child.emit('spawn');
+  [true, windowsFile],
+  [false, windowsFolder],
+] as const)('passes Windows paths only as data to a hidden PowerShell process (select: %s)', async (select, path) => {
+  mockSpawn();
+  const opening = revealFolder(path, 'win32', select);
+  await vi.waitFor(() => expect(execFile).toHaveBeenCalledOnce());
+  const [command, args, options, done] = execFile.mock.calls[0];
+  expect(command).toBe('powershell.exe');
+  expect(options).toMatchObject({
+    windowsHide: true,
+    env: { SAKKAN_REVEAL_PATH: path, SAKKAN_REVEAL_SELECT: select ? '1' : '0' },
+  });
+  expect(options.shell).toBeFalsy();
+  expect(args).toEqual(expect.arrayContaining(['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden']));
+  const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+  expect(script).toContain('$env:SAKKAN_REVEAL_PATH');
+  expect(script).not.toContain(path);
+  expect(args.join(' ')).not.toContain(path);
+  done(null);
   await opening;
-  expect(spawn).toHaveBeenLastCalledWith(command, args, { stdio: 'ignore', windowsHide: true });
-  expect(child.unref).toHaveBeenCalledOnce();
+  expect(spawn).not.toHaveBeenCalled();
+});
+
+it.each([
+  [true, windowsFile, ['/select,', windowsFile]],
+  [false, windowsFolder, [windowsFolder]],
+] as const)(
+  'falls back to visible Explorer with direct arguments if PowerShell fails (select: %s)',
+  async (select, path, args) => {
+    execFile.mockImplementationOnce((_command, _args, _options, done) => done(new Error('PowerShell failed')));
+    const child = mockSpawn();
+    await revealFolder(path, 'win32', select);
+    expect(execFile).toHaveBeenCalledOnce();
+    expect(spawn).toHaveBeenCalledOnce();
+    const [command, argv, options] = spawn.mock.calls[0];
+    expect(command).toBe('explorer.exe');
+    expect(argv).toEqual(args);
+    expect(options).toMatchObject({ stdio: 'ignore' });
+    expect(options.shell).toBeFalsy();
+    expect(options.windowsHide).not.toBe(true);
+    expect(child.unref).toHaveBeenCalledOnce();
+  },
+);
+
+it('waits for the first Windows reveal before finding or opening an Explorer window for the next call', async () => {
+  mockSpawn();
+  mockSpawn();
+  const first = revealFolder(windowsFile, 'win32', true);
+  const second = revealFolder(windowsFolder, 'win32');
+  await vi.waitFor(() => expect(execFile).toHaveBeenCalledOnce());
+  execFile.mock.calls[0][3](null);
+  await first;
+  await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(2));
+  execFile.mock.calls[1][3](null);
+  await second;
+  expect(spawn).not.toHaveBeenCalled();
 });

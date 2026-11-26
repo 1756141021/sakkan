@@ -21,7 +21,7 @@ async function shot() {
     },
   ];
 }
-test('Claude Stop returns batched feedback without a platform preamble and accepts new work during stop_hook_active', async ({
+test('Claude Stop returns batched feedback with canvas positions and accepts new work during stop_hook_active', async ({
   f,
 }) => {
   const t = await terminalFixture(f, 'claude-code');
@@ -69,6 +69,7 @@ test('Claude Stop returns batched feedback without a platform preamble and accep
       work: t.h.work.title,
       thread_id: first.thread.id,
       message_id: first.message.id,
+      position: { x: 40, y: -12 },
       selections: [{ screenshot: 1, screenshot_path: expect.any(String) }],
     });
     expect(secondText).toBe('second');
@@ -76,6 +77,7 @@ test('Claude Stop returns batched feedback without a platform preamble and accep
       work: t.h.work.title,
       thread_id: second.thread.id,
       message_id: second.message.id,
+      position: { x: 40, y: -12 },
       selections: [],
     });
     expect(t.messages().map((m) => m.status)).toEqual(['claimed', 'claimed']);
@@ -120,7 +122,7 @@ test('Stop script accepts SDK stdin and exits 0 silently with the server offline
   expect(await exited).toEqual([0, null]);
   expect([out, err]).toEqual(['', '']);
 });
-test('pi extension sends feedback without a platform preamble, attaches images once, and yields after 30s offline', async ({
+test('pi extension sends feedback with a canvas position, attaches images once, and yields after 30s offline', async ({
   f,
 }) => {
   const t = await terminalFixture(f, 'pi');
@@ -177,6 +179,7 @@ test('pi extension sends feedback without a platform preamble, attaches images o
       work: t.h.work.title,
       thread_id: comment.thread.id,
       message_id: comment.message.id,
+      position: { x: 40, y: -12 },
       selections: [{ screenshot: 1, screenshot_path: expect.any(String) }],
     });
     entry.id = '2';

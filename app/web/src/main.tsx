@@ -42,16 +42,14 @@ function App() {
       },
       action(action, repeat) {
         const { scene, selected, view } = useSpace.getState();
-        if (!scene) return false;
+        if (!scene) return;
         if (action === 'undo' || action === 'redo') run(() => history(action));
         else if (action === 'zoomIn' || action === 'zoomOut' || action === 'zoomReset')
           viewport(keyboardZoom(action, view, { width: innerWidth, height: innerHeight }));
         else {
           const tile = scene.items.find((t) => t.id === selected);
-          if (!tile) return false;
-          if (!repeat) runItemAction(action, scene, tile);
+          if (tile && !repeat) runItemAction(action, scene, tile);
         }
-        return true;
       },
     });
     const save = () => {

@@ -17,32 +17,30 @@ it.each([
   ['html', 'text/html', true, false],
   ['html', 'text/html', false, false],
   ['note', null, false, false],
-] as const)(
-  'shows the applicable Take Out controls on %s %s (can download: %s)',
-  (kind, mime, downloadable, clipboard) => {
-    vi.stubGlobal('navigator', { platform: 'Win32' });
-    const w = work('工程圖');
-    const base = { ...item(w.id, 'a0'), kind };
-    const v = mime && { ...version(base, 'a'.repeat(64), mime), downloadable };
-    const t: Tile = { ...base, current_version_id: v ? v.id : null, current_version: v || null };
-    const scene: Scene = {
-      work: w,
-      items: [t],
-      agents: [],
-      sessions: [],
-      permissions: [],
-      threads: [],
-      layers: [],
-      seq: 0,
-    };
-    const html = renderToStaticMarkup(<Editor scene={scene} t={t} />);
-    expect(html.includes('aria-label="拿出來"')).toBe(!!v);
-    expect(html.includes('title="另存（Ctrl+Shift+S）"')).toBe(downloadable);
-    expect(html.includes('title="複製到剪貼簿（Ctrl+C）"')).toBe(clipboard);
-    expect(html.includes('title="在資料夾中顯示（Shift+Alt+R）"')).toBe(!!v);
-    expect(html).toContain('title="複製一份（Ctrl+D）"');
-  },
-);
+] as const)('shows the applicable 儲存 controls on %s %s (can download: %s)', (kind, mime, downloadable, clipboard) => {
+  vi.stubGlobal('navigator', { platform: 'Win32' });
+  const w = work('工程圖');
+  const base = { ...item(w.id, 'a0'), kind };
+  const v = mime && { ...version(base, 'a'.repeat(64), mime), downloadable };
+  const t: Tile = { ...base, current_version_id: v ? v.id : null, current_version: v || null };
+  const scene: Scene = {
+    work: w,
+    items: [t],
+    agents: [],
+    sessions: [],
+    permissions: [],
+    threads: [],
+    layers: [],
+    seq: 0,
+  };
+  const html = renderToStaticMarkup(<Editor scene={scene} t={t} />);
+  expect(html.includes('aria-label="儲存"')).toBe(!!v);
+  expect(html.includes('<span>儲存</span>')).toBe(!!v);
+  expect(html.includes('title="另存（Ctrl+Shift+S）"')).toBe(downloadable);
+  expect(html.includes('title="複製到剪貼簿（Ctrl+C）"')).toBe(clipboard);
+  expect(html.includes('title="在資料夾中顯示（Shift+Alt+R）"')).toBe(!!v);
+  expect(html).toContain('title="複製一份（Ctrl+D）"');
+});
 
 it('writes PNG from original JPEG, preserving the decoded image size', async () => {
   class SourceImage {

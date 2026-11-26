@@ -15,6 +15,7 @@ export type ZoomAction = 'zoomIn' | 'zoomOut' | 'zoomReset';
 type Action = Binding | ZoomAction | 'delete' | 'spacePan';
 
 const actions = Object.keys(bindings) as Binding[];
+const textActions = new Set<Action>(['undo', 'redo', 'clipboard', 'delete', 'spacePan']);
 function editable(target: EventTarget | null | undefined) {
   return (
     typeof Element !== 'undefined' &&
@@ -22,6 +23,29 @@ function editable(target: EventTarget | null | undefined) {
     (target.closest('input,textarea,select') || (target instanceof HTMLElement && target.isContentEditable))
   );
 }
+function matchAction(event: Key, mac: boolean): Action | null {
+  const { ctrlKey, metaKey, shiftKey, altKey, code } = event;
+  const primary = metaKey === mac && ctrlKey === !mac;
+  const plain = !metaKey && !ctrlKey;
+  const key = event.key.toUpperCase();
+  const reveal = altKey && (mac ? primary && !shiftKey : plain && shiftKey);
+  if (reveal && (key === bindings.reveal[0] || code === 'KeyR')) return 'reveal';
+  if (altKey) return null;
+  if (plain && !shiftKey) {
+    if (key === 'DELETE' || key === 'BACKSPACE') return 'delete';
+    if (key === ' ' || code === 'Space') return 'spacePan';
+  }
+  if (!primary) return null;
+  if (key === '=' || key === '+' || code === 'NumpadAdd') return 'zoomIn';
+  if (!shiftKey) {
+    if (key === '-' || key === '−' || code === 'NumpadSubtract') return 'zoomOut';
+    if (key === '0' || code === 'Numpad0') return 'zoomReset';
+    if (!mac && key === 'Y') return 'redo';
+  }
+  const modifier = shiftKey ? 'primaryShift' : 'primary';
+  return actions.find((action) => bindings[action][0] === key && bindings[action][1] === modifier) ?? null;
+}
+
 export function canvasShortcuts(platform = navigator.platform) {
   const mac = /^mac/i.test(platform);
   const addLabel = mac ? '⌘' : 'Ctrl';
@@ -38,27 +62,9 @@ export function canvasShortcuts(platform = navigator.platform) {
       return modifiers[modifier] + key;
     },
     action(event: Key): Action | null {
-      if (event.defaultPrevented || event.isComposing || editable(event.target)) return null;
-      const { ctrlKey, metaKey, shiftKey, altKey, code } = event;
-      const primary = metaKey === mac && ctrlKey === !mac;
-      const plain = !metaKey && !ctrlKey;
-      const key = event.key.toUpperCase();
-      const reveal = altKey && (mac ? primary && !shiftKey : plain && shiftKey);
-      if (reveal && (key === bindings.reveal[0] || code === 'KeyR')) return 'reveal';
-      if (altKey) return null;
-      if (plain && !shiftKey) {
-        if (key === 'DELETE' || key === 'BACKSPACE') return 'delete';
-        if (key === ' ' || code === 'Space') return 'spacePan';
-      }
-      if (!primary) return null;
-      if (key === '=' || key === '+' || code === 'NumpadAdd') return 'zoomIn';
-      if (!shiftKey) {
-        if (key === '-' || key === '−' || code === 'NumpadSubtract') return 'zoomOut';
-        if (key === '0' || code === 'Numpad0') return 'zoomReset';
-        if (!mac && key === 'Y') return 'redo';
-      }
-      const modifier = shiftKey ? 'primaryShift' : 'primary';
-      return actions.find((action) => bindings[action][0] === key && bindings[action][1] === modifier) ?? null;
+      if (event.defaultPrevented || event.isComposing) return null;
+      const shortcut = matchAction(event, mac);
+      return shortcut && textActions.has(shortcut) && editable(event.target) ? null : shortcut;
     },
   };
 }
@@ -68,7 +74,7 @@ export function bindCanvasKeys({
   escape,
 }: {
   space: (held: boolean) => void;
-  action: (action: ItemAction | ZoomAction | 'undo' | 'redo', repeat: boolean) => boolean;
+  action: (action: ItemAction | ZoomAction | 'undo' | 'redo', repeat: boolean) => void;
   escape: (event: KeyboardEvent) => void;
 }) {
   const keys = canvasShortcuts();
@@ -79,16 +85,16 @@ export function bindCanvasKeys({
     space(next);
   }
   const down = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing) return;
     if (e.key === 'Escape') {
-      escape(e);
+      if (!e.defaultPrevented && !e.isComposing) escape(e);
       return;
     }
     const shortcut = keys.action(e);
+    if (!shortcut) return;
+    e.preventDefault();
     if (shortcut === 'spacePan') {
-      e.preventDefault();
       if (!e.repeat) setSpace(true);
-    } else if (shortcut && action(shortcut, e.repeat)) e.preventDefault();
+    } else action(shortcut, e.repeat);
   };
   const up = (e: KeyboardEvent) => {
     if (e.code === 'Space' || e.key === ' ') setSpace(false);

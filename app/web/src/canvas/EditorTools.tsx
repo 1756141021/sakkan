@@ -76,9 +76,10 @@ function ItemButton({ action, scene, t }: { action: keyof typeof itemButtons; sc
 export function TakeOut({ scene, t }: { scene: Scene; t: Tile }) {
   const actions = itemActions(t);
   if (!actions.length) return null;
+  const label = '儲存';
   return (
-    <div className="take-out" role="group" aria-label="拿出來">
-      <span>拿出來</span>
+    <div className="take-out" role="group" aria-label={label}>
+      <span>{label}</span>
       {actions.map((action) => (
         <ItemButton key={action} action={action} scene={scene} t={t} />
       ))}

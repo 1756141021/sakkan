@@ -47,7 +47,9 @@ async function reopen(f: TestEnv, a: AgentAdapter) {
     },
   };
 }
-test('submitted comments run one at a time in order, post results, resolve and publish working/idle', async ({ f }) => {
+test('submitted comments run in order, pass their canvas position even without selections, and publish results', async ({
+  f,
+}) => {
   const { id, body } = await conversation(f);
   const a = fake();
   const s = await reopen(f, a.adapter);
@@ -58,13 +60,17 @@ test('submitted comments run one at a time in order, post results, resolve and p
   });
   try {
     const first = await s.send(id, body);
-    await s.send(id, { ...body, text: '第二', client_key: ulid() });
+    await s.send(id, { ...body, text: '第二', client_key: ulid(), anchor_x: -28, anchor_y: 81 });
     expect(a.run).toHaveBeenCalledTimes(1);
     const messages = () => threadDetail(h, first.thread.id).messages.map((m) => m.message);
     expect(messages().map((m) => m.status)).toEqual(['claimed', 'queued']);
     a.done(0);
     await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(2));
     expect(a.run.mock.calls.map(([i]) => i.text.split('\n\n').at(-1))).toEqual([body.text, '第二']);
+    expect(a.run.mock.calls.map(([i]) => JSON.parse(i.text.split('\n\n')[0]).position)).toEqual([
+      { x: 40, y: -12 },
+      { x: -28, y: 81 },
+    ]);
     a.done(1, '第二個結果');
     await vi.waitFor(() => expect(a.close).toHaveBeenCalledTimes(2));
     expect(messages().map((m) => m.status)).toEqual(['resolved', 'resolved', null, null]);
@@ -137,7 +143,7 @@ test('failed turn posts a Sakkan explanation, leaves the comment claimed and ret
     await s.app.close();
   }
 });
-test('each managed turn passes the work, thread, message and ordered selections with their screenshots and original paths', async ({
+test('managed turns pass screenshots and selection paths; an item-bound position follows current item geometry', async ({
   f,
 }) => {
   const { id, body } = await conversation(f);
@@ -160,7 +166,26 @@ test('each managed turn passes the work, thread, message and ordered selections 
         { kind: 'area', images: [], world_rect_json: { x: 999, y: 999, w: 2, h: 2 }, screenshot: shot },
       ],
     });
-    const second = await s.send(id, { ...body, client_key: ulid(), text: 'second comment', selections: [sel] });
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledOnce());
+    const second = await s.send(id, {
+      ...body,
+      client_key: ulid(),
+      text: 'second comment',
+      selections: [sel],
+      anchor_item_id: item.id,
+      anchor_x: item.x + item.w / 4,
+      anchor_y: item.y + item.h / 2,
+    });
+    expect(second.thread).toMatchObject({ anchor_item_id: item.id, anchor_u: 0.25, anchor_v: 0.5 });
+    const moved = await s.app.inject({
+      method: 'PATCH',
+      url: `/api/works/${id}/items/${item.id}`,
+      headers: { host, cookie: `sakkan=${f.cookie}` },
+      payload: { rev: item.rev, x: 125, y: -30, w: 200, h: 120, rotation: 90 },
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    // The relative anchor and live item geometry stay authoritative if the world cache is stale.
+    s.works.get(id).db.prepare('UPDATE threads SET anchor_x=0, anchor_y=0 WHERE id=?').run(second.thread.id);
     for (const [index, msg] of [first, second].entries()) {
       await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(index + 1));
       const [input] = a.run.mock.calls[index];
@@ -171,6 +196,7 @@ test('each managed turn passes the work, thread, message and ordered selections 
         work: s.works.get(id).work.title,
         thread_id: msg.thread.id,
         message_id: msg.message.id,
+        position: index === 0 ? { x: 40, y: -12 } : { x: expect.closeTo(65), y: expect.closeTo(20) },
       });
       expect(info.selections[0]).toMatchObject({
         item: 'flower.png',
