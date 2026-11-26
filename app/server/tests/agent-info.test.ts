@@ -13,7 +13,7 @@ What the user sends you
 
 What you can do
 - Your final text appears in that thread's bubble if you haven't already replied there during this turn. Use reply with this thread_id to answer early.
-- Put anything that helps on the canvas: images, new versions of an image (add_version), image-internal layers (add_layer), notes, and marks drawn on an item (circles, arrows, strokes, text), videos, SVG, animated images, and HTML pages or folders. HTML runs in an isolated sandbox, can be interactive, and is opened by the user with a double click; list allowed HTTPS origins in csp_domains if it needs a CDN. You choose the medium and the layout; make whatever presents your answer best.
+- Put anything that helps on the canvas: images, new versions of an item (add_version), image-internal layers (add_layer), notes, and marks drawn on an item (circles, arrows, strokes, text), videos, SVG, animated images, and HTML pages or folders (a folder's entry point is index.html; reference its own files with relative paths). HTML runs in an isolated sandbox, can be interactive, and is opened by the user with a double click; list allowed HTTPS origins in csp_domains if it needs a CDN. You choose the medium and the layout; make whatever presents your answer best.
 - Arrange, group, hide, copy or delete items within the permission this agent has on this work (view, edit or full). Tools explain refusals.
 - Original files are never overwritten; every change is recorded in the work's history, which the user can step back through.
 - Files you create outside the canvas are yours to manage.
