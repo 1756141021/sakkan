@@ -51,6 +51,7 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     const mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
     const credential = readFileSync(t.tokenPath, 'utf8');
     expect(mcp.mcpServers.sakkan.headers.Authorization === `Bearer ${credential}`).toBe(true);
+    expect(mcp.mcpServers.sakkan.url).not.toContain('session');
     expect(r.json().command.includes(credential)).toBe(false);
     expect(r.json().command).toContain('--resume');
     expect(r.json().command).toContain("--model 'fixture-claude' --effort 'high'");

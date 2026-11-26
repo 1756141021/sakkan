@@ -60,7 +60,10 @@ export async function terminalFeedback(h: WorkHandle, id: string, end: TurnEnd, 
     return;
   }
   const inputs = await Promise.all(
-    rows.map(async (row) => ({ id: String(row.id), input: await turnInput(h, threadId, String(row.id), images) })),
+    rows.map(async (row) => ({
+      id: String(row.id),
+      input: await turnInput(h, threadId, String(row.id), images, false),
+    })),
   );
   if (getSession(h, id).writer_mode !== 'attached') return;
   const claimed = claimMessages(

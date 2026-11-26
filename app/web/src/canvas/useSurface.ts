@@ -10,9 +10,7 @@ export function useSurface(id: string, spaceHeld: boolean) {
   const [size, setSize] = useState(dimensions),
     [dragging, setDragging] = useState(false);
   const stage = useRef<Konva.Stage>(null),
-    pan = useRef<{ pointerId: number; pointer: Point; origin: Point; capture: Element; temporary: boolean } | null>(
-      null,
-    );
+    pan = useRef<{ pointerId: number; pointer: Point; capture: Element; temporary: boolean } | null>(null);
   const mouse = useRef<Point>({ x: size.width / 2, y: size.height / 2 });
   const drop = useImageDrop(id, mouse);
   useEffect(() => {
@@ -43,7 +41,6 @@ export function useSurface(id: string, spaceHeld: boolean) {
     pan.current = {
       pointerId: e.pointerId,
       pointer: { x: e.clientX, y: e.clientY },
-      origin: useSpace.getState().view,
       capture,
       temporary,
     };
@@ -64,12 +61,11 @@ export function useSurface(id: string, spaceHeld: boolean) {
   function move(e: PointerEvent) {
     mouse.current = { x: e.clientX, y: e.clientY };
     if (pan.current?.pointerId === e.pointerId) {
-      const { origin, pointer } = pan.current;
-      viewport({
-        ...useSpace.getState().view,
-        x: origin.x + e.clientX - pointer.x,
-        y: origin.y + e.clientY - pointer.y,
-      });
+      // Move the current view by the pointer's step so a wheel zoom in the middle of a drag is kept.
+      const { pointer } = pan.current;
+      const view = useSpace.getState().view;
+      pan.current.pointer = { x: e.clientX, y: e.clientY };
+      viewport({ ...view, x: view.x + e.clientX - pointer.x, y: view.y + e.clientY - pointer.y });
       return true;
     }
     return false;

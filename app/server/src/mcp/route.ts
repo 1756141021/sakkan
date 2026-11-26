@@ -3,6 +3,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { FastifyInstance } from 'fastify';
 import { MCP_SERVER_NAME } from '@sakkan/shared';
 import { getAgent } from '../db/agents.js';
+import { claimedThread } from '../db/discussion.js';
+import { commentPosition } from '../agents/input.js';
 import type { Catalog } from '../works/catalog.js';
 import { toolsFor } from './tools.js';
 import { instructions } from './instructions.js';
@@ -13,7 +15,7 @@ import { debugSubject } from '../debug-subject.js';
 
 export const agentMcpPath = (work = ':work_id', agent = ':agent_id') => `/mcp/works/${work}/agents/${agent}`;
 export function mcpRoute(app: FastifyInstance, works: Catalog) {
-  app.route<{ Params: { work_id: string; agent_id: string } }>({
+  app.route<{ Params: { work_id: string; agent_id: string }; Querystring: { session?: unknown } }>({
     method: ['POST', 'GET', 'DELETE'],
     url: agentMcpPath(),
     config: { auth: 'bearer' },
@@ -25,7 +27,12 @@ export function mcpRoute(app: FastifyInstance, works: Catalog) {
       const subject = debugSubject(h, agent);
       const tool = toolsFor(server, agent.id, subject);
       readTools(tool, h, agent.id);
-      editTools(tool, h);
+      const { session } = request.query;
+      const commentPoint = () => {
+        const thread = typeof session === 'string' ? claimedThread(h, agent.id, session) : undefined;
+        return thread && commentPosition(h, thread);
+      };
+      editTools(tool, h, commentPoint);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await tool.connect(transport);
       reply.hijack();

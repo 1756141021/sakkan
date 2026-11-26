@@ -80,6 +80,7 @@ test('Claude Stop returns batched feedback with canvas positions and accepts new
       position: { x: 40, y: -12 },
       selections: [],
     });
+    expect(secondContext).not.toContain('place_here');
     expect(t.messages().map((m) => m.status)).toEqual(['claimed', 'claimed']);
     expect((await stop(true)).json()).toEqual({});
     expect((await t.handoff()).statusCode).toBe(409);

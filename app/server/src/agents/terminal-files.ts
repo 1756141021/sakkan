@@ -9,7 +9,8 @@ import { hookCommand } from '../platform/terminal.js';
 
 export type BridgeConfig = { origin: string; work: string; agent: string; tokenPath: string; mcpUrl: string };
 export const origin = `http://${HOST}:${API_PORT}`;
-export const mcpUrl = (work: string, agent: string) => origin + agentMcpPath(work, agent);
+export const mcpUrl = (work: string, agent: string, session?: string) =>
+  origin + agentMcpPath(work, agent) + (session ? `?session=${encodeURIComponent(session)}` : '');
 export function terminalFiles(platform: string, work: string, agent: Agent, token: string) {
   const base = directPath(platform, 'agents');
   mkdirSync(base, { recursive: true, mode: 0o700 });

@@ -10,7 +10,7 @@ import { useComments } from './state';
 import { useModelMenuPosition } from './useModelMenuPosition';
 
 type Data = { catalog?: ModelCatalog; error?: string; loading?: boolean };
-// Saved for the pill only; opening the menu always asks the server to enforce its cache lifetime.
+// Shown until the next answer arrives; every request still goes to the server, which owns the cache lifetime.
 const knownCatalogs = new Map<string, ModelCatalog>();
 function selection(choice: ModelChoice, catalog?: ModelCatalog) {
   const id = choice.model ?? catalog?.current?.model;
@@ -33,7 +33,7 @@ export function ModelTag({
 }) {
   const { model, effort } = selection(choice, catalog);
   const name = model?.name ?? (choice.model ? '模型名稱未取得' : '預設');
-  const displayedEffort = model && effort;
+  const displayedEffort = model ? effort : choice.effort;
   const label = name + (displayedEffort ? ` · ${displayedEffort}` : '');
   return (
     <button
@@ -131,7 +131,7 @@ export function ModelPicker({ scene, target }: { scene: Scene; target: Target & 
   const draftChoice = useComments((s) => s.draft?.modelChoice);
   const { id } = scene.work;
   const choice = modelChoice(scene, target, draftChoice);
-  const data = useModelCatalog(id, target.agentId, open, choice.model !== null);
+  const data = useModelCatalog(id, target.agentId, open);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -188,30 +188,42 @@ export function ModelPicker({ scene, target }: { scene: Scene; target: Target & 
     </div>
   );
 }
-function useModelCatalog(id: string, agent_id: string, open: boolean, hasChoice: boolean) {
+function useModelCatalog(id: string, agent_id: string, open: boolean) {
   const key = `${id}:${agent_id}`;
-  const [data, setData] = useState<Data>(() => ({ catalog: knownCatalogs.get(key) }));
-  // An existing selection needs its display name even before the first menu opens.
-  const request = open ? 'refresh' : hasChoice && !data.catalog && !data.error ? 'name' : null;
+  const [state, setState] = useState<Data & { key: string }>(() => ({ key, catalog: knownCatalogs.get(key) }));
+  // Data from another agent or work is never shown; start from what this agent's last answer was.
+  const data: Data = state.key === key ? state : { catalog: knownCatalogs.get(key) };
+  const setData = (update: (previous: Data) => Data) =>
+    setState((previous) => ({
+      ...update(previous.key === key ? previous : { catalog: knownCatalogs.get(key) }),
+      key,
+    }));
+  // Ask as soon as the pill appears so it can show the default model name; the server caches the answer.
   useEffect(() => {
-    if (!request) return;
-    let active = true;
-    setData((previous) => ({ catalog: previous.catalog, loading: true }));
-    void api('getAgentModels', { params: { id, agent_id } }).then(
-      (catalog) => {
-        if (!active) return;
-        knownCatalogs.set(key, catalog);
-        setData({ catalog });
-      },
-      (error: unknown) => {
-        if (active) setData((previous) => ({ catalog: previous.catalog, error: reason(error) }));
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [request, id, agent_id, key]);
+    return load(id, agent_id, setData);
+  }, [id, agent_id]);
+  useEffect(() => {
+    if (open) return load(id, agent_id, setData);
+  }, [open, id, agent_id]);
   return data;
+}
+function load(id: string, agent_id: string, setData: (update: (previous: Data) => Data) => void) {
+  const key = `${id}:${agent_id}`;
+  let active = true;
+  setData((previous) => ({ catalog: previous.catalog, loading: true }));
+  void api('getAgentModels', { params: { id, agent_id } }).then(
+    (catalog) => {
+      if (!active) return;
+      knownCatalogs.set(key, catalog);
+      setData(() => ({ catalog }));
+    },
+    (error: unknown) => {
+      if (active) setData((previous) => ({ catalog: previous.catalog, error: reason(error) }));
+    },
+  );
+  return () => {
+    active = false;
+  };
 }
 function reason(error: unknown) {
   return error instanceof Error ? error.message : '無法讀取或儲存模型設定';

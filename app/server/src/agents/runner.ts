@@ -154,7 +154,7 @@ class SessionRunner {
           ...ref,
           defaultModel: this.defaultModel,
           ...(subject && { debugLabel: `${this.adapter.kind} ${subject}` }),
-          mcp: { url: mcpUrl(this.h.id, agentId), token: this.token },
+          mcp: { url: mcpUrl(this.h.id, agentId, this.sessionId), token: this.token },
           onSessionId: (native) => {
             saveNativeSession(this.h, this.sessionId, native);
             this.owner.watch(this.h, this.sessionId);

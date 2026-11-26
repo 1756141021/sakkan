@@ -105,6 +105,7 @@ export function placeItem(
     title?: string;
     x?: number;
     y?: number;
+    topRight?: { x: number; y: number };
     w?: number;
     design?: { width: number; height: number };
     sourceUrl?: string;
@@ -135,10 +136,11 @@ export function placeItem(
     const design = original ? file : (options.design ?? file),
       w = original?.w ?? options.w ?? design.width,
       height = (design.height * w) / design.width;
-    const y = original?.y ?? options.y ?? 0,
+    const topRight = options.x === undefined && options.y === undefined ? options.topRight : undefined;
+    const y = original?.y ?? options.y ?? topRight?.y ?? 0,
       x = original
         ? original.x + original.w + 24
-        : (options.x ?? emptyRight(h, { x: 0, y, w, h: height, rotation: 0 }));
+        : (options.x ?? (topRight ? topRight.x - w : emptyRight(h, { x: 0, y, w, h: height, rotation: 0 })));
     const kind = itemMediaKind(file.mime);
     const item = create(s, {
       kind,

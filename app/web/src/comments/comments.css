@@ -363,12 +363,33 @@
 .panel-handle:active {
   cursor: grabbing;
 }
-.composer .panel-handle > .agent-picker:not(.model-picker) {
-  flex: 0 0 auto;
-  max-width: 50%;
+/* Pills sit side by side at their own width; the model pill wraps below when they do not fit.
+   The float reserves the grip's corner on the first row only, so the second row can use the full width. */
+.composer .panel-handle {
+  display: block;
+  position: relative;
+  margin: 0 -6px -6px 0;
 }
-.model-picker {
-  flex: 0 1 auto;
+.composer .panel-handle::before {
+  content: '';
+  float: right;
+  width: 20px;
+  height: 20px;
+}
+.composer .panel-handle > .agent-picker {
+  display: inline-block;
+  vertical-align: top;
+  max-width: calc(100% - 6px);
+  margin: 0 6px 6px 0;
+}
+.composer .panel-handle > .agent-picker:first-of-type {
+  max-width: calc(100% - 26px);
+}
+.composer .panel-handle > svg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
 }
 .model-trigger {
   gap: 3px;

@@ -7,7 +7,7 @@ import { getItem } from '../db/records.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { AgentInput } from './adapter.js';
 
-function commentPosition(h: WorkHandle, thread: Thread) {
+export function commentPosition(h: WorkHandle, thread: Thread) {
   const { anchor_item_id, anchor_u, anchor_v, anchor_x, anchor_y } = thread;
   if (anchor_item_id && anchor_u !== null && anchor_v !== null) {
     const item = getItem(h.db, h.id, anchor_item_id);
@@ -16,11 +16,14 @@ function commentPosition(h: WorkHandle, thread: Thread) {
   return { x: anchor_x, y: anchor_y };
 }
 
+const placeHere = 'Leave x and y out of place_item and add_note to put new things at this comment.';
+
 export async function turnInput(
   h: WorkHandle,
   threadId: string,
   messageId: string,
   attachImages = true,
+  sakkanPlaces = true,
 ): Promise<AgentInput> {
   const {
     thread,
@@ -46,7 +49,7 @@ export async function turnInput(
     });
   }
   return {
-    text: `${JSON.stringify({ work: h.work.title, thread_id: threadId, message_id: messageId, position, selections: context })}\n\n${message.text}`,
+    text: `${JSON.stringify({ work: h.work.title, thread_id: threadId, message_id: messageId, position, ...(sakkanPlaces && { place_here: placeHere }), selections: context })}\n\n${message.text}`,
     images,
   };
 }

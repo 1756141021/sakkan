@@ -20,10 +20,12 @@ const automaticStyle = { color: true, width: true } as const;
 const mark = z.discriminatedUnion('tool', [drawing.omit(automaticStyle), textMark.omit(automaticStyle)]);
 const protectedEdit = ' Requires edit or full permission; locked or actively edited targets cannot be changed.';
 
-function imageTools(tool: Tool, h: WorkHandle) {
+type CommentPoint = () => { x: number; y: number } | undefined;
+
+function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   tool(
     'place_item',
-    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, or HTML media at world x,y. Supply media.path, media.url, media.base64 with mime, or media.html. HTML accepts csp_domains and design dimensions w/h. Omit x to find space on the right. Requires edit or full permission.',
+    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, or HTML media at world x,y. Supply media.path, media.url, media.base64 with mime, or media.html. HTML accepts csp_domains and design dimensions w/h. If both x and y are omitted, the item goes where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot to the right of existing items. Requires edit or full permission.',
     {
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
@@ -38,6 +40,7 @@ function imageTools(tool: Tool, h: WorkHandle) {
       return result(
         placeItem(h, actor, imported.file, {
           ...options,
+          topRight: commentPoint(),
           design: { width: imported.width, height: imported.height },
           media_json: imported.media_json,
           sourceUrl: 'url' in media ? media.url : undefined,
@@ -85,8 +88,8 @@ function imageTools(tool: Tool, h: WorkHandle) {
   );
 }
 
-export function editTools(tool: Tool, h: WorkHandle) {
-  imageTools(tool, h);
+export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
+  imageTools(tool, h, commentPoint);
   tool(
     'add_layer',
     'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',
@@ -135,8 +138,8 @@ export function editTools(tool: Tool, h: WorkHandle) {
   );
   tool(
     'add_note',
-    'Place a note at optional world x,y. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner, or in a free spot if there is no target. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
+    'Place a note at optional world x,y. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With neither coordinates nor a target, put the note where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
     { text: label, ...position, item_id: id.optional(), marks: z.array(mark).optional() },
-    (input, actor) => result(addNote(h, actor, input)),
+    (input, actor) => result(addNote(h, actor, { ...input, topRight: commentPoint() })),
   );
 }

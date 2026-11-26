@@ -57,7 +57,7 @@ async function reopen(f: TestEnv, a: AgentAdapter) {
 test('submitted comments run in order, pass their canvas position even without selections, and publish results', async ({
   f,
 }) => {
-  const { id, body } = await conversation(f);
+  const { id, agent, session, body } = await conversation(f);
   const a = fake();
   const s = await reopen(f, a.adapter);
   const h = s.works.get(id);
@@ -69,6 +69,9 @@ test('submitted comments run in order, pass their canvas position even without s
     const first = await s.send(id, body);
     await s.send(id, { ...body, text: '第二', client_key: ulid(), anchor_x: -28, anchor_y: 81 });
     expect(a.run).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(a.adapter.open).mock.calls[0][0].mcp.url.endsWith(`/agents/${agent.id}?session=${session.id}`),
+    ).toBe(true);
     const messages = () => threadDetail(h, first.thread.id).messages.map((m) => m.message);
     expect(messages().map((m) => m.status)).toEqual(['claimed', 'queued']);
     a.done(0);
@@ -254,7 +257,9 @@ test('managed turns pass screenshots and selection paths; an item-bound position
         thread_id: msg.thread.id,
         message_id: msg.message.id,
         position: index === 0 ? { x: 40, y: -12 } : { x: expect.closeTo(65), y: expect.closeTo(20) },
+        place_here: 'Leave x and y out of place_item and add_note to put new things at this comment.',
       });
+      expect(Object.keys(info).slice(0, 5)).toEqual(['work', 'thread_id', 'message_id', 'position', 'place_here']);
       expect(info.selections[0]).toMatchObject({
         item: 'flower.png',
         item_id: item.id,

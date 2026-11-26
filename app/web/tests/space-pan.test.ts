@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useSpace } from '../src/api/workspace';
 import { work } from '../src/api/fixtures';
 import { bindCanvasKeys } from '../src/canvas/shortcuts';
+import { zoom } from '../src/canvas/geometry';
+import { wheel } from '../src/canvas/pointer';
 import { useSurface } from '../src/canvas/useSurface';
 
 vi.mock('react', async (importOriginal) => ({
@@ -88,3 +90,52 @@ it('uses space-left-drag over an object for panning, then restores the tool on r
     useSpace.setState({ scene: null, selected: null });
   }
 });
+
+it.for(['space', 'left'] as const)(
+  'keeps a wheel zoom made during a %s-drag pan and continues from the zoomed view',
+  (how) => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { innerWidth: 900, innerHeight: 600 }));
+    const w = work('平移途中縮放');
+    const start = { x: 16, y: 24, scale: 1.2 };
+    useSpace.setState({
+      selected: null,
+      view: start,
+      scene: { work: w, items: [], agents: [], sessions: [], layers: [], threads: [], permissions: [], seq: 0 },
+    });
+    const surface = useSurface(w.id, how === 'space');
+    const capture = { setPointerCapture: vi.fn() };
+    const stage = { findAncestor: () => null };
+    surface.stage.current = stage as never;
+    const pointer = (x: number, y: number) => ({ pointerId: 7, clientX: x, clientY: y });
+    try {
+      if (how === 'space') {
+        const e = {
+          ...pointer(70, 80),
+          button: 0,
+          currentTarget: capture,
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        };
+        expect(surface.capturePan(e as never, true)).toBe(true);
+      } else {
+        surface.down({ target: stage, evt: { ...pointer(70, 80), button: 0, target: capture } } as never);
+      }
+      surface.move(pointer(90, 45) as never);
+      const panned = useSpace.getState().view;
+      expect(panned).toEqual({ x: 36, y: -11, scale: 1.2 });
+      const cursor = { x: 300, y: 200 };
+      wheel({
+        evt: { preventDefault: vi.fn(), deltaY: -300 },
+        target: { getStage: () => ({ getPointerPosition: () => cursor }) },
+      } as never);
+      const zoomed = zoom(cursor, panned, -300);
+      expect(zoomed.scale).not.toBe(panned.scale);
+      expect(useSpace.getState().view).toEqual(zoomed);
+      surface.move(pointer(100, 50) as never);
+      expect(useSpace.getState().view).toEqual({ ...zoomed, x: zoomed.x + 10, y: zoomed.y + 5 });
+      surface.end(7);
+    } finally {
+      useSpace.setState({ scene: null, selected: null });
+    }
+  },
+);

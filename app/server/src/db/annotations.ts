@@ -35,7 +35,14 @@ export function addMarks(h: WorkHandle, actor: Actor, id: string, inputs: MarkIn
 export function addNote(
   h: WorkHandle,
   actor: Actor,
-  input: { text: string; x?: number; y?: number; item_id?: string; marks?: MarkInput[] },
+  input: {
+    text: string;
+    x?: number;
+    y?: number;
+    topRight?: { x: number; y: number };
+    item_id?: string;
+    marks?: MarkInput[];
+  },
 ) {
   return editCanvas(h, actor, 'note', (s) => {
     if (!input.text.trim()) fail(400, '備註不能空白');
@@ -43,10 +50,17 @@ export function addNote(
     const strokes = input.marks?.length ? marks(s, target ?? fail(400, '標記需要圖片、影片或網頁'), input.marks) : [];
     const box = target && bounds(target);
     const size = { w: 220, h: 80 };
-    const y = input.y ?? box?.y ?? 0;
+    const topRight = !target && input.x === undefined && input.y === undefined ? input.topRight : undefined;
+    const y = input.y ?? box?.y ?? topRight?.y ?? 0;
     const x =
       input.x ??
-      (box ? box.x + box.w + 16 : input.y === undefined ? emptyRight(h, { ...size, x: 0, y, rotation: 0 }) : 0);
+      (box
+        ? box.x + box.w + 16
+        : topRight
+          ? topRight.x - size.w
+          : input.y === undefined
+            ? emptyRight(h, { ...size, x: 0, y, rotation: 0 })
+            : 0);
     const note = create(s, {
       kind: 'note',
       x,

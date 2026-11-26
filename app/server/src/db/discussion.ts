@@ -28,6 +28,16 @@ function getThread(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM threads WHERE id=?').get(id) ?? fail(404, '找不到留言串');
   return threadSchema.parse({ ...decode(row), work_id: h.id });
 }
+export function claimedThread(h: WorkHandle, agentId: string, sessionId: string) {
+  const row = h.db
+    .prepare(
+      `SELECT t.id FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.thread_id=t.id
+      WHERE s.id=? AND s.agent_id=? AND m.role='user' AND m.status='claimed'
+      ORDER BY m.claimed_at DESC, m.id DESC LIMIT 1`,
+    )
+    .get(sessionId, agentId);
+  return row ? getThread(h, String(row.id)) : undefined;
+}
 export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
   const thread = getThread(h, id);
   const selections = h.db
