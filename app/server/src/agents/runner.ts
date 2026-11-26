@@ -10,7 +10,6 @@ import { setStatus } from '../db/runtime.js';
 import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentProcess } from './adapter.js';
 import { turnInput } from './input.js';
-import { instructions } from './instructions.js';
 
 const queued = `FROM messages m JOIN threads t ON t.id=m.thread_id WHERE m.role='user' AND m.status='queued'`;
 class SessionRunner {
@@ -90,7 +89,6 @@ class SessionRunner {
       this.permissions = new PermissionWait(this.h, this.sessionId);
       this.process ??= await this.adapter.open({
         ...ref,
-        instructions,
         mcp: { url: mcpUrl(this.h.id, agentId), token: this.token },
         onSessionId: (native) => {
           saveNativeSession(this.h, this.sessionId, native);

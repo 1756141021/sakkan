@@ -13,7 +13,6 @@ const ctx = () => ({
   cwd: import.meta.dirname,
   nativeSessionId: null,
   mcp: { url: 'http://localhost/fixture', token: randomUUID() },
-  instructions: 'test instructions',
   onSessionId: vi.fn(),
   onExit: vi.fn(),
   ask: vi.fn(async (_request: { title: string }): Promise<string | null> => null),
@@ -40,7 +39,6 @@ it('Claude SDK sends MCP credentials on stdin only and correlates permission res
       const result = await p.run(input);
       expect(result.ok).toBe(true);
       expect(JSON.parse(result.text)).toMatchObject({
-        instructions: context.instructions,
         configured: true,
         permission: { behavior: 'deny', message: expect.stringContaining('妹妹沒有回答') },
         images: [{ type: 'image', source: { media_type: 'image/png', data: 'YWJj' } }],
@@ -63,7 +61,7 @@ it('Claude interrupts the active stream-json turn and shuts down on EOF', async 
     await p.close();
   }
 });
-it('pi waits through agent_end and retry until agent_settled, preserving U+2028 and images', async () => {
+it('pi starts without an appended platform prompt and waits for agent_settled, preserving U+2028 and images', async () => {
   const c = { ...ctx(), nativeSessionId: 'previous.jsonl' };
   const p = await pi.open(c);
   try {
@@ -81,8 +79,6 @@ it('pi waits through agent_end and retry until agent_settled, preserving U+2028 
       'previous.jsonl',
       '-e',
       expect.stringContaining('pi-extension.'),
-      '--append-system-prompt',
-      c.instructions,
     ]);
     expect(p.nativeSessionId).toBe('example.jsonl');
   } finally {

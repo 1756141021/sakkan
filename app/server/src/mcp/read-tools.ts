@@ -10,6 +10,7 @@ import type { WorkHandle } from '../works/catalog.js';
 import { itemDetail, listCanvas } from './canvas-reads.js';
 import { viewImage, imageContent } from './image-output.js';
 import { id, label, result, text, type Tool } from './tools.js';
+import { instructions } from './instructions.js';
 
 const max_size = z
   .int()
@@ -63,6 +64,12 @@ async function feedback(
   return { content: content.length ? content : [text('No matching feedback.')] };
 }
 export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
+  tool(
+    'sakkan_info',
+    "Sakkan platform guide: what Sakkan is, how the user's comments and selections reach you, and what you can put on the canvas. Call it when you start working on a Sakkan work if you have not seen the full guide.",
+    {},
+    () => result(instructions),
+  );
   tool(
     'list_canvas',
     'List live canvas items, one line per item: id, kind, title, version, bounds, stacking key, group, layer and annotation counts, flags and unresolved feedback count. All permissions; use get_item for details.',

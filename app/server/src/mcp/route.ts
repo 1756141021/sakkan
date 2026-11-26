@@ -5,6 +5,7 @@ import { MCP_SERVER_NAME } from '@sakkan/shared';
 import { getAgent } from '../db/agents.js';
 import type { Catalog } from '../works/catalog.js';
 import { toolsFor } from './tools.js';
+import { instructions } from './instructions.js';
 import { readTools } from './read-tools.js';
 import { editTools } from './edit-tools.js';
 
@@ -18,7 +19,7 @@ export function mcpRoute(app: FastifyInstance, works: Catalog) {
       const h = works.get(request.params.work_id);
       const agent = getAgent(h, request.params.agent_id);
       if (request.method !== 'POST') return reply.header('Allow', 'POST').code(405).send();
-      const server = new McpServer({ name: `${MCP_SERVER_NAME}-canvas`, version: '1.0.0' });
+      const server = new McpServer({ name: `${MCP_SERVER_NAME}-canvas`, version: '1.0.0' }, { instructions });
       const tool = toolsFor(server, agent.id);
       readTools(tool, h, agent.id);
       editTools(tool, h);

@@ -5,7 +5,6 @@ import { agentReply } from '../db/discussion.js';
 import { claimMessages, resolveMessages } from '../db/feedback.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { transcriptFile } from '../platform/terminal.js';
-import { instructions } from './instructions.js';
 import { turnInput } from './input.js';
 
 type TurnEnd = { cursor: string; text: string };
@@ -76,6 +75,6 @@ export async function terminalFeedback(h: WorkHandle, id: string, end: TurnEnd, 
     .run(JSON.stringify(claimed), count(), end.cursor, id);
   return {
     images: batch.flatMap((i) => i.input.images),
-    text: [instructions, ...batch.map((i) => i.input.text)].join('\n\n'),
+    text: batch.map((i) => i.input.text).join('\n\n'),
   };
 }

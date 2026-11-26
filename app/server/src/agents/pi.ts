@@ -166,8 +166,6 @@ export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
             ...(ctx.nativeSessionId ? [piSessionFlag(ctx.nativeSessionId), ctx.nativeSessionId] : []),
             '-e',
             bridge,
-            '--append-system-prompt',
-            ctx.instructions,
           ],
           ctx.cwd,
           { ...process.env, [mcpEnv.url]: ctx.mcp.url, [mcpEnv.token]: ctx.mcp.token },

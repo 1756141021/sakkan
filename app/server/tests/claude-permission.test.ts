@@ -17,7 +17,6 @@ async function permission(choice: string | null, opts: Partial<Parameters<CanUse
     cwd: '.',
     nativeSessionId: null,
     mcp: { url: 'http://localhost/fixture', token: '' },
-    instructions: '',
     onSessionId() {},
     onExit() {},
   });
@@ -32,8 +31,13 @@ async function permission(choice: string | null, opts: Partial<Parameters<CanUse
     requestId: 'fake-request',
     ...opts,
   });
-  return { ask, result };
+  return { ask, result, options };
 }
+
+it('Claude SDK keeps the claude_code preset with no appended platform instructions', async () => {
+  const { options } = await permission(null);
+  expect(options.systemPrompt).toStrictEqual({ type: 'preset', preset: 'claude_code' });
+});
 
 it.each([
   ['allow', { behavior: 'allow', updatedInput: input, decisionClassification: 'user_temporary' }],

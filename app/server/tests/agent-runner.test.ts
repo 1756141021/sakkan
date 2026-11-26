@@ -137,7 +137,7 @@ test('failed turn posts a Sakkan explanation, leaves the comment claimed and ret
     await s.app.close();
   }
 });
-test('passes stored screenshots in selection order, historical version, normalized region and absolute originals', async ({
+test('each managed turn passes the work, thread, message and ordered selections with their screenshots and original paths', async ({
   f,
 }) => {
   const { id, body } = await conversation(f);
@@ -153,34 +153,42 @@ test('passes stored screenshots in selection order, historical version, normaliz
   const a = fake();
   const s = await reopen(f, a.adapter);
   try {
-    const msg = await s.send(id, {
+    const first = await s.send(id, {
       ...body,
       selections: [
         sel,
         { kind: 'area', images: [], world_rect_json: { x: 999, y: 999, w: 2, h: 2 }, screenshot: shot },
       ],
     });
-    await vi.waitFor(() => expect(a.run).toHaveBeenCalled());
-    const [input] = a.run.mock.calls[0];
-    const info = JSON.parse(input.text.split('\n\n')[0]);
-    expect(info).toMatchObject({
-      work: s.works.get(id).work.title,
-      thread_id: msg.thread.id,
-      message_id: msg.message.id,
-    });
-    expect(info.selections[0]).toMatchObject({
-      item: 'flower.png',
-      item_id: item.id,
-      version: 1,
-      version_id: version.id,
-      normalized_rect: { x: 0, y: 0, w: 1, h: 1 },
-      originals: msg.selections[0].image_refs_json,
-    });
-    expect(info.selections.map((r: { screenshot: number }) => r.screenshot)).toEqual([1, 2]);
-    expect(input.images.map((i) => createHash('sha256').update(Buffer.from(i.base64, 'base64')).digest('hex'))).toEqual(
-      msg.selections.map((sel) => sel.screenshot_blob),
-    );
-    a.done(0);
+    const second = await s.send(id, { ...body, client_key: ulid(), text: 'second comment', selections: [sel] });
+    for (const [index, msg] of [first, second].entries()) {
+      await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(index + 1));
+      const [input] = a.run.mock.calls[index];
+      const [context, text] = input.text.split('\n\n');
+      expect(text).toBe(msg.message.text);
+      const info = JSON.parse(context);
+      expect(info).toMatchObject({
+        work: s.works.get(id).work.title,
+        thread_id: msg.thread.id,
+        message_id: msg.message.id,
+      });
+      expect(info.selections[0]).toMatchObject({
+        item: 'flower.png',
+        item_id: item.id,
+        version: 1,
+        version_id: version.id,
+        normalized_rect: { x: 0, y: 0, w: 1, h: 1 },
+        originals: msg.selections[0].image_refs_json,
+        screenshot_path: expect.any(String),
+      });
+      expect(info.selections.map((r: { screenshot: number }) => r.screenshot)).toEqual(
+        msg.selections.map((_, i) => i + 1),
+      );
+      expect(
+        input.images.map((i) => createHash('sha256').update(Buffer.from(i.base64, 'base64')).digest('hex')),
+      ).toEqual(msg.selections.map((sel) => sel.screenshot_blob));
+      a.done(index);
+    }
   } finally {
     await s.app.close();
   }

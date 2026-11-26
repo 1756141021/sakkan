@@ -6,7 +6,6 @@ const respond = (request_id, response) =>
   send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
 let user;
 let configured = false;
-let instructions;
 function result(text, failed = false) {
   send({
     type: 'result',
@@ -27,7 +26,6 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
     if (msg.type === 'control_request') {
       const req = msg.request;
       if (req.subtype === 'initialize') {
-        instructions = req.appendSystemPrompt;
         respond(msg.request_id, { commands: [], models: [], agents: [], account: {} });
       } else if (req.subtype === 'mcp_set_servers') {
         const header = req.servers.sakkan.headers.Authorization;
@@ -60,7 +58,7 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       });
     } else if (msg.type === 'control_response') {
       const permission = msg.response.response;
-      result(JSON.stringify({ permission, configured, instructions, images: user.message.content.slice(1) }));
+      result(JSON.stringify({ permission, configured, images: user.message.content.slice(1) }));
     }
   }
 }

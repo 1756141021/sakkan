@@ -21,7 +21,7 @@ async function shot() {
     },
   ];
 }
-test('Stop returns one block per batch with screenshot paths, posts only its next assistant result, and accepts new work during stop_hook_active', async ({
+test('Claude Stop returns batched feedback without a platform preamble and accepts new work during stop_hook_active', async ({
   f,
 }) => {
   const t = await terminalFixture(f, 'claude-code');
@@ -55,14 +55,29 @@ test('Stop returns one block per batch with screenshot paths, posts only its nex
         { work: t.id, agent: t.agent.id, session, transcript_path: path, stop_hook_active: active },
         true,
       );
-    await t.send('first', await shot());
-    await t.send('second');
+    const first = await t.send('first', await shot());
+    const second = await t.send('second');
     assistant('只留在終端');
     const r = await stop(false);
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ decision: 'block', reason: expect.stringContaining('first') });
-    expect(r.json().reason).toContain('second');
-    expect(r.json().reason).toContain('screenshot_path');
+    const { decision, reason } = r.json();
+    expect(decision).toBe('block');
+    expect(reason).toMatch(/^\{/);
+    const [firstContext, firstText, secondContext, secondText] = reason.split('\n\n');
+    expect(firstText).toBe('first');
+    expect(JSON.parse(firstContext)).toMatchObject({
+      work: t.h.work.title,
+      thread_id: first.thread.id,
+      message_id: first.message.id,
+      selections: [{ screenshot: 1, screenshot_path: expect.any(String) }],
+    });
+    expect(secondText).toBe('second');
+    expect(JSON.parse(secondContext)).toEqual({
+      work: t.h.work.title,
+      thread_id: second.thread.id,
+      message_id: second.message.id,
+      selections: [],
+    });
     expect(t.messages().map((m) => m.status)).toEqual(['claimed', 'claimed']);
     expect((await stop(true)).json()).toEqual({});
     expect((await t.handoff()).statusCode).toBe(409);
@@ -105,7 +120,7 @@ test('Stop script accepts SDK stdin and exits 0 silently with the server offline
   expect(await exited).toEqual([0, null]);
   expect([out, err]).toEqual(['', '']);
 });
-test('pi extension heartbeats every 10s, injects images only once, settles the previous batch and yields after 30s offline', async ({
+test('pi extension sends feedback without a platform preamble, attaches images once, and yields after 30s offline', async ({
   f,
 }) => {
   const t = await terminalFixture(f, 'pi');
@@ -150,14 +165,20 @@ test('pi extension heartbeats every 10s, injects images only once, settles the p
     await vi.advanceTimersByTimeAsync(10000);
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     const selections = await shot();
-    await t.send('comment', selections);
+    const comment = await t.send('comment', selections);
     await emit('agent_settled');
     await emit('agent_settled');
     expect(sendUserMessage).toHaveBeenCalledOnce();
     expect(sendUserMessage.mock.calls[0][0]).toEqual([
-      { type: 'text', text: expect.stringContaining('comment') },
+      { type: 'text', text: expect.stringMatching(/^\{.*\}\n\ncomment$/) },
       { type: 'image', data: selections[0].screenshot.split(',')[1], mimeType: 'image/png' },
     ]);
+    expect(JSON.parse(sendUserMessage.mock.calls[0][0][0].text.split('\n\n')[0])).toMatchObject({
+      work: t.h.work.title,
+      thread_id: comment.thread.id,
+      message_id: comment.message.id,
+      selections: [{ screenshot: 1, screenshot_path: expect.any(String) }],
+    });
     entry.id = '2';
     entry.message.content[0].text = 'terminal answer';
     await emit('agent_settled');

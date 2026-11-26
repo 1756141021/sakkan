@@ -55,7 +55,7 @@ function openClaude(ctx: AgentContext, path: string) {
       cwd: ctx.cwd,
       pathToClaudeCodeExecutable: path,
       ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: ctx.instructions },
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
       canUseTool: claudePermission(ctx.ask),
       spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
         child = startChild(command, args, cwd, env);
