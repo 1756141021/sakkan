@@ -11,6 +11,7 @@ import { useInputs } from '../input/store';
 import { IconButton, Pill, token } from '../ui/components';
 import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupName, ungroup } from './groupActions';
 import { itemTree, outerFrame } from './groupGeometry';
+import { renderGroupMarkdown } from './markdown';
 import { titleOf, visible, world, type Point, type Scene, type Tile, type View } from './geometry';
 import type { CanvasMovement } from './useCanvasMovement';
 import './groups.css';
@@ -197,6 +198,8 @@ function GroupName(props: NameProps) {
   const arrangeHint = useInputs((s) => bindingHint('arrangeGroup', s.bindings));
   const pointer = useGroupNamePointer(props);
   const work = scene.work.id;
+  const name = titleOf(g);
+  const html = useMemo(() => ({ __html: renderGroupMarkdown(name) }), [name]);
   const { x, y } = screen(g, view);
   return (
     <div className="group-name" data-group-ui data-group-id={g.id} style={{ left: x, top: y - 6 }}>
@@ -208,13 +211,13 @@ function GroupName(props: NameProps) {
             type="button"
             className="group-label"
             aria-pressed={selected}
-            aria-label={titleOf(g)}
+            aria-label={name}
             {...pointer}
             onClick={(e) => {
               if (!e.detail) select(g.id);
             }}
           >
-            {titleOf(g)} <small>· {count}</small>
+            <span dangerouslySetInnerHTML={html} /> <small>· {count}</small>
           </button>
           <div className="group-tools">
             <IconButton

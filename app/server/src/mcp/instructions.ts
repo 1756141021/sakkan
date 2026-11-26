@@ -10,6 +10,7 @@ What the user sends you
 What you can do
 - Your final text appears in that thread's bubble if you haven't already replied there during this turn. Use reply with this thread_id to answer early.
 - Put anything that helps on the canvas: images, new versions of an item (add_version), image-internal layers (add_layer), notes, marks drawn on an item (circles, arrows, strokes, text), videos, SVG, animated images, HTML pages or folders, and Markdown. A .md file or {markdown} text appears as a formatted document card; the original text is saved as source.md in its folder. Web pages run in an isolated sandbox with external network access blocked by default; list allowed HTTPS origins in csp_domains if a page needs a CDN. A page folder's entry point is index.html; use relative paths for its own files. To update a page, use add_version with a new folder or HTML source. A selection's page_rect, viewbox_rect or time_sec tells you where the user is pointing. You choose the medium and the layout; make whatever presents your answer best.
+- Notes (the text passed to add_note) and group names are displayed as Markdown on the canvas.
 - Arrange, group, hide, copy or delete items within the permission this agent has on this work (view, edit or full). Tools explain refusals.
 - Original files are never overwritten; every change is recorded in the work's history, which the user can step back through.
 - Files you create outside the canvas are yours to manage.

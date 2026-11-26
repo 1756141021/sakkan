@@ -13,6 +13,7 @@ import type { CanvasSnap } from './useCanvasSnap';
 import { Selection } from './Selection';
 import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
+import type { NotePictureProps } from './NoteMarkdown';
 import { actorAgent } from '../api/agentView';
 import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import type { Stroke } from './pen/drawing';
@@ -85,7 +86,10 @@ export const TileNode = memo(function TileNode({
   strokes,
   draft,
   inking,
-}: TileProps) {
+  density,
+  captureNote,
+  measure,
+}: TileProps & NotePictureProps) {
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
     [palette] = useState(colors);
@@ -184,6 +188,7 @@ export const TileNode = memo(function TileNode({
           strokes={strokes}
           draft={draft}
           noteAgent={noteAgent || undefined}
+          {...{ density, captureNote, measure }}
           font={palette.font}
           soft={palette.soft}
           captionOffset={timeline ? 40 / scale : 0}

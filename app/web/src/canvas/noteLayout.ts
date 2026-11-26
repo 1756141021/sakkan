@@ -1,23 +1,31 @@
-import Konva from 'konva';
 import type { Tile } from './geometry';
-import { token } from '../ui/components';
-const inset = { x: 34, y: 6, right: 10 },
-  line = 16;
-export function noteText(t: Tile) {
+
+export const agentLineHeight = 16;
+export const agentTextMaxHeight = agentLineHeight * 8;
+export const agentNoteWidth = 220;
+
+export function noteBox(t: Tile, agent: boolean) {
+  const x = agent ? 34 : 12;
+  const y = agent ? 6 : 12;
   return {
-    x: inset.x,
-    y: inset.y,
-    width: Math.max(1, t.w - inset.x - inset.right),
-    lineHeight: line / 12,
-    fontSize: 12,
-    text: String(t.data_json.text ?? ''),
+    x,
+    y,
+    width: Math.max(1, (agent ? Math.min(agentNoteWidth, t.w) : t.w) - x - (agent ? 10 : 12)),
+    text: String(t.data_json.text ?? (agent ? '' : '備註')),
+    maxHeight: agent ? agentTextMaxHeight : Math.max(0, t.h - 2 * y),
+    agent,
   };
 }
-export function noteLayout(t: Tile) {
-  const note = { ...t, w: Math.min(t.w, 220) };
-  if (typeof document === 'undefined') return note;
-  const text = new Konva.Text({ ...noteText(note), fontFamily: token('font-family') });
-  note.h = inset.y * 2 + Math.max(line, Math.min(line * 8, text.height()));
-  text.destroy();
-  return note;
+export type NoteBox = ReturnType<typeof noteBox>;
+export const noteContentKey = (note: NoteBox) => JSON.stringify([note.text, note.width, note.agent, note.maxHeight]);
+export type NoteMeasure = (id: string, key: string, height: number) => void;
+export type NoteMeasurements = ReadonlyMap<string, { key: string; height: number }>;
+
+export function noteLayout(t: Tile, measuredHeight = agentTextMaxHeight): Tile {
+  const { y } = noteBox(t, true);
+  return {
+    ...t,
+    w: Math.min(t.w, agentNoteWidth),
+    h: 2 * y + Math.max(agentLineHeight, Math.min(agentTextMaxHeight, measuredHeight)),
+  };
 }

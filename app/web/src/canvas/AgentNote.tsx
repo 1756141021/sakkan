@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Circle, Line, Text } from 'react-konva';
 import type { Agent } from '@sakkan/shared';
-import { noteText } from './noteLayout';
+import { NoteMarkdown, type NotePictureProps } from './NoteMarkdown';
 import { screenPoint, localPoint } from './pen/geometry';
 import { initialView, type Point } from './geometry';
 import { AGENT_COLORS } from '@sakkan/shared';
@@ -10,7 +10,7 @@ import { actorAgent } from '../api/agentView';
 import { connector } from '../comments/model';
 import { token } from '../ui/components';
 import type { Tile } from './geometry';
-export function AgentNote({ t, agent }: { t: Tile; agent: Agent }) {
+export function AgentNote({ t, agent, ...picture }: { t: Tile; agent: Agent } & NotePictureProps) {
   const color = AGENT_COLORS[agent.kind],
     font = token('font-family');
   return (
@@ -29,7 +29,7 @@ export function AgentNote({ t, agent }: { t: Tile; agent: Agent }) {
         fontFamily={font}
         fontSize={12}
       />
-      <Text listening={false} {...noteText(t)} height={t.h - 12} ellipsis fill={token('text')} fontFamily={font} />
+      <NoteMarkdown t={t} agent {...picture} />
     </>
   );
 }

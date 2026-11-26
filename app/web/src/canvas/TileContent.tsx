@@ -4,6 +4,7 @@ import { imageUrl, useImage, type Quality } from './layerAssets';
 import { visibleLayers, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import { titleOf, type Tile } from './geometry';
 import { AgentNote } from './AgentNote';
+import { NoteMarkdown, type NotePictureProps } from './NoteMarkdown';
 import { Strokes } from './pen/Strokes';
 import type { Stroke } from './pen/drawing';
 function Overlay({ url, img, t, opacity }: { url: string; img?: HTMLImageElement; t: Tile; opacity: number }) {
@@ -25,6 +26,7 @@ export function TileContent({
   font,
   soft,
   captionOffset,
+  ...notePicture
 }: {
   t: Tile;
   id: string;
@@ -38,7 +40,7 @@ export function TileContent({
   font: string;
   soft: string;
   captionOffset: number;
-}) {
+} & NotePictureProps) {
   const v = t.current_version;
   return (
     <>
@@ -55,21 +57,10 @@ export function TileContent({
         ))}
       {strokes?.length || draft ? <Strokes t={t} strokes={strokes} draft={draft} font={font} /> : null}
       {noteAgent ? (
-        <AgentNote t={t} agent={noteAgent} />
+        <AgentNote t={t} agent={noteAgent} {...notePicture} />
       ) : (
         <>
-          {t.kind === 'note' && (
-            <Text
-              listening={false}
-              text={String(t.data_json.text ?? '備註')}
-              width={t.w}
-              height={t.h}
-              padding={12}
-              fill={soft}
-              fontFamily={font}
-              fontSize={14}
-            />
-          )}
+          {t.kind === 'note' && <NoteMarkdown t={t} {...notePicture} />}
           <Text
             name="caption"
             listening={false}

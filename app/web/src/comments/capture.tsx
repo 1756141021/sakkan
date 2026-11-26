@@ -2,10 +2,13 @@ import Konva from 'konva';
 import { Group, Layer, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { visibleLayers, intersection, type ImageLayer, type RequestOf } from '@sakkan/shared';
+import { visibleLayers, bounds, intersection, type ImageLayer, type RequestOf } from '@sakkan/shared';
 import { imageUrl, loadImage } from '../canvas/layerAssets';
 import { NoteLinks } from '../canvas/AgentNote';
 import { TileNode } from '../canvas/TileNode';
+import { actorAgent } from '../api/agentView';
+import { noteBox } from '../canvas/noteLayout';
+import { layoutAgentNote, rasterNote } from '../canvas/noteRaster';
 import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
 import { captureSource, captureSize, type Mark } from './model';
@@ -32,13 +35,28 @@ async function capture(
   { tiles: ordered, strokes, agents, stacks }: Drawing,
   session?: MediaSession | null,
 ) {
-  const r = mark.world_rect_json,
-    { width, height } = captureSize(r, ordered);
+  const agentNote = (t: Tile) => t.kind === 'note' && !!actorAgent(t.owner, agents);
+  // A whole agent note uses its rendered bounds, not the stored default height.
+  const selected = mark.kind === 'element' ? ordered.find((t) => t.id === mark.item_id && agentNote(t)) : undefined;
+  const selectedNote = selected && (await layoutAgentNote(selected));
+  const r = selectedNote ? bounds(selectedNote) : mark.world_rect_json;
+  const { width, height } = captureSize(r, ordered);
   const sx = width / r.w,
     sy = height / r.h;
-  const tiles = ordered.filter(
-    (t) => intersection(t, r) || t.id === mark.item_id || strokes.get(t.id)?.some((s) => s.id === mark.item_id),
+  const intersects = (t: Tile) =>
+    intersection(t, r) || t.id === mark.item_id || strokes.get(t.id)?.some((s) => s.id === mark.item_id);
+  const notes = new Map<string, Tile>();
+  if (selectedNote) notes.set(selectedNote.id, selectedNote);
+  // The capture can run before onscreen images are ready or cover notes that were never onscreen.
+  await Promise.all(
+    ordered
+      .filter((t) => t.id !== selectedNote?.id && agentNote(t) && intersects(t))
+      .map(async (t) => {
+        notes.set(t.id, await layoutAgentNote(t));
+      }),
   );
+  const layout = ordered.map((t) => notes.get(t.id) ?? t);
+  const tiles = layout.filter(intersects);
   const frames = new Map<string, Pick<Frame, 'context'>>();
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -58,7 +76,9 @@ async function capture(
             session,
           );
           if (frame?.context) frames.set(t.id, { context: frame.context });
-          return source(id, t, sx, sy, frame, stacks.get(t.id));
+          const captureNote =
+            t.kind === 'note' ? ((await rasterNote(noteBox(t, notes.has(t.id)), Math.max(sx, sy))) ?? null) : undefined;
+          return { ...(await source(id, t, sx, sy, frame, stacks.get(t.id))), captureNote };
         }),
       );
       flushSync(() =>
@@ -66,7 +86,7 @@ async function capture(
           <Stage ref={ref} width={width} height={height}>
             <Layer listening={false}>
               <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
-                {i === 0 && <NoteLinks tiles={ordered} agents={agents} />}
+                {i === 0 && <NoteLinks tiles={layout} agents={agents} />}
                 {batch.map((t, j) => (
                   <TileNode
                     key={t.id}

@@ -2,7 +2,7 @@ import { AGENT_COLORS, strokeDataSchema, type Agent, type ImageLayer, type Strok
 import { versionLayers } from '../layerAssets';
 import { byZ, isShown, type Tile } from '../geometry';
 
-import { noteLayout } from '../noteLayout';
+import { noteBox, noteContentKey, noteLayout, type NoteMeasurements } from '../noteLayout';
 import { actorAgent } from '../../api/agentView';
 export type Stroke = { id: string; data: StrokeData };
 export type Drawing = ReturnType<typeof arrangeDrawing>;
@@ -12,6 +12,7 @@ export function arrangeDrawing(
   agents: Agent[] = [],
   showNotes = true,
   layers: ImageLayer[] = [],
+  noteMeasurements?: NoteMeasurements,
 ) {
   const index = new Map(items.map((t) => [t.id, t]));
   const groups = items.filter((t) => t.kind === 'group' && isShown(t, index)).sort(byZ);
@@ -27,7 +28,11 @@ export function arrangeDrawing(
       badges.set(id, [...(badges.get(id) ?? []), t]);
     }
     if (t.kind !== 'stroke') {
-      tiles.push(agent && t.kind === 'note' ? noteLayout(t) : t);
+      if (agent && t.kind === 'note') {
+        const measured = noteMeasurements?.get(t.id);
+        const height = measured?.key === noteContentKey(noteBox(t, true)) ? measured.height : undefined;
+        tiles.push(noteLayout(t, height));
+      } else tiles.push(t);
       continue;
     }
     if (!t.parent_id) continue;

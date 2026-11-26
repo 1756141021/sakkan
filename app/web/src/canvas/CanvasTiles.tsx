@@ -7,6 +7,8 @@ import { animationSlots } from './media/animated';
 import { mediaKey, tileMedia, useMediaSession } from './media/session';
 import { useStore } from 'zustand';
 import { TileNode } from './TileNode';
+import { useNoteDensity } from './NoteMarkdown';
+import type { NoteMeasure } from './noteLayout';
 import type { Size } from '../comments/model';
 import type { CanvasSnap } from './useCanvasSnap';
 import type { CanvasMovement } from './useCanvasMovement';
@@ -22,6 +24,7 @@ interface Props {
   snap: CanvasSnap;
   draft?: StrokeData;
   inking: boolean;
+  measureNote: NoteMeasure;
 }
 export function CanvasTiles(props: Props) {
   const session = useMediaSession();
@@ -39,8 +42,10 @@ function Tiles({
   snap,
   draft,
   inking,
+  measureNote,
   session,
 }: Props & { session: NonNullable<ReturnType<typeof useMediaSession>> }) {
+  const density = useNoteDensity(view.scale);
   const page = useStore(session.state, (s) => s.page?.key);
   const onscreen = (t: (typeof drawing.tiles)[number]) => visible(t, view, size.width, size.height, 0);
   const animated = new Set(
@@ -74,6 +79,8 @@ function Tiles({
               t={t}
               id={id}
               scale={view.scale}
+              density={t.kind === 'note' ? density : undefined}
+              measure={t.kind === 'note' ? measureNote : undefined}
               selected={focused}
               outlined={outlines.has(t.id)}
               movement={movement}

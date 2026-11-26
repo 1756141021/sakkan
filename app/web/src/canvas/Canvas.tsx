@@ -7,7 +7,8 @@ import { useArrangePreview } from './useArrangePreview';
 import { useCanvasMovement } from './useCanvasMovement';
 import { itemTree } from './groupGeometry';
 import { useAgentView } from '../api/agentView';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { NoteMeasure, NoteMeasurements } from './noteLayout';
 import { MediaContext, MediaSession } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';
 import Konva from 'konva';
@@ -114,6 +115,14 @@ function Surface({ scene }: { scene: Scene }) {
     [operating, setOperating] = useState<string | string[] | null>(null);
   usePresence(id, scene.items, operating, pen.drawingId);
   const [preview, setPreview] = useState<{ id: string; opacity: number } | null>(null);
+  const [noteMeasurements, setNoteMeasurements] = useState<NoteMeasurements>(() => new Map());
+  const measureNote = useCallback<NoteMeasure>((id, key, height) => {
+    setNoteMeasurements((previous) => {
+      const entry = previous.get(id);
+      if (entry?.key === key && entry.height === height) return previous;
+      return new Map(previous).set(id, { key, height });
+    });
+  }, []);
   const drawing = useMemo(
     () =>
       arrangeDrawing(
@@ -124,8 +133,9 @@ function Surface({ scene }: { scene: Scene }) {
         preview
           ? scene.layers.map((l) => (l.id === preview.id ? { ...l, opacity: preview.opacity } : l))
           : scene.layers,
+        noteMeasurements,
       ),
-    [scene.items, show, scene.agents, showNotes, scene.layers, preview],
+    [scene.items, show, scene.agents, showNotes, scene.layers, preview, noteMeasurements],
   );
   const snap = useCanvasSnap(drawing.tiles, size);
   const { movement, positions, target } = useCanvasMovement(id, snap, setOperating);
@@ -188,7 +198,7 @@ function Surface({ scene }: { scene: Scene }) {
           <Layer>
             <CanvasGroupFrames {...{ groups, view, ids, target }} />
             <CanvasTiles
-              {...{ id, view, size, selected, snap, movement }}
+              {...{ id, view, size, selected, snap, movement, measureNote }}
               drawing={rendered}
               outlines={ids}
               operating={setOperating}

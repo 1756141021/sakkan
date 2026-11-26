@@ -1,0 +1,57 @@
+.note-markdown {
+  display: flow-root;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: var(--note-size);
+  font-weight: 400;
+  line-height: var(--note-line-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.note-markdown :is(p, h1, h2, h3, h4, h5, h6, ul, ol, pre, blockquote, hr) {
+  margin: 0;
+}
+.note-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: bold;
+  line-height: max(1.2em, var(--note-line-height));
+}
+.note-markdown h1 {
+  font-size: 16px;
+}
+.note-markdown h2 {
+  font-size: 14px;
+}
+.note-markdown :is(h3, h4, h5, h6) {
+  font-size: 13px;
+}
+.note-markdown :is(ol, ul) {
+  padding: 0 0 0 1.2em;
+  list-style-position: inside;
+}
+.note-markdown .note-link {
+  color: #8ab4ff;
+}
+.note-markdown blockquote {
+  border-left: 2px solid var(--note-soft);
+  color: var(--note-soft);
+  padding-left: 0.5em;
+}
+.note-markdown :is(code, pre) {
+  font-family: monospace;
+}
+.note-markdown pre {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+.note-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--note-soft);
+  margin-block: 0.25em;
+}
