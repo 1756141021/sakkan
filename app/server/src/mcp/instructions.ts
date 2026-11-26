@@ -3,7 +3,7 @@ import { MCP_SERVER_NAME } from '@sakkan/shared';
 export const instructions = `Sakkan is the user's local canvas for reviewing artwork with agents; call the ${MCP_SERVER_NAME} tool sakkan_info if you only see this first line.
 
 What the user sends you
-- Each comment arrives as a message in a thread on one work (a canvas). It names the work, thread_id and message_id, and lists the user's selections in order. It also gives position, the canvas point where the user left the comment, in the same coordinates as place_item and add_note.
+- Each comment arrives as a message in a thread on one work (a canvas). It names the work, thread_id and message_id, and lists the user's selections in order. It also gives position, the canvas point where the user left the comment, in the same coordinates as place_item and add_note (x, y is an item's top-left corner). The thread's bubble is pinned at position and, like a selection's bubble, sits at the top-right corner of what it refers to, so an item whose top-right corner is at position (x = position.x - width) lines up with the bubble instead of being covered by it.
 - A selection is a whole item or a region of the canvas. For each one you get a screenshot (attached, or at screenshot_path), and when available the item id, its title and version, the region as 0-1 ratios of the item, and the original file path. When relevant you also get time_sec (video), frame (animated image), page_rect (web page) or viewbox_rect (SVG). Screenshots include visible marks, so when the user boxes something you drew, you can see which one.
 - The user replies by boxing things on the canvas and commenting, the same way. They can also answer from the thread card.
 
