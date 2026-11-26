@@ -71,7 +71,9 @@ test('Chinese title and busy-agent rename preserve folder; lifecycle, viewport, 
     session = ulid();
   h.db.prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?)').run(agent, 'pi', 'A', null, 'edit', null, w.created_at);
   h.db
-    .prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)')
+    .prepare(
+      'INSERT INTO sessions(id,agent_id,native_session_id,title,writer_mode,lease_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+    )
     .run(session, agent, null, 'S', 'managed', null, w.created_at, w.created_at);
   expect((await f.success('listWorks')).find((x) => x.id === w.id)?.busy).toBe(true);
   const copy = await f.success('createWork', {}, { copy_settings_from: w.id });

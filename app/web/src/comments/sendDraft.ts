@@ -5,6 +5,7 @@ import type { Drawing } from '../canvas/pen/drawing';
 import type { MediaSession } from '../canvas/media/session';
 import { captureSelections } from './capture';
 import { deletedMark, type Mark } from './model';
+import { waitForModelSave } from './modelChoice';
 import { editDraft, finishDraft, useComments } from './state';
 
 export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSession | null) {
@@ -20,13 +21,16 @@ export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSe
     toast('這張圖已刪除，已移除選區。請確認後再送出。');
     return;
   }
-  useComments.setState({ sending: true, menu: false });
+  useComments.setState({ sending: true, menu: false, modelMenu: false });
   try {
+    const modelSave = draft.target.sessionId && waitForModelSave(id, draft.target.sessionId);
+    if (modelSave) await modelSave;
+    if (!active()) return;
     let request = draft.pending;
     if (!request) {
       const selections = await captureSelections(id, marks, drawing, media);
       if (!active()) return;
-      const session_id = draft.target.sessionId ?? (await newSession(id, agent_id)).id;
+      const session_id = draft.target.sessionId ?? (await newSession(id, agent_id, draft.modelChoice)).id;
       if (!active()) return;
       editDraft({ target: { agentId: agent_id, sessionId: session_id } });
       const first = marks[0];

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { defaultModelChoice, type ModelCatalog, type ModelChoice } from '@sakkan/shared';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
@@ -13,7 +14,9 @@ import {
 import { mcpEnv } from './pi-extension.js';
 import { piPermission } from './pi-permission.js';
 
-import { terminalCommand, piSessionFlag } from '../platform/terminal.js';
+import { terminalCommand, terminalOption, piSessionFlag } from '../platform/terminal.js';
+import { changeModel, modelRequest, ModelRollbackFailure } from './model-control.js';
+import { piChoice, piModels, piModelTarget } from './pi-models.js';
 type Wire = {
   type: string;
   id?: string;
@@ -33,12 +36,16 @@ class PiProcess {
   private turn?: { finish(r: AgentResult): void; result: AgentResult };
   private stopped?: Error;
   private dialogs = new AbortController();
+  private defaultChoice?: ModelCatalog['current'];
+  private pristine: boolean;
   nativeSessionId: string | null;
+  modelWarning?: AgentFailure;
   constructor(
     private child: ReturnType<typeof startChild>,
-    private ctx: AgentContext,
+    private ctx: Pick<AgentContext, 'nativeSessionId' | 'ask' | 'onExit' | 'onSessionId' | 'defaultModel'>,
   ) {
     this.nativeSessionId = ctx.nativeSessionId;
+    this.pristine = !ctx.nativeSessionId;
     child.on('error', () => this.fail(new AgentFailure('pi 程序無法啟動')));
     child.stdin.on('error', () => this.fail(new AgentFailure('無法寫入 pi 程序')));
     child.once('exit', () => this.fail(new AgentFailure('pi 程序已結束')));
@@ -114,6 +121,60 @@ class PiProcess {
       });
     });
   }
+  private async modelRpc(type: string, body?: object) {
+    return modelRequest(this.request(type, body));
+  }
+  async listModels(): Promise<ModelCatalog> {
+    const models = piModels(await this.modelRpc('get_available_models'));
+    const current = this.defaultChoice ?? (this.pristine ? piChoice(await this.modelRpc('get_state')) : undefined);
+    return { models, ...(current ? { current } : {}) };
+  }
+  async applyModel(choice: ModelChoice) {
+    const previous = piChoice(await this.modelRpc('get_state'));
+    if (this.pristine) this.defaultChoice ??= previous;
+    const baseline =
+      this.defaultChoice ??
+      (!choice.model || !choice.effort ? await this.ctx.defaultModel?.().catch(() => undefined) : undefined);
+    const model = choice.model ?? baseline?.model;
+    const effort = choice.effort ?? (model === baseline?.model ? baseline?.effort : undefined);
+    const switchModel = model && model !== previous?.model;
+    const target = switchModel ? piModelTarget(model) : undefined;
+    if (!target && (!effort || effort === previous?.effort)) return;
+    const setEffort = async (level: string) => {
+      if (piChoice(await this.modelRpc('get_state'))?.effort === level) return;
+      await this.modelRpc('set_thinking_level', { level });
+      if (piChoice(await this.modelRpc('get_state'))?.effort !== level)
+        throw new AgentFailure('pi 未套用指定的思考強度');
+    };
+    await changeModel(
+      async () => {
+        if (target) {
+          this.pristine = false;
+          await this.modelRpc('set_model', target);
+        }
+        if (choice.effort) await setEffort(choice.effort);
+        else if (effort) await this.modelRpc('set_thinking_level', { level: effort });
+      },
+      async () => {
+        const actual = piChoice(await this.modelRpc('get_state'));
+        if (actual?.model !== previous?.model) {
+          if (!previous) throw new AgentFailure('pi 沒有可還原的模型');
+          await this.modelRpc('set_model', piModelTarget(previous.model));
+        }
+        if (previous?.effort) await setEffort(previous.effort);
+      },
+    );
+  }
+  async prepare(choice = defaultModelChoice) {
+    // A resumed pi transcript can contain the previous Sakkan overrides.
+    if (!choice.model && !choice.effort && (!this.nativeSessionId || !this.ctx.defaultModel)) return;
+    try {
+      await this.applyModel(choice);
+    } catch (error) {
+      if (this.stopped || error instanceof ModelRollbackFailure) throw error;
+      this.modelWarning = new AgentFailure(publicError(error));
+    }
+  }
   async run(input: AgentInput): Promise<AgentResult> {
     if (this.dialogs.signal.aborted) this.dialogs = new AbortController();
     const state = await this.request('get_state');
@@ -148,7 +209,32 @@ class PiProcess {
 }
 export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
   return {
-    terminalCommand: (ref) => terminalCommand('pi', ref),
+    terminalCommand: (ref, os) =>
+      terminalCommand(
+        ref,
+        (id, file, q) =>
+          `pi ${ref.fresh ? '--session-id' : piSessionFlag(ref.nativeSessionId!)} ${id} -e ${file('pi-bridge.mjs')}` +
+          terminalOption('--model', ref.model, q) +
+          terminalOption('--thinking', ref.effort, q),
+        os,
+      ),
+    async listModels({ cwd }) {
+      const { command, args } = executable();
+      const probe = new PiProcess(
+        startChild(command, [...args, '--mode', 'rpc', '--no-session'], cwd, undefined, 'pi models'),
+        {
+          nativeSessionId: null,
+          onExit() {},
+          onSessionId() {},
+          ask: async () => null,
+        },
+      );
+      try {
+        return await probe.listModels();
+      } finally {
+        await probe.close();
+      }
+    },
     terminalOccupied: async (ref) => ref.heartbeat > Date.now() - 30000,
     kind: 'pi',
     idleMs: 0,
@@ -156,7 +242,7 @@ export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
       const { command, args } = executable();
       const ext = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
       const bridge = fileURLToPath(new URL(`./pi-extension.${ext}`, import.meta.url));
-      return new PiProcess(
+      const proc = new PiProcess(
         startChild(
           command,
           [
@@ -173,6 +259,13 @@ export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
         ),
         ctx,
       );
+      try {
+        await proc.prepare(ctx.modelChoice);
+        return proc;
+      } catch (error) {
+        await proc.close();
+        throw error;
+      }
     },
   };
 }

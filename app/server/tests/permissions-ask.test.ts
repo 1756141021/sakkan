@@ -30,11 +30,13 @@ async function setup(f: TestEnv, options: { timeout_ms?: number; signal?: AbortS
     idleMs: 600_000,
     terminalCommand: () => 'fake',
     terminalOccupied: async () => false,
+    listModels: async () => ({ models: [] }),
     async open(ctx) {
       ctx.onSessionId('fake-session');
       void closed.then(() => ctx.onExit());
       return {
         nativeSessionId: 'fake-session',
+        applyModel: async () => {},
         close: async () => endProcess(),
         interrupt: async () => {},
         async run() {

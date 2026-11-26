@@ -133,6 +133,8 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
           if (e.button === 0 && stage.current && !stage.current.getIntersection(at)) list.show(at);
         }}
         onPointerDownCapture={(e) => {
+          // The portaled model picker is outside the canvas DOM but inside its React tree.
+          if (!e.currentTarget.contains(e.target as Node)) return;
           if (surface.capturePan(e, spaceHeld)) return;
           if ((e.target as Element).closest('[data-media-overlay]')) return;
           if (e.button === 0 || e.button === 2) tap.current = { x: e.clientX, y: e.clientY };

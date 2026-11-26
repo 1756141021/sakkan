@@ -1,5 +1,12 @@
 import { ulid } from 'ulid';
-import { DEFAULT_SESSION_TITLE, agentSchema, sessionSchema, type RequestOf } from '@sakkan/shared';
+import {
+  DEFAULT_SESSION_TITLE,
+  agentSchema,
+  defaultModelChoice,
+  sessionSchema,
+  type ModelChoice,
+  type RequestOf,
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation } from './events.js';
@@ -56,11 +63,23 @@ export function sessionWriter(
     notify({ type: 'session.updated', payload: getSession(h, id) });
   });
 }
-export function createSession(h: WorkHandle, agentId: string) {
+export function patchSessionModel(h: WorkHandle, id: string, choice: ModelChoice) {
+  const session = getSession(h, id);
+  if (session.model === choice.model && session.effort === choice.effort) return session;
+  return mutation(h, (notify) => {
+    update(h.db, 'sessions', id, choice);
+    const changed = getSession(h, id);
+    notify({ type: 'session.updated', payload: changed });
+    return changed;
+  });
+}
+export function createSession(h: WorkHandle, agentId: string, choice?: Partial<ModelChoice>) {
   return mutation(h, (notify) => {
     getAgent(h, agentId);
     const time = now();
     const session = sessionSchema.parse({
+      ...defaultModelChoice,
+      ...choice,
       id: ulid(),
       agent_id: agentId,
       native_session_id: null,

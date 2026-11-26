@@ -21,7 +21,7 @@ REST 請求 schema 驗證 `{params, query, headers, body}` 中該路由使用的
 
 `kind: 'stroke'` 的 `data_json` 以 `strokeDataSchema` 驗證：`tool` 可為 `pen`、`ellipse`、`arrow`、`text`，`color` 為非空字串，`width` 為正數，`points` 是依序排列的 x、y 座標對，各值介於 0 和 1（含）之間。`tool: 'text'` 必填非空 `text`，另可傳 `font_size`（原圖像素字級除以原圖高度，省略時為 14px）、`background`（`#rrggbb` 或 `null`，預設無底色）。其他工具不接受這些文字欄位。`patchItem` 不帶 `kind`，伺服器須用儲存的物件種類檢查更新後的資料。
 
-`createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`createSession`（POST 至同一 agent 的 `/sessions`）不用帶 `body`，也可給 `{}`，回傳 `Session`。
+`createAgent`（POST `/api/works/:id/agents`）以 `{kind, name}` 建立 agent；`patchAgent`（PATCH `/api/works/:id/agents/:agent_id`）至少送 `name` 或 `permission` 其中一項。兩者回傳 `Agent`，異動會送 `agent.updated`（payload 為 `Agent`）。`getAgentModels`（GET 至同一 agent 的 `/models`）回傳 `{models: [{id, name, detail?, efforts}], current?: {model, effort}}`，模型和檔位跟 agent 要。`createSession`（POST 至同一 agent 的 `/sessions`）可帶 `model`、`effort`，也可省略 body。`patchSessionModel`（PATCH `/api/works/:id/sessions/:session_id/model`）以 `{model, effort}` 更新選擇。兩欄為 `null` 時沿用 agent 預設；兩個寫入接口回傳 `Session`，並以 `session.updated` 發布異動。
 
 `SAKKAN_AUTHOR`（`constants.ts`）是系統回覆的作者名稱。升級前排隊中的使用者留言會標為 `skipped`；當它是串中的最後一則時，串的 `state` 也是 `skipped`，氣泡只顯示頭像。
 

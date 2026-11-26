@@ -1,4 +1,4 @@
-import type { RequestOf } from '@sakkan/shared';
+import type { ModelChoice, RequestOf } from '@sakkan/shared';
 import { api } from './client';
 
 const recentKey = (id: string) => `sakkan.lastSession:${id}`;
@@ -9,7 +9,8 @@ export function recentSession(id: string) {
     return null;
   }
 }
-export const newSession = (id: string, agent_id: string) => api('createSession', { params: { id, agent_id } });
+export const newSession = (id: string, agent_id: string, body?: ModelChoice) =>
+  api('createSession', { params: { id, agent_id }, ...(body ? { body } : {}) });
 export async function postMessage(id: string, body: RequestOf<'createMessage'>['body']) {
   await api('createMessage', { params: { id }, body });
   try {

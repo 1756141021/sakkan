@@ -2,13 +2,44 @@ const send = (data) => process.stdout.write(JSON.stringify(data) + '\r\n');
 const response = (id, command, data) => send({ type: 'response', id, command, success: true, data });
 let tail = '';
 let prompt;
+const models = [
+  { provider: 'fixture', id: 'base', name: 'Fixture Base', reasoning: true },
+  {
+    provider: 'fixture',
+    id: 'think',
+    name: 'Fixture Think',
+    reasoning: true,
+    thinkingLevelMap: { low: null, xhigh: 'xhigh', max: 'max' },
+  },
+  { provider: 'fixture', id: 'fast', name: 'Fixture Fast', reasoning: false },
+];
 const dialogs = new Map();
+const changes = [];
+let model = models[0];
+let effort = 'medium';
 for await (const chunk of process.stdin.setEncoding('utf8')) {
   const lines = (tail + chunk).split('\n');
   tail = lines.pop();
   for (const line of lines) {
     const cmd = JSON.parse(line);
-    if (cmd.type === 'get_state') response(cmd.id, cmd.type, { sessionFile: 'example.jsonl' });
+    if (cmd.type === 'get_state')
+      response(cmd.id, cmd.type, { sessionFile: 'example.jsonl', model, thinkingLevel: effort });
+    if (cmd.type === 'get_available_models') response(cmd.id, cmd.type, { models });
+    if (cmd.type === 'set_model') {
+      changes.push(cmd.type);
+      const target = models.find((m) => m.provider === cmd.provider && m.id === cmd.modelId);
+      if (target) {
+        model = target;
+        effort = target.reasoning ? 'medium' : 'off';
+        response(cmd.id, cmd.type, target);
+      } else
+        send({ type: 'response', id: cmd.id, command: cmd.type, success: false, error: 'fixture cannot find model' });
+    }
+    if (cmd.type === 'set_thinking_level') {
+      changes.push(cmd.type);
+      if (model.reasoning && model.thinkingLevelMap?.[cmd.level] !== null) effort = cmd.level;
+      response(cmd.id, cmd.type, {});
+    }
     if (cmd.type === 'prompt') {
       prompt = cmd;
       if (cmd.message === 'wait-for-interrupt') continue;
@@ -37,7 +68,16 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       send({ type: 'auto_retry_start' });
       setTimeout(() => {
         send({ type: 'auto_retry_end', success: true });
-        message(JSON.stringify({ images: cmd.images, args: process.argv.slice(2), text: cmd.message }));
+        message(
+          JSON.stringify({
+            images: cmd.images,
+            args: process.argv.slice(2),
+            text: cmd.message,
+            model: `${model.provider}/${model.id}`,
+            effort,
+            changes,
+          }),
+        );
         send({ type: 'agent_end', willRetry: false });
         send({ type: 'agent_settled', aborted: false });
       }, 30);

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, host } from './fixture.js';
 import { terminalFixture } from './terminal-fixture.js';
-import { terminalCommand, claudeOccupied } from '../src/platform/terminal.js';
+import { claudeOccupied } from '../src/platform/terminal.js';
+import { adapters } from '../src/agents/registry.js';
 import { saveNativeSession } from '../src/db/agents.js';
 
 it.each(['win32', 'darwin', 'linux'] as const)(
@@ -16,12 +17,12 @@ it.each(['win32', 'darwin', 'linux'] as const)(
     const ref = { cwd: p, nativeSessionId: 'native', directory: p, heartbeat: 0, fresh: false };
     const q = win ? "'E:\\a b''s" : "'/a b'\\''s";
     const start = `${win ? 'Set-Location -LiteralPath' : 'cd'} ${q}' && `;
-    expect(terminalCommand('claude-code', ref, os)).toBe(
+    expect(adapters['claude-code'].terminalCommand(ref, os)).toBe(
       `${start}claude --resume 'native' --mcp-config ${q}${sep}mcp.json' --settings ${q}${sep}settings.json'`,
     );
-    expect(terminalCommand('pi', ref, os)).toBe(`${start}pi --session 'native' -e ${q}${sep}pi-bridge.mjs'`);
+    expect(adapters.pi.terminalCommand(ref, os)).toBe(`${start}pi --session 'native' -e ${q}${sep}pi-bridge.mjs'`);
     for (const kind of ['pi', 'claude-code'] as const)
-      expect(terminalCommand(kind, { ...ref, fresh: true }, os)).toContain("--session-id 'native'");
+      expect(adapters[kind].terminalCommand({ ...ref, fresh: true }, os)).toContain("--session-id 'native'");
   },
 );
 test('handoff returns 409 during a managed turn, then closes the idle child and queues without opening another', async ({
@@ -34,6 +35,13 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     expect((await t.handoff()).statusCode).toBe(409);
     t.done();
     await vi.waitFor(() => expect(t.state().writer_mode).toBe('idle'));
+    const model = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/works/${t.id}/sessions/${t.session.id}/model`,
+      headers: { host, cookie: `sakkan=${f.cookie}` },
+      payload: { model: 'fixture-claude', effort: 'high' },
+    });
+    expect(model.statusCode, model.body).toBe(200);
     const r = await t.handoff();
     expect(r.statusCode).toBe(200);
     expect(t.close).toHaveBeenCalledOnce();
@@ -45,6 +53,7 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     expect(mcp.mcpServers.sakkan.headers.Authorization === `Bearer ${credential}`).toBe(true);
     expect(r.json().command.includes(credential)).toBe(false);
     expect(r.json().command).toContain('--resume');
+    expect(r.json().command).toContain("--model 'fixture-claude' --effort 'high'");
     expect(Object.keys(settings)).toEqual(['hooks']);
     expect(Object.keys(settings.hooks)).toEqual(['Stop']);
     expect(settings.hooks.Stop[0].hooks[0].command).toContain('claude-stop-hook.js');

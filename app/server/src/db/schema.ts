@@ -88,6 +88,9 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    CREATE INDEX threads_by_anchor_item ON threads(anchor_item_id) WHERE anchor_item_id IS NOT NULL;
    UPDATE events SET payload_json=json_set(payload_json,'$.anchor_item_id',NULL,'$.anchor_u',NULL,'$.anchor_v',NULL)
      WHERE type='thread.updated';`,
+  `ALTER TABLE sessions ADD COLUMN model TEXT;
+   ALTER TABLE sessions ADD COLUMN effort TEXT;
+   UPDATE events SET payload_json=json_set(payload_json,'$.model',NULL,'$.effort',NULL) WHERE type='session.updated';`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

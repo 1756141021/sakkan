@@ -1,7 +1,7 @@
 import { ulid } from 'ulid';
 import { recentSession } from '../api/discussion';
 import { create } from 'zustand';
-import type { RequestOf, ResponseOf } from '@sakkan/shared';
+import type { RequestOf, ResponseOf, ModelChoice } from '@sakkan/shared';
 import { type Point, type Scene } from '../canvas/geometry';
 import { defaultTarget, remainingText, type Mark, type Rect, type Target } from './model';
 
@@ -16,6 +16,7 @@ type Draft = {
   panel?: Point;
   marks: Mark[];
   target: Target;
+  modelChoice?: ModelChoice;
   text: string;
 };
 type State = {
@@ -24,6 +25,7 @@ type State = {
   drawing: Rect | null;
   picking: boolean;
   menu: boolean;
+  modelMenu: boolean;
   threadId: string | null;
   detail: ResponseOf<'getThread'> | null;
   revision: number;
@@ -34,6 +36,7 @@ const initial: State = {
   hidden: false,
   drawing: null,
   menu: false,
+  modelMenu: false,
   picking: false,
   threadId: null,
   detail: null,
@@ -112,22 +115,33 @@ export function beginDraft(
       panel: !hidden || keepPanel ? draft?.panel : undefined,
       marks,
       target,
+      modelChoice: draft?.modelChoice,
       text: draft?.text ?? '',
     },
     picking:
       !draft &&
       !(scene.agents.length === 1 && scene.sessions.filter((s) => s.agent_id === scene.agents[0].id).length <= 1),
     menu: false,
+    modelMenu: false,
     hidden: false,
     drawing: null,
   });
 }
-export function editDraft(fields: Partial<Pick<Draft, 'text' | 'target' | 'marks' | 'pending' | 'panel'>>) {
+export function editDraft(
+  fields: Partial<Pick<Draft, 'text' | 'target' | 'marks' | 'pending' | 'panel' | 'modelChoice'>>,
+) {
   const { draft } = useComments.getState();
-  if (draft) useComments.setState({ draft: { ...draft, ...fields } });
+  if (!draft) return;
+  const changed =
+    fields.target &&
+    (fields.target.agentId !== draft.target.agentId || fields.target.sessionId !== draft.target.sessionId);
+  useComments.setState({
+    draft: { ...draft, ...(changed ? { modelChoice: undefined } : {}), ...fields },
+    ...(changed ? { modelMenu: false } : {}),
+  });
 }
 export function viewThread(threadId: string | null) {
-  useComments.setState({ threadId, hidden: true, menu: false, detail: null });
+  useComments.setState({ threadId, hidden: true, menu: false, modelMenu: false, detail: null });
 }
 export function escapeComments() {
   const s = useComments.getState();
@@ -135,7 +149,8 @@ export function escapeComments() {
     useComments.setState({ picking: false, draft: null });
     return 'draft';
   }
-  if (s.menu) useComments.setState({ menu: false });
+  if (s.modelMenu) useComments.setState({ modelMenu: false });
+  else if (s.menu) useComments.setState({ menu: false });
   else if ((!s.hidden && s.draft) || s.drawing) {
     if (!s.sending) useComments.setState({ draft: s.hidden ? s.draft : null, drawing: null });
     return 'draft';

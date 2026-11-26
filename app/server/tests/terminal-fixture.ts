@@ -22,6 +22,7 @@ export async function terminalFixture(f: TestEnv, kind: Agent['kind']) {
     ctx.onSessionId(ctx.nativeSessionId ?? randomUUID());
     return {
       nativeSessionId: ctx.nativeSessionId,
+      applyModel: async () => {},
       run: () =>
         new Promise<AgentResult>((r) => {
           finish = r;

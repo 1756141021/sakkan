@@ -1,4 +1,7 @@
 import {
+  defaultModelChoice,
+  type ModelChoice,
+  type ModelCatalog,
   DEFAULT_SESSION_TITLE as newSessionTitle,
   MESSAGE_PREVIEW_LENGTH,
   itemToWorld,
@@ -29,6 +32,7 @@ type HistoryLabel = Pick<
   'item_id' | 'item_title' | 'version_id' | 'version_num' | 'norm_rect_json'
 >;
 const posted = new Map<string, ResponseOf<'createMessage'>>();
+const modelCatalogs = new Map<string, ModelCatalog>();
 export const agents: Agent[] = [];
 const sessions: Session[] = [],
   details: Detail[] = [];
@@ -69,8 +73,10 @@ function addAgent(work_id: string, kind: Agent['kind'], name: string) {
   agents.push(a);
   return a;
 }
-function addSession(agent_id: string, title = newSessionTitle) {
+function addSession(agent_id: string, title = newSessionTitle, choice?: Partial<ModelChoice>) {
   const s: Session = {
+    ...defaultModelChoice,
+    ...choice,
     id: uid(),
     agent_id,
     title,
@@ -128,7 +134,20 @@ function reply(d: Detail, text: string) {
   d.thread.unread = true;
   return m;
 }
+function seedModelCatalog(id: string) {
+  const agent = addAgent(id, 'pi', 'pi · 美術審閱與背景光色研究');
+  const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const models = Array.from({ length: 48 }, (_, i) => ({
+    id: i === 0 ? 'agent-plan/doubao-seed-2.1-pro' : `catalog/model-${i + 1}`,
+    name: i === 0 ? '遠山光影與繁複材質研究・超長顯示名稱模型' : `美術審閱模型 ${String(i + 1).padStart(2, '0')}`,
+    detail: i === 0 ? '提供者說明・用於顯示下拉選單中的長文字' : '展示提供者',
+    efforts,
+  }));
+  addSession(agent.id, '立繪草稿的色彩與輪廓檢查', { model: models[0].id, effort: 'off' });
+  modelCatalogs.set(agent.id, { models, current: { model: models[1].id, effort: 'medium' } });
+}
 export function seedComments(id: string, fixture: string | null, item_id?: string, version_id?: string | null) {
+  if (fixture === 'models') return seedModelCatalog(id);
   if (!['threads', '500', 'six', 'asking'].includes(fixture ?? '')) return;
   const a = addAgent(id, 'claude-code', agentNames['claude-code']),
     b = addAgent(id, 'pi', agentNames.pi);
@@ -271,9 +290,23 @@ export async function commentDispatch(
       emit({ seq: 0, type: 'session.updated', payload: s });
       return { command: `claude --resume '${s.id}'` };
     }
+    case 'getAgentModels': {
+      const { params } = rest.getAgentModels.request.parse(input);
+      const catalog = modelCatalogs.get(params.agent_id);
+      if (!catalog || !agents.some((agent) => agent.id === params.agent_id && agent.work_id === id))
+        throw Error('展示模式無法向 agent 詢問模型');
+      return catalog;
+    }
+    case 'patchSessionModel': {
+      const { params, body } = rest.patchSessionModel.request.parse(input);
+      const s = sessions.find((s) => s.id === params.session_id)!;
+      Object.assign(s, body);
+      emit({ seq: 0, type: 'session.updated', payload: s });
+      return s;
+    }
     case 'createSession': {
-      const { params } = rest.createSession.request.parse(input);
-      const s = addSession(params.agent_id);
+      const { params, body } = rest.createSession.request.parse(input);
+      const s = addSession(params.agent_id, newSessionTitle, body);
       emit({ seq: 0, type: 'session.updated', payload: s });
       return s;
     }

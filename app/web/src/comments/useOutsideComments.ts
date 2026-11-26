@@ -9,6 +9,7 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
+    const composerSelector = '.composer,.model-menu';
     const threadSelector = (button: number) =>
       button === 0 ? '.thread-card,.comment-bubble,.permission-card' : '.thread-card,.permission-card';
     const down = (e: PointerEvent) => {
@@ -20,7 +21,7 @@ export function useOutsideComments() {
         y: e.clientY,
         id: e.pointerId,
         button: e.button,
-        composer: !inside(el, '.composer'),
+        composer: !inside(el, composerSelector),
         thread: !inside(el, threadSelector(e.button)),
       };
     };
@@ -35,8 +36,8 @@ export function useOutsideComments() {
       cancel();
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const s = useComments.getState();
-      if (composer && s.draft && !s.picking && !s.hidden && !inside(el, '.composer'))
-        useComments.setState({ hidden: true, menu: false });
+      if (composer && s.draft && !s.picking && !s.hidden && !inside(el, composerSelector))
+        useComments.setState({ hidden: true, menu: false, modelMenu: false });
       if (thread && s.threadId && !inside(el, threadSelector(e.button)))
         useComments.setState({ threadId: null, detail: null });
     };

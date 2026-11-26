@@ -71,6 +71,8 @@ export const session: Session = {
   id,
   agent_id: id,
   native_session_id: null,
+  model: null,
+  effort: null,
   title: '草稿 session',
   writer_mode: 'idle',
   lease_id: null,

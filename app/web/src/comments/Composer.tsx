@@ -6,6 +6,7 @@ import type { Scene, Tile, View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
 import { Panel } from '../ui/components';
 import { AgentMenu } from './AgentMenu';
+import { ModelPicker } from './ModelPicker';
 import { CommentInput } from './Input';
 import { PanelHandle } from './PanelHandle';
 import { Floating } from './Floating';
@@ -72,6 +73,13 @@ export function Composer({
                 >
                   <PanelHandle move={(panel) => editDraft({ panel })} cancel={() => editDraft({ panel: undefined })}>
                     <AgentMenu scene={scene} target={draft.target} />
+                    {draft.target.agentId && (
+                      <ModelPicker
+                        key={`${draft.workId}:${draft.target.agentId}`}
+                        scene={scene}
+                        target={{ ...draft.target, agentId: draft.target.agentId }}
+                      />
+                    )}
                   </PanelHandle>
                   {marks.length > 0 && (
                     <div className="comment-tags">

@@ -1,5 +1,10 @@
-// Fixtures that roll the schema version back also remove later anchor columns.
-export const dropThreadAnchors = `
+// Fixtures that roll the schema version back also remove later columns.
+export const dropSessionModel = `
+  ALTER TABLE sessions DROP COLUMN model;
+  ALTER TABLE sessions DROP COLUMN effort;
+  UPDATE events SET payload_json=json_remove(payload_json,'$.model','$.effort') WHERE type='session.updated';
+`;
+export const dropThreadAnchors = `${dropSessionModel}
   DROP INDEX threads_by_anchor_item;
   ALTER TABLE threads DROP COLUMN anchor_item_id;
   ALTER TABLE threads DROP COLUMN anchor_u;

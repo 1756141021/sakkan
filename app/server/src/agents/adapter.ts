@@ -1,8 +1,10 @@
-import type { Agent, AskRequest } from '@sakkan/shared';
+import type { Agent, AskRequest, ModelChoice, ModelCatalog } from '@sakkan/shared';
 
 type SessionRef = { cwd: string; nativeSessionId: string | null };
-export type TerminalRef = SessionRef & { directory: string; fresh: boolean; heartbeat: number };
+export type TerminalRef = SessionRef & Partial<ModelChoice> & { directory: string; fresh: boolean; heartbeat: number };
 export type AgentContext = SessionRef & {
+  modelChoice?: ModelChoice;
+  defaultModel?(): Promise<ModelCatalog['current']>;
   mcp: { url: string; token: string };
   debugLabel?: string;
   onSessionId(id: string): void;
@@ -13,6 +15,11 @@ export type AgentInput = { text: string; images: { mime: string; base64: string 
 export type AgentResult = { text: string; ok: boolean; error?: string };
 export interface AgentProcess {
   readonly nativeSessionId: string | null;
+  // An adapter that restored the old settings during open may keep its process.
+  readonly modelWarning?: AgentFailure;
+  applyModel(choice: ModelChoice): Promise<void>;
+  // Discovery on an idle process must not report a session override as the agent default.
+  listModels?(): Promise<ModelCatalog | undefined>;
   run(input: AgentInput): Promise<AgentResult>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
@@ -21,7 +28,8 @@ export interface AgentAdapter {
   readonly kind: Agent['kind'];
   readonly idleMs: number;
   open(ctx: AgentContext): Promise<AgentProcess>;
-  terminalCommand(ref: TerminalRef): string;
+  listModels(ref: Pick<SessionRef, 'cwd'>): Promise<ModelCatalog>;
+  terminalCommand(ref: TerminalRef, os?: NodeJS.Platform): string;
   terminalOccupied(ref: TerminalRef): Promise<boolean>;
 }
 // Only controlled diagnostics may be persisted; provider/SDK errors may contain credentials.

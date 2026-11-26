@@ -62,6 +62,8 @@ export class TerminalOwner {
       ref: {
         cwd: dirname(h.root),
         nativeSessionId: session.native_session_id,
+        model: session.model,
+        effort: session.effort,
         directory: join(this.platform, 'agents', agent.id),
         fresh: !!state?.provisional,
         heartbeat: Number(state?.heartbeat ?? 0),

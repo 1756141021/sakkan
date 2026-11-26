@@ -6,7 +6,7 @@ import { SAKKAN_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@sakkan/s
 import { createServer } from '../src/http/app.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { claudeAdapter } from '../src/agents/claude.js';
-import type { AgentAdapter, AgentResult, AgentInput } from '../src/agents/adapter.js';
+import { AgentFailure, type AgentAdapter, type AgentResult, type AgentInput } from '../src/agents/adapter.js';
 import { threadDetail, threadSummaries } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages } from '../src/db/feedback.js';
 import { getSession } from '../src/db/agents.js';
@@ -24,7 +24,14 @@ function fake(kind: AgentAdapter['kind'] = 'pi') {
     terminalOccupied: async () => false,
     kind,
     idleMs: kind === 'pi' ? 0 : 600_000,
-    open: vi.fn(async () => ({ nativeSessionId: null, run, interrupt: async () => {}, close })),
+    listModels: async () => ({ models: [] }),
+    open: vi.fn(async () => ({
+      nativeSessionId: null,
+      run,
+      applyModel: async () => {},
+      interrupt: async () => {},
+      close,
+    })),
   };
   return { adapter, run, close, finish, done: (i: number, text = '完成') => finish[i]({ ok: true, text }) };
 }
@@ -80,6 +87,56 @@ test('submitted comments run in order, pass their canvas position even without s
       last_message: { text: '第二個結果' },
     });
     expect(states).toEqual(['working', 'idle', 'working', 'idle']);
+  } finally {
+    await s.app.close();
+  }
+});
+test('changes settings only on the next turn; a failed change runs unchanged and adds one Sakkan line', async ({
+  f,
+}) => {
+  const { id, body, session } = await conversation(f, 'claude-code');
+  const a = fake('claude-code');
+  const applyModel = vi.fn(async (_choice: object) => {});
+  const open = a.adapter.open;
+  a.adapter.open = async (ctx) => ({ ...(await open(ctx)), applyModel });
+  const s = await reopen(f, a.adapter);
+  const h = s.works.get(id);
+  const choice = { model: 'fixture-model', effort: 'high' };
+  const patch = async (payload: object) => {
+    const r = await s.app.inject({
+      method: 'PATCH',
+      url: `/api/works/${id}/sessions/${session.id}/model`,
+      headers: { host, cookie: `sakkan=${f.cookie}` },
+      payload,
+    });
+    expect(r.statusCode, r.body).toBe(200);
+  };
+  try {
+    const { thread } = await s.send(id, body);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(1));
+    await patch(choice);
+    await s.send(id, { ...body, client_key: ulid() });
+    expect(applyModel).not.toHaveBeenCalled();
+    a.done(0);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(2));
+    expect(applyModel).toHaveBeenCalledExactlyOnceWith(choice);
+    await s.send(id, { ...body, client_key: ulid() });
+    a.done(1);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(3));
+    expect(applyModel).toHaveBeenCalledTimes(1);
+    applyModel.mockRejectedValueOnce(new AgentFailure('fixture refused'));
+    await patch({ ...choice, effort: 'low' });
+    await s.send(id, { ...body, client_key: ulid() });
+    a.done(2);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalledTimes(4));
+    a.done(3, '原模型照常回覆');
+    await vi.waitFor(() => {
+      const messages = threadDetail(h, thread.id).messages.map((row) => row.message);
+      const warnings = messages.filter((m) => m.author === SAKKAN_AUTHOR);
+      expect(warnings.map((m) => m.text)).toEqual([expect.stringContaining('fixture refused')]);
+      expect(messages.some((m) => m.text === '原模型照常回覆')).toBe(true);
+      expect(messages.filter((m) => m.role === 'user').map((m) => m.status)).toEqual(Array(4).fill('resolved'));
+    });
   } finally {
     await s.app.close();
   }

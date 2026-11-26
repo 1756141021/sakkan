@@ -9,6 +9,7 @@
 | 畫布操作 | `src/canvas/Canvas.tsx`、`pointer.ts` | 視窗裁切、平移縮放；`useContextGesture` 統一處理右鍵、加選及 Alt／Option 左鍵畫區；按圖片旋轉後的實際交集分區、排序並編號，框不到圖時保留畫布區域 |
 | 畫布快捷鍵 | `src/canvas/shortcuts.ts`、`src/main.tsx` | 選取後按 Delete 或 Backspace 封存；macOS 按 ⌘Z 復原、⌘⇧Z 重做，Windows 和 Linux 按 Ctrl+Z、Ctrl+Shift+Z。輸入文字時沿用原生編輯操作 |
 | 留言與對話 | `src/comments/Composer.tsx`、`AgentMenu.tsx`、`Bubble.tsx`、`Thread.tsx` | 在右鍵或畫區放開處選 agent 和 session，接著在該處留言；單一選擇、加選與叫回草稿時直接打開留言框。`state.ts` 按作品保留未送留言，`replyDraft.ts` 按 session 保留未送回覆，重新整理後清空。可拖動氣泡、回覆和標記已讀。`PanelHandle.tsx` 共用留言框與對話卡的把手；`ThreadList.tsx` 在雙擊空白處時列出串摘要，點一列讓氣泡移到中央並開啟對話；`ThreadFrame.tsx` 依 session 記住拖開的對話卡位置；`src/api/commentEvents.ts` 套用即時事件 |
+| 模型與思考強度 | `src/comments/ModelPicker.tsx`、`useModelMenuPosition.ts`、`modelChoice.ts` | 模型標籤顯示 agent 回傳的名稱。既有選擇在首次顯示時補查名稱，開選單時向目前 agent 讀模型和檔位。選單錨在標籤旁，依視窗空間翻向上方或往左移。既有 session 直接儲存，新 session 的草稿在送出時才帶上選擇。 |
 | 畫布媒體 | `src/canvas/media/` | 各媒體模組共用顯示和取格介面；雙擊影片播放或暫停，雙擊網頁進入沙盒，Esc 離開。編輯區的「定格成圖」將這一格存成旁邊的新物件。可拖進或貼上 MP4、WebM、SVG 和單一 HTML 檔。 |
 | 選區截圖 | `src/comments/capture.tsx` | 離屏 Konva Stage 和畫布共用 `TileNode`；取用目前媒體畫面和影片時間／動圖格數，逐區匯出 PNG，不含背景和選取工具 |
 | 編輯區 | `src/canvas/Editor.tsx` | 以 rev 更新物件順序、版本、位置與大小 |
@@ -21,4 +22,4 @@
 
 ## 手動操作 mock
 
-若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=agent` 提供帶「新」字和兩個候選圖層的圖片、備註、標記及混合作者歷史，可試逐步復原和衝突提示。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。`?fixture=pen` 提供一張可畫標註的原尺寸色稿，`?fixture=ink200` 在同一張圖上放 200 筆自由畫。選中圖片後，在編輯區點工具即可用左鍵畫；文字點一下輸入、Enter 確定，Esc 或再點工具離開。右鍵點筆畫可以改色、改粗細或刪除。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；正式模式忽略這些查詢參數。
+若要手動操作 mock，在 Git Bash 從 `app/web/` 執行 `VITE_CANVAS_MOCK=1 pnpm dev`，開啟 `http://127.0.0.1:5173/`。`?fixture=agent` 提供帶「新」字和兩個候選圖層的圖片、備註、標記及混合作者歷史，可試逐步復原和衝突提示。`?fixture=six` 提供六幅色稿和兩個版本，`?fixture=threads` 額外展示排隊中、處理中及有未讀回覆三種氣泡；`?fixture=500` 提供 500 個物件和 20 個氣泡。`?fixture=pen` 提供一張可畫標註的原尺寸色稿，`?fixture=ink200` 在同一張圖上放 200 筆自由畫。選中圖片後，在編輯區點工具即可用左鍵畫；文字點一下輸入、Enter 確定，Esc 或再點工具離開。右鍵點筆畫可以改色、改粗細或刪除。送出 mock 留言後會收到模擬的取件與回覆事件。mock 在重新整理時重設；`?fixture=models` 提供一個 pi session 和 48 個模型，可在畫布右側或右下角按右鍵，試長模型名稱的截斷及選單的翻向、捲動。正式模式忽略這些查詢參數。

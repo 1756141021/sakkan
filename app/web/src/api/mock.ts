@@ -41,7 +41,7 @@ const penFixture = fixture === 'pen' || fixture === 'ink200';
 const count =
   fixture === '500'
     ? 500
-    : fixture === 'six' || fixture === 'threads' || fixture === 'asking'
+    : fixture === 'six' || fixture === 'threads' || fixture === 'asking' || fixture === 'models'
       ? 6
       : penFixture || fixture === 'agent'
         ? 1

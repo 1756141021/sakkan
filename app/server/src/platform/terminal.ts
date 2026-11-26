@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import type { Agent } from '@sakkan/shared';
 import type { TerminalRef } from '../agents/adapter.js';
 
 const config = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
@@ -15,18 +14,20 @@ function quote(value: string, windows: boolean) {
 export function piSessionFlag(id: string) {
   return /^[\da-f-]{36}$/i.test(id) ? '--session-id' : '--session';
 }
-export function terminalCommand(kind: Agent['kind'], ref: TerminalRef, os = process.platform) {
+export function terminalCommand(
+  ref: TerminalRef,
+  args: (id: string, file: (name: string) => string, q: (value: string) => string) => string,
+  os = process.platform,
+) {
   const win = os === 'win32';
   const q = (s: string) => quote(s, win);
   const file = (name: string) => q((win ? win32 : posix).join(ref.directory, name));
   if (!ref.nativeSessionId) throw Error('缺少對話 ID');
   const cd = win ? 'Set-Location -LiteralPath' : 'cd';
-  const id = q(ref.nativeSessionId);
-  const args =
-    kind === 'pi'
-      ? `pi ${ref.fresh ? '--session-id' : piSessionFlag(ref.nativeSessionId)} ${id} -e ${file('pi-bridge.mjs')}`
-      : `claude ${ref.fresh ? '--session-id' : '--resume'} ${id} --mcp-config ${file('mcp.json')} --settings ${file('settings.json')}`;
-  return `${cd} ${q(ref.cwd)} && ${args}`;
+  return `${cd} ${q(ref.cwd)} && ${args(q(ref.nativeSessionId), file, q)}`;
+}
+export function terminalOption(flag: string, value: string | null | undefined, q: (value: string) => string) {
+  return value ? ` ${flag} ${q(value)}` : '';
 }
 export function hookCommand(argv: string[], os = process.platform) {
   const win = os === 'win32';

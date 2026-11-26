@@ -138,6 +138,13 @@ const examples: Examples = {
     { input: 42 },
   ],
   handoff: [{ params: { ...params, session_id: f.id } }, byId, { command: 'pi' }, {}],
+  getAgentModels: [byAgent, byId, { models: [{ id: 'p/id', name: 'Demo', efforts: [] }] }, {}],
+  patchSessionModel: [
+    { params: { ...params, session_id: f.id }, body: { model: 'p/id', effort: null } },
+    { params: { ...params, session_id: f.id }, body: { model: '--flag', effort: null } },
+    f.session,
+    f.agent,
+  ],
   createSession: [byAgent, { ...byAgent, body: { agent_id: f.id } }, f.session, f.agent],
   agentReply: [
     { ...byThread, body: { text: '完成了', author: '助手' } },

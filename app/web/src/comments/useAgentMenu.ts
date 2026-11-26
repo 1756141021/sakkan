@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Agent } from '@sakkan/shared';
 import { api } from '../api/client';
-import { newSession } from '../api/discussion';
 import { run, select } from '../api/workspace';
 import type { Scene } from '../canvas/geometry';
 import { agentNames, type Target } from './model';
@@ -73,12 +72,11 @@ export function useAgentMenu(scene: Scene, context: boolean) {
       const a = await api('createAgent', { params: { id }, body: { kind, name } });
       return { agentId: a.id, sessionId: null };
     });
-  const create = (agent_id: string) =>
-    mutate(async () => ({ agentId: agent_id, sessionId: (await newSession(id, agent_id)).id }));
+  const create = (agent_id: string) => choose({ agentId: agent_id, sessionId: null });
   const toggle = () => {
     if (useComments.getState().sending) return;
     setBranch(scene.agents.length ? null : 'add');
-    useComments.setState({ menu: !menu });
+    useComments.setState({ menu: !menu, modelMenu: false });
   };
   return { menu, branch, setBranch, left, busy, ref, main, choose, add, create, toggle, position };
 }

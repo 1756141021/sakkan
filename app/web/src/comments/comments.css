@@ -21,6 +21,7 @@
   position: relative;
   z-index: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .comment-avatar {
@@ -361,6 +362,87 @@
 }
 .panel-handle:active {
   cursor: grabbing;
+}
+.composer .panel-handle > .agent-picker:not(.model-picker) {
+  flex: 0 0 auto;
+  max-width: 50%;
+}
+.model-picker {
+  flex: 0 1 auto;
+}
+.model-trigger {
+  gap: 3px;
+  padding-left: 7px;
+}
+.model-trigger svg,
+.model-effort-label {
+  flex: none;
+}
+.model-menu {
+  position: fixed;
+  z-index: 12;
+  top: 8px;
+  left: 8px;
+  width: min(260px, calc(100vw - 16px));
+  max-height: min(420px, calc(100dvh - 16px), var(--model-menu-room, 420px));
+  animation: arrive var(--menu-time) ease-out;
+  overflow: hidden;
+}
+.model-rows {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.model-menu .model-rows button {
+  height: 32px;
+  font-size: 13px;
+}
+.model-menu button[aria-pressed='true'] {
+  background: var(--hover-strong);
+}
+.model-menu .model-rows button small {
+  max-width: 42%;
+  margin-left: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.model-menu .model-rows button svg {
+  flex: none;
+  margin-left: auto;
+}
+.model-menu small,
+.model-menu p {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.model-menu p {
+  padding: 4px 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.model-efforts {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 6px 2px 2px;
+}
+.model-efforts > div {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+}
+.model-menu .model-efforts button {
+  display: block;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px;
+  flex: 1 1 auto;
+  text-align: center;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .thread-card header > span:not(.comment-avatar) {
   overflow: hidden;

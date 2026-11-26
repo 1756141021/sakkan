@@ -20,6 +20,99 @@ const ctx = () => ({
 const claude = claudeAdapter(() => fixture('claude'));
 const pi = piAdapter(() => ({ command: process.execPath, args: [fixture('pi')] }));
 const input = { text: 'one\u2028two\u2029three', images: [{ mime: 'image/png', base64: 'YWJj' }] };
+it('Claude discovers models through the SDK without running a prompt', async () => {
+  expect(await claude.listModels({ cwd: import.meta.dirname })).toEqual({
+    models: [
+      { id: 'fixture-claude', name: 'Fixture Claude', detail: 'Fixture model', efforts: ['low', 'high'] },
+      { id: 'fixture-deep', name: 'Fixture Deep', efforts: ['low', 'high'] },
+    ],
+    current: { model: 'fixture-claude', effort: 'low' },
+  });
+});
+it('pi discovers configured models and reports only their supported thinking levels and the default', async () => {
+  expect(await pi.listModels({ cwd: import.meta.dirname })).toEqual({
+    models: [
+      {
+        id: 'fixture/base',
+        name: 'Fixture Base',
+        detail: 'fixture',
+        efforts: ['off', 'minimal', 'low', 'medium', 'high'],
+      },
+      {
+        id: 'fixture/think',
+        name: 'Fixture Think',
+        detail: 'fixture',
+        efforts: ['off', 'minimal', 'medium', 'high', 'xhigh', 'max'],
+      },
+      { id: 'fixture/fast', name: 'Fixture Fast', detail: 'fixture', efforts: [] },
+    ],
+    current: { model: 'fixture/base', effort: 'medium' },
+  });
+});
+it.each([
+  [claude, 'fixture-claude', '--effort'],
+  [pi, 'fixture/think', '--thinking'],
+] as const)('includes selected model and effort in the terminal command (%#)', (adapter, model, flag) => {
+  const ref = {
+    ...ctx(),
+    directory: import.meta.dirname,
+    fresh: false,
+    heartbeat: 0,
+    nativeSessionId: 'example',
+    model,
+    effort: 'high',
+  };
+  const command = adapter.terminalCommand(ref);
+  expect(command).toContain(`--model '${model}'`);
+  expect(command).toContain(`${flag} 'high'`);
+});
+it('Claude applies launch settings and SDK controls, and rolls back a rejected effort after switching models', async () => {
+  const p = await claude.open({ ...ctx(), modelChoice: { model: 'fixture-deep', effort: 'high' } });
+  const read = async () => JSON.parse((await p.run({ text: 'model-state', images: [] })).text);
+  try {
+    expect(await read()).toEqual({ model: 'fixture-deep', effort: 'high', controls: [] });
+    await expect(p.applyModel({ model: 'fixture-claude', effort: 'high' })).rejects.toThrow('fixture refusal');
+    expect(await read()).toEqual({
+      model: 'fixture-deep',
+      effort: 'high',
+      controls: ['set_model', 'apply_flag_settings', 'set_model', 'apply_flag_settings'],
+    });
+    await p.applyModel({ model: 'fixture-claude', effort: 'low' });
+    expect(await read()).toMatchObject({ model: 'fixture-claude', effort: 'low' });
+  } finally {
+    await p.close();
+  }
+});
+it('pi uses RPC to change model and effort, rolls back silently clamped effort, and can restore defaults', async () => {
+  const p = await pi.open({ ...ctx(), modelChoice: { model: 'fixture/think', effort: 'max' } });
+  const read = async () => JSON.parse((await p.run(input)).text);
+  try {
+    expect(await read()).toMatchObject({
+      model: 'fixture/think',
+      effort: 'max',
+      changes: ['set_model', 'set_thinking_level'],
+    });
+    await expect(p.applyModel({ model: 'fixture/fast', effort: 'high' })).rejects.toThrow('pi 未套用指定的思考強度');
+    expect(await read()).toMatchObject({ model: 'fixture/think', effort: 'max' });
+    await p.applyModel({ model: null, effort: null });
+    expect(await read()).toMatchObject({ model: 'fixture/base', effort: 'medium' });
+  } finally {
+    await p.close();
+  }
+});
+it('pi can keep the resumed process after a startup model switch is rejected', async () => {
+  const p = await pi.open({
+    ...ctx(),
+    nativeSessionId: 'example.jsonl',
+    modelChoice: { model: 'fixture/fast', effort: 'high' },
+  });
+  try {
+    expect(p.modelWarning?.message).toBe('pi 未套用指定的思考強度');
+    expect(JSON.parse((await p.run(input)).text)).toMatchObject({ model: 'fixture/base', effort: 'medium' });
+  } finally {
+    await p.close();
+  }
+});
 it('registers every agent kind with a terminal resume command', async () => {
   for (const kind of AGENT_KINDS) {
     const a = adapters[kind];

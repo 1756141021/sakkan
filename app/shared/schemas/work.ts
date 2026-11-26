@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { modelChoiceSchema } from './models.js';
 import {
   AGENT_KINDS,
   BACKGROUND_PATTERNS,
@@ -87,6 +88,7 @@ export const agentSchema = z.strictObject({
 export type Agent = z.infer<typeof agentSchema>;
 
 export const sessionSchema = z.strictObject({
+  ...modelChoiceSchema.shape,
   id,
   agent_id: id,
   native_session_id: label.nullable(),
