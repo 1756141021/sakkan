@@ -40,7 +40,7 @@ it.each(['other', 'mac'] as const)(
   'matches every default on %s, including index and scope for fixed actions',
   (platform) => {
     const bindings = resolveBindings(undefined, platform);
-    expect(actionIds).toHaveLength(27);
+    expect(actionIds).toHaveLength(29);
     for (const id of actionIds) {
       const action = actions[id];
       for (const b of action.defaults(platform)) {
@@ -52,7 +52,9 @@ it.each(['other', 'mac'] as const)(
           // Konva owns the fixed bindings with identical presses (handles vs item, video vs page).
           if (action.fixed) {
             expect(b.button, description).toBe('left');
-            expect(b.gesture, description).toBe(id === 'moveItem' || id === 'resizeItem' ? 'drag' : 'double');
+            expect(b.gesture, description).toBe(
+              ['moveItem', 'resizeItem', 'pauseSnap'].includes(id) ? 'drag' : 'double',
+            );
             continue;
           }
           const held = b.hold ? [b.hold] : [];

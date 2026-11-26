@@ -9,6 +9,22 @@ import { Catalog } from '../src/works/catalog.js';
 import { agentReply } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages, retainClaim } from '../src/db/feedback.js';
 
+test('settings store both snap switches, replace the pair, and preserve it on unrelated PATCH', async ({ f }) => {
+  expect((await f.success('getSettings')).snap).toBeUndefined();
+  const snap = { guides: false, grid: true };
+  expect(await f.success('patchSettings', {}, { snap })).toEqual({ new_mark: 'click', snap });
+  expect(await f.success('getSettings')).toEqual({ new_mark: 'click', snap });
+  await f.success('patchSettings', {}, { new_mark: 'seen' });
+  expect(await f.success('getSettings')).toEqual({ new_mark: 'seen', snap });
+  expect((await f.call('patchSettings', {}, { snap: { grid: false } })).statusCode).toBe(400);
+  const reversed = { guides: true, grid: false };
+  expect(await f.success('patchSettings', {}, { snap: reversed })).toEqual({ new_mark: 'seen', snap: reversed });
+  expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
+    new_mark: 'seen',
+    snap: reversed,
+  });
+});
+
 test('settings default to click; atomic updates persist across works and reject unknown values', async ({ f }) => {
   expect(await f.success('getSettings')).toEqual({ new_mark: 'click' });
   await f.success('patchSettings', {}, { new_mark: 'seen' });

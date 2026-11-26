@@ -19,6 +19,7 @@ import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
 import { Toast } from './ui/components';
 import { bindDebugReports } from './debugReport';
+import { toggleSnap } from './api/snapSettings';
 function App() {
   useOutsideComments();
   const scene = useSpace((s) => s.scene);
@@ -43,7 +44,9 @@ function App() {
       action(action, repeat) {
         const { scene, selected, view } = useSpace.getState();
         if (!scene) return;
-        if (action === 'undo' || action === 'redo') run(() => history(action));
+        if (action === 'toggleGridSnap') {
+          if (!repeat) run(() => toggleSnap('grid', true));
+        } else if (action === 'undo' || action === 'redo') run(() => history(action));
         else if (action === 'zoomIn' || action === 'zoomOut' || action === 'zoomReset')
           viewport(keyboardZoom(action, view, { width: innerWidth, height: innerHeight }));
         else {

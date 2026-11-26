@@ -11,6 +11,7 @@ import {
 
 import { ApiError } from './apiError';
 import { loadInputs, preserveUnknownInputs } from '../input/store';
+import { loadSnapSettings } from './snapState';
 const mock = import.meta.env.VITE_CANVAS_MOCK === '1' ? await import('./mock') : null;
 type Upload = Exclude<RequestOf<'upload'>['body'], { kind: 'url' }>;
 type FrameFields = Pick<Upload, 'source_version_id' | 'at_sec'>;
@@ -44,9 +45,13 @@ export function route(key: Endpoint, params: Record<string, string | number> = {
 export function asset(key: 'getThumb' | 'getBlob' | 'getCover', params: Record<string, string | number>) {
   return mock ? mock.asset(key, params) : route(key, params);
 }
-let inputSaveRevision = 0;
+let settingsRevision = 0;
+function applySettings(settings: ResponseOf<'patchSettings'>) {
+  loadInputs(settings.inputs);
+  loadSnapSettings(settings.snap);
+}
 export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepalive = false): Promise<ResponseOf<K>> {
-  const revision = inputSaveRevision;
+  const revision = settingsRevision;
   if (key === 'patchSettings') {
     const { body } = input as RequestOf<'patchSettings'>;
     const result = await call(
@@ -54,12 +59,12 @@ export async function api<K extends Endpoint>(key: K, input: RequestOf<K>, keepa
       { body: body.inputs ? { ...body, inputs: preserveUnknownInputs(body.inputs) } : body },
       keepalive,
     );
-    inputSaveRevision++;
-    loadInputs(result.inputs);
+    settingsRevision++;
+    applySettings(result);
     return result as ResponseOf<K>;
   }
   const result = await call(key, input, keepalive);
-  if (key === 'getSettings' && revision === inputSaveRevision) loadInputs((result as ResponseOf<'getSettings'>).inputs);
+  if (key === 'getSettings' && revision === settingsRevision) applySettings(result as ResponseOf<'getSettings'>);
   return result;
 }
 async function call<K extends Endpoint>(key: K, input: RequestOf<K>, keepalive: boolean): Promise<ResponseOf<K>> {

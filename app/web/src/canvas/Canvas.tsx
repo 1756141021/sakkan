@@ -10,6 +10,8 @@ import Konva from 'konva';
 import { Stage, Layer } from 'react-konva';
 import { useSpace } from '../api/workspace';
 import { DotGrid } from './DotGrid';
+import { SnapGuides } from './SnapGuides';
+import { useCanvasSnap } from './useCanvasSnap';
 import { type Scene, type Tile, type View } from './geometry';
 import { PenProvider, usePen } from './pen/settings';
 import { arrangeDrawing, type Drawing } from './pen/drawing';
@@ -120,6 +122,7 @@ function Surface({ scene }: { scene: Scene }) {
       ),
     [scene.items, show, scene.agents, showNotes, scene.layers, preview],
   );
+  const snap = useCanvasSnap(drawing.tiles, size);
   const list = useThreadList();
   const [media] = useState(() => new MediaSession());
   const pointer = useCanvasPointer(id, drawing.tiles, surface, list.show, () => media.closePage());
@@ -146,6 +149,7 @@ function Surface({ scene }: { scene: Scene }) {
         }}
         onLostPointerCapture={(e) => pointer.cancel(e.pointerId)}
         onPointerCancel={(e) => {
+          snap.end();
           setOperating(null);
           pointer.cancel(e.pointerId);
           pen.cancel();
@@ -160,12 +164,13 @@ function Surface({ scene }: { scene: Scene }) {
         <Stage {...size} ref={stage} onWheel={wheel}>
           <Layer>
             <CanvasTiles
-              {...{ id, view, size, drawing, selected }}
+              {...{ id, view, size, drawing, selected, snap }}
               operating={setOperating}
               draft={pen.draft}
               inking={!!pen.active}
             />
           </Layer>
+          <SnapGuides marks={snap.marks} view={view} />
         </Stage>
         <MediaOverlay {...{ id, view, selected }} tiles={drawing.tiles} session={media} />
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>

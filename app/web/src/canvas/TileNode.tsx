@@ -4,9 +4,10 @@ import { Group, Rect } from 'react-konva';
 import { MediaPicture } from './media/MediaPicture';
 import { mediaKey, useMediaSession } from './media/session';
 import { MediaControls, MediaFlash } from './media/MediaControls';
-import { patch, run } from '../api/workspace';
+import { patch, run, useSpace } from '../api/workspace';
 import { token } from '../ui/components';
-import { opacityOf, resolution, type Tile } from './geometry';
+import { opacityOf, resolution, world, type Tile } from './geometry';
+import type { CanvasSnap } from './useCanvasSnap';
 import { Selection } from './Selection';
 import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
@@ -23,9 +24,9 @@ const colors = () => ({
   font: token('font-family'),
 });
 function previewResize(s: Konva.Rect, g: Konva.Group) {
-  const offset = s.position();
-  g.position({ x: g.x() + offset.x, y: g.y() + offset.y });
+  const origin = s.getAbsolutePosition();
   s.position({ x: 0, y: 0 });
+  g.setAbsolutePosition(origin);
   for (const child of g.getChildren()) {
     if (child === s) continue;
     if (child.name() === 'caption') child.y(s.height() * s.scaleY() + 8);
@@ -49,6 +50,7 @@ interface TileProps {
   onScreen?: boolean;
   selectedMark?: boolean;
   operating?: (id: string | null) => void;
+  snap?: CanvasSnap;
   captureImage?: CanvasImageSource | null;
   mediaVisible?: boolean;
   animateMedia?: boolean;
@@ -73,6 +75,7 @@ export const TileNode = memo(function TileNode({
   onScreen,
   selectedMark,
   operating,
+  snap,
   strokes,
   draft,
   inking,
@@ -121,12 +124,22 @@ export const TileNode = memo(function TileNode({
         rotation={t.rotation}
         opacity={opacityOf(t)}
         draggable={!t.locked && !inking && !active && captureImage === undefined}
+        dragBoundFunc={
+          snap &&
+          ((at, e) => {
+            const view = useSpace.getState().view;
+            const box = snap.apply(t.id, { ...world(at, view), w: t.w, h: t.h, rotation: t.rotation }, e);
+            return { x: box.x * view.scale + view.x, y: box.y * view.scale + view.y };
+          })
+        }
         onDragMove={syncPosition}
         onDragStart={(e) => {
+          snap?.begin(t.id);
           operating?.(t.id);
           e.cancelBubble = true;
         }}
         onDragEnd={(e) => {
+          snap?.end(t.id);
           operating?.(null);
           e.cancelBubble = true;
           syncPosition();
@@ -183,7 +196,7 @@ export const TileNode = memo(function TileNode({
       </Group>
       {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
       {selected && !active && (
-        <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} />
+        <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} snap={snap} />
       )}
     </>
   );

@@ -16,6 +16,39 @@ import {
   uploadBackground,
 } from '../api/background';
 import { Panel, Pill } from './components';
+import { useSnapSettings } from '../api/snapState';
+import { toggleSnap } from '../api/snapSettings';
+import { ToggleLeft, ToggleRight } from 'lucide-react';
+
+function SnapSwitches() {
+  const snap = useSnapSettings();
+  return (
+    <section className="snap-switches" aria-label="對齊">
+      <small>對齊</small>
+      {(
+        [
+          ['guides', '對齊其他物件'],
+          ['grid', '吸附到點格'],
+        ] as const
+      ).map(([field, label]) => {
+        const checked = snap[field],
+          Icon = checked ? ToggleRight : ToggleLeft;
+        return (
+          <button
+            key={field}
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            onClick={() => run(() => toggleSnap(field))}
+          >
+            {label}
+            <Icon size={18} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </section>
+  );
+}
 
 type ImageSetting = Extract<Background, { kind: 'image' }>;
 function Slider({
@@ -189,6 +222,7 @@ function WorkViewControls({ id, setting }: { id: string; setting: Background }) 
                 change={(grid) => previewBackground(id, { ...setting, grid })}
               />
             </div>
+            <SnapSwitches />
           </Panel>
         )}
         <input

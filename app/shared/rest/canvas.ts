@@ -37,8 +37,12 @@ const historyErrors = { 409: z.strictObject({ reason: z.string(), conflict_id: i
 const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) }) });
 const historyPath = '/api/works/:id/history' as const;
 const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
-const settings = z.strictObject({ new_mark: z.enum(['click', 'seen']), inputs: inputOverridesSchema.optional() });
-const settingsPatch = settings.partial().refine((patch) => patch.new_mark !== undefined || patch.inputs !== undefined);
+const settings = z.strictObject({
+  new_mark: z.enum(['click', 'seen']),
+  inputs: inputOverridesSchema.optional(),
+  snap: z.strictObject({ guides: z.boolean(), grid: z.boolean() }).optional(),
+});
+const settingsPatch = settings.partial().refine((patch) => Object.values(patch).some((value) => value !== undefined));
 const layerPath = '/api/works/:id/layers/:layer_id' as const;
 const layerRequest = idRequest.extend({ params: idRequest.shape.params.extend({ layer_id: id }) });
 const layerPatch = layerChangesSchema.omit({ archived_at: true }).refine((b) => Object.keys(b).length > 0);

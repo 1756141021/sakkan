@@ -71,6 +71,7 @@ export const actions = {
   ]),
   zoomOut: viewKey('縮小', (p) => [key('Minus', primary(p)), key('NumpadSubtract', primary(p))]),
   zoomReset: viewKey('回到 100%', (p) => [key('Digit0', primary(p)), key('Numpad0', primary(p))]),
+  toggleGridSnap: viewKey('切換點格吸附', (p) => [key('Quote', primary(p))]),
   threadList: view('叫出對話清單', ['double'], 'blank', () => [mouse('left', 'double')]),
   duplicate: itemKey('複製一份', (p) => [key('KeyD', primary(p))]),
   delete: action('物件', '刪除', ['key', 'click'], 'item', () => [
@@ -94,6 +95,10 @@ export const actions = {
   addArea: comment('加選畫選區', 'drag', (p) => context('drag', p, true)),
   moveItem: fixed('拖物件移動', 'drag', 'item', mouse('left', 'drag')),
   resizeItem: fixed('拉四角縮放', 'drag', 'item', mouse('left', 'drag')),
+  pauseSnap: {
+    ...fixed('拖的時候按住 Ctrl 暫時不吸附', 'drag', 'item', mouse('left', 'drag', control)),
+    defaults: (p) => [mouse('left', 'drag', primary(p))],
+  } satisfies Action,
   escape: fixed('關閉或取消', 'key', 'any', key('Escape')),
   send: fixed('送出', 'key', 'any', key('Enter')),
   newline: fixed('換行', 'key', 'any', key('Enter', { shift: true })),
@@ -102,6 +107,10 @@ export const actions = {
 } as const;
 
 export type ActionId = keyof typeof actions;
+export function snapPaused(event: { ctrlKey?: boolean; metaKey?: boolean }, platform = platformOf()) {
+  const binding = actions.pauseSnap.defaults(platform)[0];
+  return !!((binding.ctrl && event.ctrlKey) || (binding.meta && event.metaKey));
+}
 export const actionIds = Object.keys(actions) as ActionId[];
 export const isActionId = (id: string): id is ActionId => Object.hasOwn(actions, id);
 export const bindingKind = (binding: InputBinding): Kind => (binding.type === 'mouse' ? binding.gesture : binding.type);

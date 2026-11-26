@@ -8,6 +8,7 @@ import { mediaKey, tileMedia, useMediaSession } from './media/session';
 import { useStore } from 'zustand';
 import { TileNode } from './TileNode';
 import type { Size } from '../comments/model';
+import type { CanvasSnap } from './useCanvasSnap';
 interface Props {
   id: string;
   view: View;
@@ -15,6 +16,7 @@ interface Props {
   drawing: Drawing;
   selected: string | null;
   operating: (id: string | null) => void;
+  snap: CanvasSnap;
   draft?: StrokeData;
   inking: boolean;
 }
@@ -29,6 +31,7 @@ function Tiles({
   drawing,
   selected,
   operating,
+  snap,
   draft,
   inking,
   session,
@@ -69,6 +72,7 @@ function Tiles({
               selected={focused}
               agents={drawing.agents}
               operating={operating}
+              snap={snap}
               badges={badges}
               mediaVisible={onscreen(t)}
               animateMedia={animated.has(t.id)}

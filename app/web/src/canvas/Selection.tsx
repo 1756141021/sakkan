@@ -1,40 +1,35 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import Konva from 'konva';
 import { Transformer } from 'react-konva';
-import type { Tile } from './geometry';
+import { useSpace } from '../api/workspace';
+import { type Tile, world } from './geometry';
+import type { Handle } from './snap';
+import type { CanvasSnap } from './useCanvasSnap';
+
 export function Selection({
   shape,
   t,
   scale,
   accent,
   white,
+  snap,
 }: {
   shape: RefObject<Konva.Rect | null>;
   t: Tile;
   scale: number;
   accent: string;
   white: string;
+  snap?: CanvasSnap;
 }) {
-  const tr = useRef<Konva.Transformer>(null),
-    [free, setFree] = useState(false);
+  const tr = useRef<Konva.Transformer>(null);
+  const event = useRef<MouseEvent | TouchEvent>(null);
   useLayoutEffect(() => {
     if (tr.current && shape.current) {
       tr.current.nodes([shape.current]);
       tr.current.forceUpdate();
     }
   }, [shape, t.w, t.h, t.x, t.y, t.rotation, scale]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => setFree(e.shiftKey),
-      blur = () => setFree(false);
-    window.addEventListener('keydown', key);
-    window.addEventListener('keyup', key);
-    window.addEventListener('blur', blur);
-    return () => {
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('keyup', key);
-      window.removeEventListener('blur', blur);
-    };
-  }, []);
+  useLayoutEffect(() => () => snap?.end(t.id), [snap, t.id]);
   return (
     <Transformer
       ref={tr}
@@ -51,9 +46,48 @@ export function Selection({
       anchorStrokeWidth={1.5}
       borderStroke={accent}
       borderStrokeWidth={1.5}
-      keepRatio={!free}
-      shiftBehavior="none"
-      boundBoxFunc={(old, b) => (b.width < 8 || b.height < 8 ? old : b)}
+      keepRatio
+      shiftBehavior="inverted"
+      onTransformStart={() => snap?.begin(t.id)}
+      onTransformEnd={() => {
+        event.current = null;
+        snap?.end(t.id);
+      }}
+      anchorDragBoundFunc={(_old, next, e) => {
+        event.current = e;
+        return next;
+      }}
+      boundBoxFunc={(old, b) => {
+        const view = useSpace.getState().view;
+        const min = Math.max(8, 8 / view.scale);
+        const valid = b.width >= min * view.scale && b.height >= min * view.scale;
+        const anchor = tr.current?.getActiveAnchor();
+        if (!snap || !anchor || !event.current) return valid ? b : old;
+        const handle: Handle = {
+          x: anchor.endsWith('left') ? -1 : anchor.endsWith('right') ? 1 : 0,
+          y: anchor.startsWith('top') ? -1 : anchor.startsWith('bottom') ? 1 : 0,
+        };
+        const box = snap.apply(
+          t.id,
+          {
+            ...world(valid ? b : old, view),
+            w: (valid ? b : old).width / view.scale,
+            h: (valid ? b : old).height / view.scale,
+            rotation: (b.rotation * 180) / Math.PI,
+          },
+          event.current,
+          handle,
+          min,
+        );
+        if (!valid) return old;
+        return {
+          x: box.x * view.scale + view.x,
+          y: box.y * view.scale + view.y,
+          width: box.w * view.scale,
+          height: box.h * view.scale,
+          rotation: b.rotation,
+        };
+      }}
     />
   );
 }
