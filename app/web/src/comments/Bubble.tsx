@@ -10,6 +10,10 @@ import { useBubbleDrag } from './useBubbleDrag';
 import { type Size } from './model';
 import { Avatar } from './AgentMenu';
 import { useComments, viewThread } from './state';
+import { CollapseButton } from './CollapseButton';
+import { useDelayedHover } from './useDelayedHover';
+
+const collapseLeaveDelay = 150;
 function BubbleFaces({ thread: t, agent, attached }: { thread: ThreadSummary; agent: Agent; attached: boolean }) {
   return (
     <>
@@ -62,7 +66,8 @@ export function Bubble({
     if (button.current) setDimensions({ w: button.current.offsetWidth, h: button.current.offsetHeight });
   }, [t.state, t.unread]);
   const tile = useTilePosition(t.anchor_item_id ? tiles?.get(t.anchor_item_id) : undefined);
-  const { anchor, handlers } = useBubbleDrag(t, view, toggle, tile);
+  const { anchor, handlers, dragging } = useBubbleDrag(t, view, toggle, tile);
+  const { hovered, handlers: hover } = useDelayedHover(collapseLeaveDelay);
   const bubble = { x: anchor.x, y: anchor.y - dimensions.h, ...dimensions };
   const bubbleVisible =
     bubble.x + bubble.w > 0 && bubble.x < size.width && bubble.y + bubble.h > 0 && bubble.y < size.height;
@@ -74,7 +79,7 @@ export function Bubble({
   }
   return (
     <>
-      <div className="bubble-anchor" style={{ left: anchor.x, top: anchor.y }}>
+      <div className="bubble-anchor" style={{ left: anchor.x, top: anchor.y }} {...hover}>
         <button
           ref={button}
           data-thread={t.id}
@@ -92,6 +97,7 @@ export function Bubble({
             attached={scene.sessions.some((s) => s.id === t.session_id && s.writer_mode === 'attached')}
           />
         </button>
+        {hovered && !dragging && <CollapseButton thread={t} height={dimensions.h} />}
       </div>
       {permissions.length > 0 && bubbleVisible && (
         <PermissionPrompt

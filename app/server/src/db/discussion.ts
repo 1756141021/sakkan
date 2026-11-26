@@ -149,6 +149,7 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
           anchor_x: body.anchor_x,
           anchor_y: body.anchor_y,
           ...(binding ?? { anchor_item_id: null, anchor_u: null, anchor_v: null }),
+          hidden: false,
           updated_at: time,
         };
         if (existing) update(h.db, 'threads', id, position);
@@ -187,8 +188,8 @@ export function agentReply(h: WorkHandle, actor: Actor, id: string, text: string
   if (!text.trim()) fail(400, '回覆不能空白');
   return mutation(h, (notify) => {
     const time = now();
-    const thread = { ...getThread(h, id), unread: true, updated_at: time };
-    update(h.db, 'threads', id, { unread: true, updated_at: time });
+    const thread = { ...getThread(h, id), unread: true, hidden: false, updated_at: time };
+    update(h.db, 'threads', id, { unread: true, hidden: false, updated_at: time });
     const message = messageSchema.parse({
       id: ulid(),
       thread_id: id,

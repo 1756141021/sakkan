@@ -7,7 +7,7 @@ import { createServer } from '../src/http/app.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { claudeAdapter } from '../src/agents/claude.js';
 import { AgentFailure, type AgentAdapter, type AgentResult, type AgentInput } from '../src/agents/adapter.js';
-import { threadDetail, threadSummaries } from '../src/db/discussion.js';
+import { patchThread, threadDetail, threadSummaries } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages } from '../src/db/feedback.js';
 import { getSession } from '../src/db/agents.js';
 import { conversation, uploadImage, screenshot } from './discussion-fixture.js';
@@ -199,6 +199,26 @@ test('failed turn posts a Sakkan explanation, leaves the comment claimed and ret
     expect(rows[0].message.status).toBe('claimed');
     expect(rows[1].message).toMatchObject({ author: SAKKAN_AUTHOR, text: '找不到 pi 指令' });
     expect(s.works.list()[0].busy).toBe(false);
+  } finally {
+    await s.app.close();
+  }
+});
+test('a failed turn brings a hidden thread back with its explanation', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const a = fake();
+  const s = await reopen(f, a.adapter);
+  const h = s.works.get(id);
+  try {
+    const { thread } = await s.send(id, body);
+    await vi.waitFor(() => expect(a.run).toHaveBeenCalled());
+    patchThread(h, thread.id, { hidden: true });
+    expect(threadDetail(h, thread.id).thread.hidden).toBe(true);
+    const events: CanvasEvent[] = [];
+    h.listeners.add((e) => events.push(e));
+    a.finish[0]({ text: '', ok: false, error: '找不到 pi 指令' });
+    await vi.waitFor(() => expect(a.close).toHaveBeenCalledOnce());
+    expect(threadDetail(h, thread.id).thread.hidden).toBe(false);
+    expect(events.some((e) => e.type === 'thread.updated' && e.payload.hidden === false)).toBe(true);
   } finally {
     await s.app.close();
   }

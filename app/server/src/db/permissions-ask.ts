@@ -15,7 +15,10 @@ function publish(
 ) {
   send({ type, payload });
   const thread = h.db.prepare('SELECT id FROM threads WHERE session_id=?').get(payload.session_id);
-  if (thread) send({ type: 'thread.updated', payload: threadSummaries(h, String(thread.id))[0] });
+  if (!thread) return;
+  const threadId = String(thread.id);
+  if (type === 'permission.created') update(h.db, 'threads', threadId, { hidden: false });
+  send({ type: 'thread.updated', payload: threadSummaries(h, threadId)[0] });
 }
 function list(h: WorkHandle, clause: string, ...args: string[]) {
   return h.db

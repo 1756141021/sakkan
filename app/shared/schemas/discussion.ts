@@ -13,6 +13,7 @@ export const threadSchema = z.strictObject({
   anchor_u: z.number().nullable(),
   anchor_v: z.number().nullable(),
   unread: z.boolean(),
+  hidden: z.boolean(),
   ...timestamps,
 });
 export type Thread = z.infer<typeof threadSchema>;

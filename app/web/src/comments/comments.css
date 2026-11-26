@@ -286,6 +286,22 @@
   transform-origin: bottom left;
   animation: bubble-pop 220ms cubic-bezier(0.2, 1.4, 0.4, 1);
 }
+.bubble-collapse {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--text-faint);
+}
+.bubble-collapse:hover,
+.bubble-collapse:focus-visible {
+  color: var(--text);
+}
 .comment-bubble .comment-avatar {
   width: 32px;
   height: 32px;

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Clock } from 'lucide-react';
-import type { ThreadSummary } from '@sakkan/shared';
+import { Clock, EyeOff } from 'lucide-react';
+import type { Agent, Session, ThreadSummary } from '@sakkan/shared';
 import type { Point, Scene } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
 import { Avatar } from './AgentMenu';
@@ -17,6 +17,36 @@ function Status({ thread: t }: { thread: ThreadSummary }) {
   if (t.state === 'waiting') return <Clock size={12} aria-label="排隊中" />;
   if (t.state === 'working') return <i className="spinner" aria-label="處理中" />;
   return t.state === 'replied' && t.unread ? <i className="dot" aria-label="未讀回覆" /> : null;
+}
+export function ThreadRow({
+  thread: t,
+  agent,
+  session,
+  choose,
+}: {
+  thread: ThreadSummary;
+  agent?: Agent;
+  session?: Session;
+  choose: (t: ThreadSummary) => void;
+}) {
+  return (
+    <button role="menuitem" onClick={() => choose(t)}>
+      <Avatar kind={agent?.kind} />
+      <span className="list-copy">
+        <span className="list-title">
+          <span>
+            {agent?.name} · {session?.title}
+          </span>
+          {t.hidden && <EyeOff size={12} aria-label="氣泡已收起" />}
+        </span>
+        <small>{t.last_message.text}</small>
+      </span>
+      <span className="list-meta">
+        <time dateTime={t.last_message.created_at}>{edited(t.last_message.created_at)}</time>
+        <Status thread={t} />
+      </span>
+    </button>
+  );
 }
 function nextRow(root: HTMLElement, step: number) {
   const buttons = Array.from(root.querySelectorAll('button'));
@@ -35,7 +65,7 @@ export function ThreadList({
   scene: Scene;
   at: Point;
   size: Size;
-  choose: (id: string) => void;
+  choose: (t: ThreadSummary) => void;
   close: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null),
@@ -78,32 +108,22 @@ export function ThreadList({
           nextRow(root.current!, e.key === 'ArrowDown' ? 1 : -1);
         } else if (e.key === 'Enter' && e.target === root.current && rows.length) {
           e.preventDefault();
-          choose(rows[0].id);
+          choose(rows[0]);
         }
       }}
     >
       {rows.length ? (
         <>
           <div className="list-heading">對話</div>
-          {rows.map((t) => {
-            const agent = scene.agents.find((a) => a.id === t.agent_id),
-              session = scene.sessions.find((s) => s.id === t.session_id);
-            return (
-              <button key={t.id} role="menuitem" onClick={() => choose(t.id)}>
-                <Avatar kind={agent?.kind} />
-                <span className="list-copy">
-                  <span>
-                    {agent?.name} · {session?.title}
-                  </span>
-                  <small>{t.last_message.text}</small>
-                </span>
-                <span className="list-meta">
-                  <time dateTime={t.last_message.created_at}>{edited(t.last_message.created_at)}</time>
-                  <Status thread={t} />
-                </span>
-              </button>
-            );
-          })}
+          {rows.map((t) => (
+            <ThreadRow
+              key={t.id}
+              thread={t}
+              agent={scene.agents.find((a) => a.id === t.agent_id)}
+              session={scene.sessions.find((s) => s.id === t.session_id)}
+              choose={choose}
+            />
+          ))}
         </>
       ) : (
         <div className="list-empty">這張畫布還沒有對話</div>

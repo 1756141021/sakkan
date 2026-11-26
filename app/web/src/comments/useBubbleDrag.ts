@@ -33,6 +33,7 @@ export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void, 
   }
   return {
     anchor: screen(anchor, view),
+    dragging: preview !== null,
     handlers: {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         if (e.button !== 0) return;

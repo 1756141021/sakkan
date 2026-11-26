@@ -49,6 +49,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.list-copy > .list-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+}
+.list-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.list-title > svg {
+  flex: none;
+}
 .list-meta {
   align-self: stretch;
   display: flex;

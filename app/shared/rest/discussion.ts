@@ -42,7 +42,7 @@ const threadRequest = idRequest.extend({ params: idRequest.shape.params.extend({
 const replyFields = messageSchema.options[1].shape;
 const replyBody = z.strictObject({ text: replyFields.text, author: replyFields.author.unwrap().optional() });
 const patchThread = anchor
-  .extend({ unread: threadSchema.shape.unread })
+  .extend({ unread: threadSchema.shape.unread, hidden: threadSchema.shape.hidden })
   .partial()
   .refine((v) => Object.keys(v).length > 0);
 export const discussionEndpoints = {

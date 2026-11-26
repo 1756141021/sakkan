@@ -20,7 +20,7 @@ import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
 import { ThreadList } from '../comments/ThreadList';
 import { useThreadList } from '../comments/useThreadList';
-import { Bubble } from '../comments/Bubble';
+import { Bubbles } from '../comments/Bubbles';
 import { PermissionAlert } from '../comments/PermissionAlert';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
@@ -76,10 +76,7 @@ function Overlays({
   const tiles = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   return (
     <>
-      {scene.threads.map((t) => {
-        const a = scene.agents.find((a) => a.id === t.agent_id);
-        return a && <Bubble key={t.id} thread={t} agent={a} view={view} scene={scene} size={size} tiles={tiles} />;
-      })}
+      <Bubbles scene={scene} view={view} size={size} tiles={tiles} />
       <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
     </>
   );

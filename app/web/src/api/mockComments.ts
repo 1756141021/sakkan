@@ -100,6 +100,7 @@ function addThread(work_id: string, session_id: string, anchor_x: number, anchor
     anchor_u: null,
     anchor_v: null,
     unread: false,
+    hidden: false,
     created_at: stamp(),
     updated_at: stamp(),
   };
@@ -132,6 +133,7 @@ function reply(d: Detail, text: string) {
   };
   d.messages.push({ message: m, selections: [] });
   d.thread.unread = true;
+  d.thread.hidden = false;
   return m;
 }
 function seedModelCatalog(id: string) {
@@ -352,7 +354,7 @@ export async function commentDispatch(
         })),
       );
       d.messages.push({ message, selections });
-      Object.assign(d.thread, { anchor_x: body.anchor_x, anchor_y: body.anchor_y, unread: false });
+      Object.assign(d.thread, { anchor_x: body.anchor_x, anchor_y: body.anchor_y, unread: false, hidden: false });
       setAnchor(d.thread, itemFor, body.anchor_item_id);
       notify(d, s, message, emit, itemFor);
       simulateAgent(d, s, message, emit, itemFor);

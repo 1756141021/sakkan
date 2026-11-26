@@ -91,6 +91,8 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
   `ALTER TABLE sessions ADD COLUMN model TEXT;
    ALTER TABLE sessions ADD COLUMN effort TEXT;
    UPDATE events SET payload_json=json_set(payload_json,'$.model',NULL,'$.effort',NULL) WHERE type='session.updated';`,
+  `ALTER TABLE threads ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+   UPDATE events SET payload_json=json_set(payload_json,'$.hidden',json('false')) WHERE type='thread.updated';`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { CanvasEvent, Item, RequestOf, WorkSummary } from '@sakkan/shared';
+import type { CanvasEvent, Item, RequestOf, Thread, WorkSummary } from '@sakkan/shared';
 import { loadSettings, openAgentView, useAgentView } from './agentView';
 import { ApiError } from './apiError';
 import { flushBackground } from './background';
@@ -108,6 +108,14 @@ export async function lists() {
   active.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   if (n === listSequence) set({ active, archived });
   return active;
+}
+export function applyThread(t: Thread) {
+  const scene = get().scene;
+  if (!scene || scene.work.id !== t.work_id) return;
+  const threads = scene.threads.map((row) =>
+    row.id === t.id && row.updated_at <= t.updated_at ? { ...row, ...t } : row,
+  );
+  set({ scene: { ...scene, threads } });
 }
 function applyItem(t: Item) {
   const scene = get().scene;

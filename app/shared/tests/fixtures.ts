@@ -145,6 +145,7 @@ export const thread: Thread = {
   anchor_u: null,
   anchor_v: null,
   unread: false,
+  hidden: false,
   ...times,
 };
 export const threadSummary: ThreadSummary = {

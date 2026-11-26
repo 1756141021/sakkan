@@ -143,6 +143,9 @@ export function editDraft(
 export function viewThread(threadId: string | null) {
   useComments.setState({ threadId, hidden: true, menu: false, modelMenu: false, detail: null });
 }
+export function closeThread(threadId: string) {
+  if (useComments.getState().threadId === threadId) useComments.setState({ threadId: null, detail: null });
+}
 export function escapeComments() {
   const s = useComments.getState();
   if (s.picking) {

@@ -1,5 +1,9 @@
 // Fixtures that roll the schema version back also remove later columns.
-export const dropSessionModel = `
+export const dropThreadHidden = `
+  ALTER TABLE threads DROP COLUMN hidden;
+  UPDATE events SET payload_json=json_remove(payload_json,'$.hidden') WHERE type='thread.updated';
+`;
+export const dropSessionModel = `${dropThreadHidden}
   ALTER TABLE sessions DROP COLUMN model;
   ALTER TABLE sessions DROP COLUMN effort;
   UPDATE events SET payload_json=json_remove(payload_json,'$.model','$.effort') WHERE type='session.updated';

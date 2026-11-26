@@ -18,7 +18,7 @@ test('migrates old sessions and replay events with null model and effort', async
   await f.app.close();
   const old = new DatabaseSync(path);
   try {
-    old.exec(`${dropSessionModel} DELETE FROM schema_version WHERE version=14;`);
+    old.exec(`${dropSessionModel} DELETE FROM schema_version WHERE version>=14;`);
   } finally {
     old.close();
   }
