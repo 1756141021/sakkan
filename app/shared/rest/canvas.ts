@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
+import { inputOverridesSchema } from '../schemas/inputs.js';
 import { id } from '../schemas/common.js';
 import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { validateStrokeData } from '../schemas/stroke.js';
@@ -36,7 +37,8 @@ const historyErrors = { 409: z.strictObject({ reason: z.string(), conflict_id: i
 const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) }) });
 const historyPath = '/api/works/:id/history' as const;
 const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
-const settings = z.strictObject({ new_mark: z.enum(['click', 'seen']) });
+const settings = z.strictObject({ new_mark: z.enum(['click', 'seen']), inputs: inputOverridesSchema.optional() });
+const settingsPatch = settings.partial().refine((patch) => patch.new_mark !== undefined || patch.inputs !== undefined);
 const layerPath = '/api/works/:id/layers/:layer_id' as const;
 const layerRequest = idRequest.extend({ params: idRequest.shape.params.extend({ layer_id: id }) });
 const layerPatch = layerChangesSchema.omit({ archived_at: true }).refine((b) => Object.keys(b).length > 0);
@@ -45,7 +47,7 @@ export const canvasEndpoints = {
   archiveLayer: endpoint('DELETE', layerPath, layerRequest, imageLayerSchema),
   composeLayers: endpoint('POST', `${itemPath}/layers/compose`, itemRequest, versionSchema),
   getSettings: endpoint('GET', '/api/settings', emptyRequest, settings.extend({ debug: z.literal(true).optional() })),
-  patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settings }), settings),
+  patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settingsPatch }), settings),
   putPresence: endpoint('PUT', '/api/works/:id/presence', itemIds, okResponse),
   markSeen: endpoint('POST', '/api/works/:id/items/seen', itemIds, okResponse),
   listHistory: endpoint(

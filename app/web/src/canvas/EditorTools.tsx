@@ -17,7 +17,8 @@ import { run } from '../api/workspace';
 import type { Scene, Tile } from './geometry';
 import { step, update } from './actions';
 import { itemActions, runItemAction } from './itemExport';
-import { canvasShortcuts } from './shortcuts';
+import { bindingHint } from '../input/match';
+import { useInputs } from '../input/store';
 import { FreezeButton } from './media/MediaControls';
 export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
   return (
@@ -63,11 +64,12 @@ const itemButtons = {
 } as const;
 function ItemButton({ action, scene, t }: { action: keyof typeof itemButtons; scene: Scene; t: Tile }) {
   const [icon, label] = itemButtons[action];
+  const hint = useInputs((s) => bindingHint(action, s.bindings));
   return (
     <IconButton
       icon={icon}
       label={label}
-      title={`${label}（${canvasShortcuts().label(action)}）`}
+      title={hint ? `${label}（${hint}）` : label}
       className={action === 'delete' ? 'danger' : undefined}
       onClick={() => runItemAction(action, scene, t)}
     />

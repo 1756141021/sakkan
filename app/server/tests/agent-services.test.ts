@@ -19,6 +19,25 @@ test('settings default to click; atomic updates persist across works and reject 
   expect(readdirSync(f.env.platform).filter((name) => name.endsWith('.tmp'))).toEqual([]);
 });
 
+test('settings round-trip unknown input IDs and keep inputs when only new_mark is patched', async ({ f }) => {
+  const modifiers = { ctrl: false, shift: false, alt: false, meta: false };
+  const inputs = {
+    duplicate: [],
+    future_action: [{ type: 'mouse', button: 'middle', gesture: 'drag', ...modifiers, hold: 'KeyH' }],
+  } as const;
+  const saved = { duplicate: [], future_action: [...inputs.future_action] };
+  expect(await f.success('patchSettings', {}, { inputs: saved })).toEqual({ new_mark: 'click', inputs: saved });
+  await f.success('patchSettings', {}, { new_mark: 'seen' });
+  expect(await f.success('getSettings')).toEqual({ new_mark: 'seen', inputs: saved });
+  expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
+    new_mark: 'seen',
+    inputs: saved,
+  });
+  expect(
+    (await f.call('patchSettings', {}, { inputs: { duplicate: [{ type: 'key', key: 'KeyJ' }] } })).statusCode,
+  ).toBe(400);
+});
+
 test('agent status emits working and idle, combines multiple agents with session busy, and resets on restart', async ({
   f,
 }) => {

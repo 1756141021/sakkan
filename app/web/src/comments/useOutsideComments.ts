@@ -1,45 +1,54 @@
 import { useEffect } from 'react';
+import { isArea, isPan } from '../input/actions';
+import { fixedOutsideClick, outsideClick, pointerBinding, trackPointer } from '../input/match';
 import { useComments } from './state';
 
-export const clickDistance = 6;
 export function useOutsideComments() {
   useEffect(() => {
-    let start: { x: number; y: number; id: number; button: number; composer: boolean; thread: boolean } | undefined;
+    let start:
+      | {
+          track: ReturnType<typeof trackPointer>;
+          longPress: boolean;
+          composer: boolean;
+          thread: boolean;
+          threadSelector: string;
+        }
+      | undefined;
     const cancel = () => {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
     const composerSelector = '.composer,.model-menu';
-    const threadSelector = (button: number) =>
-      button === 0 ? '.thread-card,.comment-bubble,.permission-card' : '.thread-card,.permission-card';
     const down = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       cancel();
-      if (e.button !== 0 && e.button !== 2) return;
       const el = e.target instanceof Element ? e.target : null;
+      const onSurface = inside(el, '.surface') && !inside(el, '[data-media-overlay]');
+      const click = onSurface ? outsideClick(e) : fixedOutsideClick(e);
+      if (!click) return;
+      const drag = onSurface ? pointerBinding(e, 'blank', 'drag') : null;
+      if (drag?.binding.hold && isPan(drag.id)) return;
+      const threadSelector =
+        click === 'primary' ? '.thread-card,.comment-bubble,.permission-card' : '.thread-card,.permission-card';
       start = {
-        x: e.clientX,
-        y: e.clientY,
-        id: e.pointerId,
-        button: e.button,
+        track: trackPointer(e),
+        longPress: isArea(drag?.id ?? null),
         composer: !inside(el, composerSelector),
-        thread: !inside(el, threadSelector(e.button)),
+        thread: !inside(el, threadSelector),
+        threadSelector,
       };
     };
-    const move = (e: PointerEvent) => {
-      if (start && (start.id !== e.pointerId || Math.hypot(e.clientX - start.x, e.clientY - start.y) >= clickDistance))
-        cancel();
-    };
+    const move = (e: PointerEvent) => start?.track.move(e);
     const up = (e: PointerEvent) => {
-      move(e);
-      if (!start || start.button !== e.button) return;
-      const { composer, thread } = start;
+      if (!start || !e.isPrimary) return;
+      const { composer, thread, track, longPress, threadSelector } = start;
       cancel();
+      if (track.release(e, longPress) !== 'click') return;
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const s = useComments.getState();
       if (composer && s.draft && !s.picking && !s.hidden && !inside(el, composerSelector))
         useComments.setState({ hidden: true, menu: false, modelMenu: false });
-      if (thread && s.threadId && !inside(el, threadSelector(e.button)))
-        useComments.setState({ threadId: null, detail: null });
+      if (thread && s.threadId && !inside(el, threadSelector)) useComments.setState({ threadId: null, detail: null });
     };
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };

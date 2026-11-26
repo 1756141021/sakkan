@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type Konva from 'konva';
 import { setCapture, useSpace, viewport } from '../api/workspace';
+import { useInputs } from '../input/store';
 import { captureCover } from './cover';
 import { useImageDrop } from './useImageDrop';
 import type { Point } from './geometry';
-import { press } from './pointer';
+
 const dimensions = () => ({ width: window.innerWidth, height: window.innerHeight });
-export function useSurface(id: string, spaceHeld: boolean) {
+export const pointerPoint = (e: { clientX: number; clientY: number }): Point => ({ x: e.clientX, y: e.clientY });
+export function useSurface(id: string) {
   const [size, setSize] = useState(dimensions),
     [dragging, setDragging] = useState(false);
   const stage = useRef<Konva.Stage>(null),
-    pan = useRef<{ pointerId: number; pointer: Point; capture: Element; temporary: boolean } | null>(null);
+    pan = useRef<{ pointerId: number; pointer: Point; capture: Element; hold?: string } | null>(null);
   const mouse = useRef<Point>({ x: size.width / 2, y: size.height / 2 });
   const drop = useImageDrop(id, mouse);
   useEffect(() => {
@@ -27,48 +29,33 @@ export function useSurface(id: string, spaceHeld: boolean) {
     pan.current = null;
     setDragging(false);
   }, []);
-  useLayoutEffect(() => {
-    const current = pan.current;
-    if (spaceHeld || !current?.temporary) return;
-    end(current.pointerId);
-    if (current.capture.hasPointerCapture(current.pointerId)) current.capture.releasePointerCapture(current.pointerId);
-  }, [spaceHeld, end]);
-  function start(
-    e: Pick<globalThis.PointerEvent, 'clientX' | 'clientY' | 'pointerId'>,
-    capture: Element,
-    temporary = false,
-  ) {
-    pan.current = {
-      pointerId: e.pointerId,
-      pointer: { x: e.clientX, y: e.clientY },
-      capture,
-      temporary,
-    };
-    capture.setPointerCapture(e.pointerId);
-    setDragging(true);
+  useEffect(
+    () =>
+      useInputs.subscribe(({ held }) => {
+        const current = pan.current;
+        if (!current?.hold || held.includes(current.hold)) return;
+        end(current.pointerId);
+        if (current.capture.hasPointerCapture(current.pointerId))
+          current.capture.releasePointerCapture(current.pointerId);
+      }),
+    [end],
+  );
+  function start(e: PointerEvent, hold?: string) {
+    pan.current = { pointerId: e.pointerId, pointer: pointerPoint(e), capture: e.currentTarget, hold };
   }
-  function capturePan(e: PointerEvent, spaceHeld: boolean) {
-    if (!spaceHeld || e.button !== 0 || pan.current) return false;
-    e.preventDefault();
-    e.stopPropagation();
-    start(e, e.currentTarget, true);
+  function move(e: PointerEvent, dragged: boolean) {
+    mouse.current = pointerPoint(e);
+    const current = pan.current;
+    if (current?.pointerId !== e.pointerId) return false;
+    if (dragged) {
+      // Move the current view by the pointer's step so a wheel zoom in the middle of a drag is kept.
+      const { pointer } = current;
+      const view = useSpace.getState().view;
+      current.pointer = mouse.current;
+      setDragging(true);
+      viewport({ ...view, x: view.x + e.clientX - pointer.x, y: view.y + e.clientY - pointer.y });
+    }
     return true;
   }
-  function down(e: Konva.KonvaEventObject<globalThis.PointerEvent>) {
-    press(e, id);
-    if (e.evt.button === 0 && e.target === stage.current && !pan.current) start(e.evt, e.evt.target as Element);
-  }
-  function move(e: PointerEvent) {
-    mouse.current = { x: e.clientX, y: e.clientY };
-    if (pan.current?.pointerId === e.pointerId) {
-      // Move the current view by the pointer's step so a wheel zoom in the middle of a drag is kept.
-      const { pointer } = pan.current;
-      const view = useSpace.getState().view;
-      pan.current.pointer = { x: e.clientX, y: e.clientY };
-      viewport({ ...view, x: view.x + e.clientX - pointer.x, y: view.y + e.clientY - pointer.y });
-      return true;
-    }
-    return false;
-  }
-  return { size, dragging, stage, capturePan, down, move, end, drop };
+  return { size, dragging, stage, start, move, end, drop };
 }

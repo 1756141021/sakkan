@@ -5,7 +5,7 @@ import type { TilePosition } from '../canvas/media/session';
 import { api } from '../api/client';
 import { run } from '../api/workspace';
 import type { Point, View } from '../canvas/geometry';
-import { clickDistance } from './useOutsideComments';
+import { movedEnough } from '../input/match';
 import { screen } from './model';
 import { useAnimatedAnchor } from './useAnimatedAnchor';
 
@@ -43,7 +43,7 @@ export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void, 
       onPointerMove(e: PointerEvent) {
         const d = drag.current;
         if (d?.id !== e.pointerId) return;
-        if (Math.hypot(e.clientX - d.from.x, e.clientY - d.from.y) >= clickDistance) d.moved = true;
+        if (movedEnough(d.from, e)) d.moved = true;
         if (d.moved) flushSync(() => setPreview(position(e, d)));
       },
       onPointerCancel(e: PointerEvent) {

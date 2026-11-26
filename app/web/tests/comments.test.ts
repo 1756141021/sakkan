@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { Agent, Session, ThreadSummary } from '@sakkan/shared';
 import type { Tile } from '../src/canvas/geometry';
-import { canvasShortcuts } from '../src/canvas/shortcuts';
+import { matchPointer } from '../src/input/match';
+import { platformOf } from '../src/input/actions';
 import {
   connector,
   splitArea,
@@ -116,10 +117,13 @@ it('chooses the latest user message even if a different agent replied later', ()
   expect(defaultTarget([], sessions, threads, 'a').sessionId).toBe('b');
 });
 it.each(['MacIntel', 'Linux', 'Win32'])('uses platform modifiers for additive selection on %s', (platform) => {
-  const keys = canvasShortcuts(platform),
+  const options = { platform: platformOf(platform) },
     mac = platform === 'MacIntel';
-  expect(keys.additive({ ctrlKey: !mac, metaKey: mac })).toBe(true);
-  expect(keys.additive({ ctrlKey: mac, metaKey: !mac })).toBe(false);
-  expect(keys.contextClick({ button: 0, ctrlKey: true })).toBe(mac);
-  expect(keys.contextClick({ button: 2, ctrlKey: false })).toBe(true);
+  const plain = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+  const match = (e: Partial<typeof plain> & { button: number }) =>
+    matchPointer({ ...plain, ...e }, 'blank', 'click', options);
+  expect(match({ button: 2, ctrlKey: !mac, metaKey: mac }) === 'addComment').toBe(true);
+  expect(match({ button: 2, ctrlKey: mac, metaKey: !mac }) === 'addComment').toBe(false);
+  expect(match({ button: 0, ctrlKey: true }) === 'comment').toBe(mac);
+  expect(match({ button: 2, ctrlKey: false }) === 'comment').toBe(true);
 });

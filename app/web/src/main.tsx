@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/noto-sans-tc/400.css';
 import './ui/tokens.css';
@@ -23,14 +23,12 @@ function App() {
   useOutsideComments();
   const scene = useSpace((s) => s.scene);
   const draft = useBackgroundDraft((s) => s.draft);
-  const [spaceHeld, setSpaceHeld] = useState(false);
   const setting = draft && draft.id === scene?.work.id ? draft.setting : scene?.work.background_json;
   useEffect(() => {
     const unbindDebug = bindDebugReports(window);
     run(start);
     const prevent = (e: Event) => e.preventDefault();
     const unbindKeys = bindCanvasKeys({
-      space: setSpaceHeld,
       escape(e) {
         if (!document.querySelector('.work-list,.rename,.background-menu')) {
           const closed = escapeComments();
@@ -92,7 +90,7 @@ function App() {
   return (
     <main>
       {scene && setting && <Backdrop id={scene.work.id} setting={setting} />}
-      {scene && <Canvas key={scene.work.id} scene={scene} spaceHeld={spaceHeld} />}
+      {scene && <Canvas key={scene.work.id} scene={scene} />}
       {scene && setting && <BackgroundMenu key={`background:${scene.work.id}`} id={scene.work.id} setting={setting} />}
       <Works />
       <Toast />

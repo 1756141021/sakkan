@@ -7,10 +7,16 @@ import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
 import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
-import { canvasShortcuts } from '../canvas/shortcuts';
+import type { ActionId } from '../input/actions';
 import { reportFailure } from '../debugReport';
 
-type Notice = { text: string; command?: boolean; action?: () => void; label?: string };
+type Notice = {
+  text: string;
+  command?: boolean;
+  action?: () => void;
+  label?: string;
+  hint?: { id: ActionId; text: string };
+};
 interface State {
   scene: Scene | null;
   active: WorkSummary[];
@@ -42,9 +48,9 @@ let toastTimer: ReturnType<typeof setTimeout>,
 let pendingView: { id: string; view: View } | null = null,
   switching = false,
   capture: (() => string) | null = null;
-export function toast(text: string, action?: () => void, label?: string) {
+export function toast(text: string, action?: () => void, label?: string, hint?: Notice['hint']) {
   clearTimeout(toastTimer);
-  set({ notice: { text, action, label } });
+  set({ notice: { text, action, label, ...(hint && { hint }) } });
   toastTimer = setTimeout(() => set({ notice: null }), 3000);
 }
 export function showCommand(text: string) {
@@ -311,7 +317,7 @@ export async function remove(id: string, item_id: string) {
     return;
   }
   applyItem(await api('archiveItem', { params: { id, item_id } }));
-  toast(`已刪除　${canvasShortcuts().label('undo')} 復原`);
+  toast('已刪除', undefined, undefined, { id: 'undo', text: '復原' });
 }
 export async function history(key: 'undo' | 'redo') {
   const id = get().scene?.work.id;

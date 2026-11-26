@@ -3,7 +3,9 @@ import { Editor } from '../canvas/Editor';
 import { useMediaSession } from '../canvas/media/session';
 import type { Drawing } from '../canvas/pen/drawing';
 import type { Scene, Tile, View } from '../canvas/geometry';
-import { canvasShortcuts } from '../canvas/shortcuts';
+import { platformOf } from '../input/actions';
+import { bindingHint, label } from '../input/match';
+import { useInputs } from '../input/store';
 import { Panel } from '../ui/components';
 import { AgentMenu } from './AgentMenu';
 import { ModelPicker } from './ModelPicker';
@@ -35,6 +37,8 @@ export function Composer({
     drawing = useComments((s) => s.drawing),
     picking = useComments((s) => s.picking),
     sending = useComments((s) => s.sending);
+  const sendHint = useInputs((s) => bindingHint('send', s.bindings));
+  const addBinding = useInputs((s) => s.bindings.addComment[0] ?? s.bindings.addArea[0]);
   const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
   const anchor =
     draft?.frame ?? marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
@@ -105,7 +109,7 @@ export function Composer({
                     onSend={send}
                     disabled={!draft.target.agentId || sending}
                     placeholder={marks.length ? '這裡哪裡要改？' : '想跟 agent 說什麼？'}
-                    hint={`Enter 送出　${canvasShortcuts().addLabel}＋右鍵 加選`}
+                    hint={`${sendHint} 送出${addBinding ? `　${label(addBinding, platformOf(), 'compact')} 加選` : ''}`}
                   />
                 </Panel>
               )}

@@ -1,6 +1,8 @@
 import { type ButtonHTMLAttributes, type HTMLAttributes } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { useSpace } from '../api/workspace';
+import { bindingHint } from '../input/match';
+import { useInputs } from '../input/store';
 export function Panel({ className = '', ...p }: HTMLAttributes<HTMLDivElement>) {
   return <div {...p} className={'glass panel ' + className} />;
 }
@@ -34,10 +36,12 @@ export function IconButton({
 }
 export function Toast() {
   const n = useSpace((s) => s.notice);
+  const hint = useInputs((s) => n?.hint && bindingHint(n.hint.id, s.bindings));
   return n ? (
     <div className="toast-wrap">
       <Pill className={n.command ? 'toast command-toast' : 'toast'} role="status">
         {n.command ? <code>{n.text}</code> : n.text}
+        {hint && `　${hint} ${n.hint?.text}`}
         {n.action && (
           <button className="link" onClick={n.action}>
             {n.label}

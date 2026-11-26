@@ -12,6 +12,7 @@ export { strokeDataSchema, type StrokeData } from './schemas/stroke.js';
 export * from './schemas/discussion.js';
 export * from './schemas/permission.js';
 export * from './schemas/history.js';
+export * from './schemas/inputs.js';
 export * from './events.js';
 export { multipartMediaFields } from './rest/media.js';
 export * from './rest/index.js';

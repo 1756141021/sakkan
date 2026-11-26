@@ -3,9 +3,10 @@ import { LayerPanel } from './LayerPanel';
 import { CanvasTiles } from './CanvasTiles';
 import { usePresence } from './usePresence';
 import { useAgentView } from '../api/agentView';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { MediaContext, MediaSession } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';
+import Konva from 'konva';
 import { Stage, Layer } from 'react-konva';
 import { useSpace } from '../api/workspace';
 import { DotGrid } from './DotGrid';
@@ -15,7 +16,10 @@ import { arrangeDrawing, type Drawing } from './pen/drawing';
 import { usePenGesture } from './pen/usePenGesture';
 import { textBox } from './pen/textStyle';
 import { naturalSize, screenPoint } from './pen/geometry';
-import { useContextGesture, wheel } from './pointer';
+import { useCanvasPointer, wheel } from './pointer';
+import { isPanHeld } from './shortcuts';
+import { label } from '../input/match';
+import { useInputs } from '../input/store';
 import { useSurface } from './useSurface';
 import { Composer } from '../comments/Composer';
 import { ThreadList } from '../comments/ThreadList';
@@ -25,6 +29,9 @@ import { PermissionAlert } from '../comments/PermissionAlert';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
 import '../comments/permissions.css';
+
+// Item movement and transform handles are fixed to the primary button.
+Konva.dragButtons = [0];
 
 type Pen = ReturnType<typeof usePenGesture>;
 function TextInput({ pen, t, view }: { pen: Pen; t?: Tile; view: View }) {
@@ -81,7 +88,7 @@ function Overlays({
     </>
   );
 }
-function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
+function Surface({ scene }: { scene: Scene }) {
   const setting = useBackgroundDraft((s) =>
     s.draft?.id === scene.work.id ? s.draft.setting : scene.work.background_json,
   );
@@ -90,7 +97,9 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
     fading = useSpace((s) => s.fading);
   const id = scene.work.id,
     tile = scene.items.find((t) => t.id === selected),
-    surface = useSurface(id, spaceHeld);
+    surface = useSurface(id);
+  const panHeld = useInputs(isPanHeld),
+    commentBinding = useInputs((s) => s.bindings.comment[0]);
   const { show } = usePen(),
     pen = usePenGesture(id, tile),
     { size, stage } = surface;
@@ -111,53 +120,35 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
       ),
     [scene.items, show, scene.agents, showNotes, scene.layers, preview],
   );
-  const gesture = useContextGesture(drawing.tiles),
-    list = useThreadList();
+  const list = useThreadList();
   const [media] = useState(() => new MediaSession());
-  const tap = useRef<{ x: number; y: number } | null>(null);
+  const pointer = useCanvasPointer(id, drawing.tiles, surface, list.show, () => media.closePage());
   return (
     <MediaContext.Provider value={media}>
       <div
         className={
           'surface ' +
           (fading ? 'fading ' : '') +
-          (spaceHeld ? 'space-pan ' : '') +
-          (surface.dragging ? 'dragging' : !spaceHeld && pen.active ? 'inking' : '')
+          (panHeld ? 'space-pan ' : '') +
+          (surface.dragging ? 'dragging' : !panHeld && pen.active ? 'inking' : '')
         }
-        onDoubleClick={(e) => {
-          const at = { x: e.clientX, y: e.clientY };
-          if (spaceHeld || (e.target as Element).closest('[data-media-overlay]')) return;
-          if (e.button === 0 && stage.current && !stage.current.getIntersection(at)) list.show(at);
-        }}
         onPointerDownCapture={(e) => {
           // The portaled model picker is outside the canvas DOM but inside its React tree.
           if (!e.currentTarget.contains(e.target as Node)) return;
-          if (surface.capturePan(e, spaceHeld)) return;
-          if ((e.target as Element).closest('[data-media-overlay]')) return;
-          if (e.button === 0 || e.button === 2) tap.current = { x: e.clientX, y: e.clientY };
-          gesture.down(e, stage.current);
-          if (!e.isPropagationStopped()) pen.down(e, stage.current);
+          pointer.down(e, () => pen.down(e, stage.current));
         }}
         onPointerMove={(e) => {
-          if (!surface.move(e) && !gesture.move(e)) pen.move(e);
-        }}
-        onPointerUpCapture={(e) => {
-          const start = tap.current;
-          tap.current = null;
-          if (start && Math.hypot(start.x - e.clientX, start.y - e.clientY) < 6) media.closePage();
+          if (!pointer.move(e)) pen.move(e);
         }}
         onPointerUp={(e) => {
-          gesture.up(e);
+          pointer.up(e);
           pen.up(e);
-          surface.end(e.pointerId);
         }}
-        onLostPointerCapture={(e) => surface.end(e.pointerId)}
-        onPointerCancel={() => {
-          tap.current = null;
+        onLostPointerCapture={(e) => pointer.cancel(e.pointerId)}
+        onPointerCancel={(e) => {
           setOperating(null);
-          gesture.cancel();
+          pointer.cancel(e.pointerId);
           pen.cancel();
-          surface.end();
         }}
         onDragOver={(e) => {
           e.preventDefault();
@@ -166,7 +157,7 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
         onDrop={surface.drop}
       >
         <DotGrid view={view} setting={setting} />
-        <Stage {...size} ref={stage} onPointerDown={surface.down} onWheel={wheel}>
+        <Stage {...size} ref={stage} onWheel={wheel}>
           <Layer>
             <CanvasTiles
               {...{ id, view, size, drawing, selected }}
@@ -178,7 +169,7 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
         </Stage>
         <MediaOverlay {...{ id, view, selected }} tiles={drawing.tiles} session={media} />
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>
-          把圖片拖進來，或按右鍵跟 agent 說話
+          把圖片拖進來{commentBinding && `，或${label(commentBinding)}跟 agent 說話`}
         </span>
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
@@ -195,10 +186,10 @@ function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
     </MediaContext.Provider>
   );
 }
-export function Canvas({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
+export function Canvas({ scene }: { scene: Scene }) {
   return (
     <PenProvider id={scene.work.id}>
-      <Surface key={scene.work.id} scene={scene} spaceHeld={spaceHeld} />
+      <Surface key={scene.work.id} scene={scene} />
     </PenProvider>
   );
 }

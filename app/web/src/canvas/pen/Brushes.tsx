@@ -9,7 +9,8 @@ import { fontPixels, fontRatio } from './textStyle';
 import { Swatches } from './Swatches';
 import { TextStyles } from './TextStyles';
 import { usePen } from './settings';
-import { canvasShortcuts } from '../shortcuts';
+import { bindingHint } from '../../input/match';
+import { useInputs } from '../../input/store';
 
 const tools = [
   ['pen', '自由畫', Brush],
@@ -43,6 +44,7 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
   const pen = usePen(),
     stroke = t.kind === 'stroke' ? strokeDataSchema.parse(t.data_json) : null;
   const [swatches] = useState(() => colors.map(([name, label]) => ({ label, value: token(name) })));
+  const deleteHint = useInputs((s) => bindingHint('delete', s.bindings));
   const toolsDisabled = t.locked || t.hidden || !pen.show;
   const text = stroke ? stroke.tool === 'text' : pen.tool === 'text';
   const height = naturalSize(parent ?? t).height;
@@ -95,7 +97,7 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
             icon={Trash2}
             className="pen-end danger"
             label="刪除"
-            title={`刪除（${canvasShortcuts().label('delete')}）`}
+            title={deleteHint ? `刪除（${deleteHint}）` : '刪除'}
             onClick={() => run(() => remove(id, t.id))}
           />
         ) : (

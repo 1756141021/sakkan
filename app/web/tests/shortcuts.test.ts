@@ -4,7 +4,10 @@ import { item, work } from '../src/api/fixtures';
 import { select, useSpace } from '../src/api/workspace';
 import { keyboardZoom, world, type Scene } from '../src/canvas/geometry';
 import { runItemAction } from '../src/canvas/itemExport';
-import { bindCanvasKeys, canvasShortcuts } from '../src/canvas/shortcuts';
+import { bindCanvasKeys, isPanHeld } from '../src/canvas/shortcuts';
+import { platformOf } from '../src/input/actions';
+import { availableKey, bindingHint, matchKey, type KeyEvent } from '../src/input/match';
+import { resolveBindings } from '../src/input/store';
 
 vi.mock('../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api/client')>()),
@@ -13,13 +16,35 @@ vi.mock('../src/api/client', async (importOriginal) => ({
 afterEach(() => vi.unstubAllGlobals());
 
 const plain = { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
+const codes: Record<string, string> = {
+  ' ': 'Space',
+  '=': 'Equal',
+  '+': 'Equal',
+  '-': 'Minus',
+  '−': 'Minus',
+  '0': 'Digit0',
+};
+const codeOf = (key: string) => (/^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : (codes[key] ?? key));
+function shortcutsFor(name: string) {
+  const platform = platformOf(name),
+    bindings = resolveBindings(undefined, platform);
+  return {
+    label: (id: Parameters<typeof bindingHint>[0]) => bindingHint(id, bindings, platform),
+    action(event: Omit<KeyEvent, 'code'> & { key: string; code?: string }) {
+      const e = { ...event, code: event.code ?? codeOf(event.key) };
+      // Pan is now a mouse binding with a held key, not a standalone shortcut.
+      if (availableKey(e, platform) && isPanHeld({ inputs: undefined, bindings, held: [e.code] })) return 'spacePan';
+      return matchKey(e, { platform, bindings });
+    },
+  };
+}
 
 it.each([
   ['MacIntel', true, '⌘Z'],
   ['Win32', false, 'Ctrl+Z'],
   ['Linux x86_64', false, 'Ctrl+Z'],
 ] as const)('%s uses its own undo and redo modifiers and accepts both deletion keys', (platform, mac, label) => {
-  const shortcuts = canvasShortcuts(platform);
+  const shortcuts = shortcutsFor(platform);
   const undo = { ...plain, key: 'z', ctrlKey: !mac, metaKey: mac };
   expect(shortcuts.label('undo')).toBe(label);
   expect(shortcuts.action(undo)).toBe('undo');
@@ -37,7 +62,7 @@ it.each([
   ['Win32', false, ['Ctrl+C', 'Ctrl+Shift+S', 'Shift+Alt+R', 'Ctrl+D']],
   ['Linux x86_64', false, ['Ctrl+C', 'Ctrl+Shift+S', 'Shift+Alt+R', 'Ctrl+D']],
 ] as const)('%s matches selected-item, pan, redo and zoom shortcuts with platform hints', (platform, mac, labels) => {
-  const shortcuts = canvasShortcuts(platform);
+  const shortcuts = shortcutsFor(platform);
   const mod = { ...plain, ctrlKey: !mac, metaKey: mac };
   const reveal = mac ? { ...mod, altKey: true } : { ...plain, altKey: true, shiftKey: true };
   const cases = [
@@ -99,7 +124,6 @@ function withTextareaKeys(run: (press: (event: { key: string } & Partial<typeof 
     vi.stubGlobal('navigator', { platform: 'Win32' });
     vi.stubGlobal('Element', Textarea);
     const unbind = bindCanvasKeys({
-      space: vi.fn(),
       escape: vi.fn(),
       action(action, repeat) {
         const { scene, selected } = useSpace.getState();
@@ -111,7 +135,9 @@ function withTextareaKeys(run: (press: (event: { key: string } & Partial<typeof 
     });
     try {
       await run((fields) => {
-        const key = Object.assign(new Event('keydown', { cancelable: true }), plain, fields);
+        const key = Object.assign(new Event('keydown', { cancelable: true }), plain, fields, {
+          code: codeOf(fields.key),
+        });
         Object.defineProperty(key, 'target', { value: textarea });
         document.dispatchEvent(key);
         return key.defaultPrevented;

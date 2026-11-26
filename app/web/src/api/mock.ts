@@ -163,7 +163,7 @@ export function asset(key: string, p: Record<string, string | number>) {
 }
 export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> {
   if (key === 'getSettings') return settings;
-  if (key === 'patchSettings') return (settings = rest.patchSettings.request.parse(input).body);
+  if (key === 'patchSettings') return (settings = { ...settings, ...rest.patchSettings.request.parse(input).body });
   if (key === 'listWorks')
     return works.filter((w) => Boolean(w.archived_at) === Boolean(rest.listWorks.request.parse(input).query?.archived));
   if (key === 'createWork') {

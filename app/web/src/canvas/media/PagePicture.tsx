@@ -7,7 +7,11 @@ import { titleOf, type Tile } from '../geometry';
 import { mediaKey, tileMedia } from './session';
 import { Picture, Pill } from './Picture';
 import { posterUrl, posterFrame } from './assets';
+import { actions, platformOf } from '../../input/actions';
+import { label } from '../../input/match';
 import type { MediaModule, PictureProps } from './frames';
+
+const openGesture = () => label(actions.openPage.defaults(platformOf())[0]);
 
 function PagePicture({ id, t, quality, scale, session }: PictureProps) {
   const [hover, setHover] = useState(false);
@@ -31,7 +35,7 @@ function PagePicture({ id, t, quality, scale, session }: PictureProps) {
           x={t.w - 8 / scale}
           y={8 / scale}
           scale={scale}
-          text={hover ? '雙擊操作' : markdown ? 'Markdown' : '網頁'}
+          text={hover ? `${openGesture()}操作` : markdown ? 'Markdown' : '網頁'}
           color={token('text-soft')}
           right
         />
@@ -88,7 +92,7 @@ function Placeholder({ t, scale, markdown }: { t: Tile; scale: number; markdown:
             </>
           )}
           {text(titleOf(t), 0, 13, token('text'))}
-          {text('雙擊開啟', 20, 11, token('text-faint'))}
+          {text(`${openGesture()}開啟`, 20, 11, token('text-faint'))}
         </Group>
       )}
     </>
