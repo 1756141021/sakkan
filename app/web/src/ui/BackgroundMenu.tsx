@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { AgentControls } from './HistoryMenu';
+import { InputMenu } from './InputMenu';
 import { useMenu } from './useMenu';
 import { Image, ImagePlus } from 'lucide-react';
 import { gridStyle, patternNames } from './gridStyle';
@@ -119,6 +120,15 @@ function Options({
   );
 }
 export function BackgroundMenu({ id, setting }: { id: string; setting: Background }) {
+  return (
+    <div className="view-controls">
+      <InputMenu />
+      <WorkViewControls key={id} id={id} setting={setting} />
+    </div>
+  );
+}
+
+function WorkViewControls({ id, setting }: { id: string; setting: Background }) {
   const { open, setOpen, area, button } = useMenu();
   const file = useRef<HTMLInputElement>(null);
   const zoom = useSpace((s) => Math.round(s.view.scale * 100));
@@ -132,7 +142,7 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
     run(flushBackground);
   }
   return (
-    <div className="view-controls">
+    <>
       <AgentControls id={id} />
       <div className="background-control" ref={area}>
         <button
@@ -194,6 +204,6 @@ export function BackgroundMenu({ id, setting }: { id: string; setting: Backgroun
         />
       </div>
       <Pill className="zoom">{zoom}%</Pill>
-    </div>
+    </>
   );
 }

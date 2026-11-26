@@ -18,7 +18,7 @@ export type KeyEvent = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'meta
 export type MouseInput = Pick<MouseEvent, 'button' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>;
 export type Location = 'blank' | 'item';
 type Options = { bindings?: Bindings; platform?: Platform; held?: readonly string[]; fixed?: boolean };
-const readModifiers = (e: Pick<MouseInput, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>): Modifiers => ({
+export const readModifiers = (e: Pick<MouseInput, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>): Modifiers => ({
   ctrl: e.ctrlKey,
   shift: e.shiftKey,
   alt: e.altKey,
@@ -181,7 +181,9 @@ const keyLabels: Record<string, string> = {
 function keyLabel(code: string, mac: boolean) {
   if (mac && code === 'Backspace') return '⌫';
   if (mac && code === 'Delete') return '⌦';
-  return keyLabels[code] ?? code.replace(/^(?:Key|Digit|Numpad)(?=[A-Z0-9]$)/, '');
+  const numpad = 'Numpad';
+  if (code.startsWith(numpad)) return `數字鍵盤 ${keyLabels[code] ?? code.slice(numpad.length)}`;
+  return keyLabels[code] ?? code.replace(/^(?:Key|Digit)(?=[A-Z0-9]$)/, '');
 }
 export function label(binding: InputBinding, platform = platformOf(), detail: 'full' | 'compact' = 'full'): string {
   const { ctrl, shift, alt, meta } = binding;

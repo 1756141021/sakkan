@@ -204,6 +204,20 @@ it.each([
   expect(label({ ...wheel, ctrl: platform === 'other', meta: platform === 'mac' }, platform)).toBe(wheelLabel);
 });
 
+it.each([
+  ['other', 'Ctrl+'],
+  ['mac', '⌘'],
+] as const)('distinguishes numpad labels from main keyboard labels on %s', (platform, prefix) => {
+  const bindings = resolveBindings(undefined, platform);
+  const mods = platform === 'mac' ? { meta: true } : { ctrl: true };
+  expect(label(key('Equal', mods), platform)).toBe(`${prefix}=`);
+  expect(label(key('NumpadAdd', mods), platform)).toBe(`${prefix}數字鍵盤 +`);
+  expect(bindingHint('zoomOut', bindings, platform)).toBe(`${prefix}−／${prefix}數字鍵盤 −`);
+  expect(bindingHint('zoomReset', bindings, platform)).toBe(`${prefix}0／${prefix}數字鍵盤 0`);
+  expect(label(key('Numpad7'), platform)).toBe('數字鍵盤 7');
+  expect(label(key('NumpadEnter'), platform)).toBe('數字鍵盤 Enter');
+});
+
 it('tracks a configured held key until release/blur and dispatches current shortcuts without rebinding listeners', () => {
   const doc = new EventTarget(),
     win = new EventTarget(),

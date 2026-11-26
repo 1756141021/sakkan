@@ -121,7 +121,6 @@ function withTextareaKeys(run: (press: (event: { key: string } & Partial<typeof 
     const textarea = new Textarea();
     vi.stubGlobal('document', document);
     vi.stubGlobal('window', new EventTarget());
-    vi.stubGlobal('navigator', { platform: 'Win32' });
     vi.stubGlobal('Element', Textarea);
     const unbind = bindCanvasKeys({
       escape: vi.fn(),

@@ -18,7 +18,6 @@ it.each([
   ['html', 'text/html', false, false],
   ['note', null, false, false],
 ] as const)('shows the applicable 儲存 controls on %s %s (can download: %s)', (kind, mime, downloadable, clipboard) => {
-  vi.stubGlobal('navigator', { platform: 'Win32' });
   const w = work('工程圖');
   const base = { ...item(w.id, 'a0'), kind };
   const v = mime && { ...version(base, 'a'.repeat(64), mime), downloadable };

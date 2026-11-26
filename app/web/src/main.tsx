@@ -91,7 +91,7 @@ function App() {
     <main>
       {scene && setting && <Backdrop id={scene.work.id} setting={setting} />}
       {scene && <Canvas key={scene.work.id} scene={scene} />}
-      {scene && setting && <BackgroundMenu key={`background:${scene.work.id}`} id={scene.work.id} setting={setting} />}
+      {scene && setting && <BackgroundMenu id={scene.work.id} setting={setting} />}
       <Works />
       <Toast />
     </main>

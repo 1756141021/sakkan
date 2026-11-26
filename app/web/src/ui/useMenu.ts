@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-export function useMenu() {
+export function useMenu(captureOutside = false) {
   const [open, setOpen] = useState(false),
     button = useRef<HTMLButtonElement>(null),
     area = useRef<HTMLDivElement>(null);
@@ -17,11 +17,11 @@ export function useMenu() {
       if (!area.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('keydown', escape, true);
-    document.addEventListener('pointerdown', outside);
+    document.addEventListener('pointerdown', outside, captureOutside);
     return () => {
       document.removeEventListener('keydown', escape, true);
-      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('pointerdown', outside, captureOutside);
     };
-  }, [open]);
+  }, [open, captureOutside]);
   return { open, setOpen, button, area };
 }
