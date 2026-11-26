@@ -25,7 +25,7 @@ type CommentPoint = () => { x: number; y: number } | undefined;
 function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   tool(
     'place_item',
-    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, or HTML media at world x,y. Supply media.path, media.url, media.base64 with mime, or media.html. HTML accepts csp_domains and design dimensions w/h. If both x and y are omitted, the item goes where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot to the right of existing items. Requires edit or full permission.',
+    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. If both x and y are omitted, the item goes where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot to the right of existing items. Requires edit or full permission.',
     {
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
@@ -57,7 +57,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   );
   tool(
     'add_version',
-    'Add raster image, SVG, animated image, MP4/WebM video, or HTML media to item_id and make it current. media may be path, url, base64 with mime, or HTML text; HTML may set csp_domains and w/h design dimensions. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission.',
+    'Add raster image, SVG, animated image, MP4/WebM video, HTML, or Markdown to item_id and make it current. media may be path, url, base64 with mime, HTML text or Markdown text; HTML and Markdown may set csp_domains and w/h design dimensions. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission.',
     {
       item_id: id,
       media: mediaInput,

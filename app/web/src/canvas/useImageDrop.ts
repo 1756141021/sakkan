@@ -1,4 +1,5 @@
 import { useEffect, type DragEvent, type RefObject } from 'react';
+import { isMarkdownFile, markdownMime } from '@sakkan/shared';
 import { run, upload, useSpace } from '../api/workspace';
 import { world, type Point } from './geometry';
 const known = new Map([
@@ -9,6 +10,7 @@ const known = new Map([
   ['htm', 'text/html'],
 ]);
 export function uploadMime({ name, type }: Pick<File, 'name' | 'type'>) {
+  if (isMarkdownFile(name, type)) return markdownMime;
   return (
     known.get(name.split('.').at(-1)?.toLowerCase() ?? '') ??
     (type.startsWith('image/') || [...known.values()].includes(type) ? type : '')

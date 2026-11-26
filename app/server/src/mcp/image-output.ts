@@ -63,7 +63,7 @@ export async function viewImage(
     kind,
     ...(kind === 'animated' ? { frames: meta.frames, frame: 0 } : {}),
   };
-  if (kind === 'video' || kind === 'html')
+  if (kind === 'video' || kind === 'html' || kind === 'markdown')
     return {
       content: row.poster_sha
         ? [text(caption), await imageContent(h, fileRecord(h, String(row.poster_sha)), maxSize, region)]

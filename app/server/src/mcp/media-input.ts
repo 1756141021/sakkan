@@ -2,6 +2,8 @@ import { createReadStream, lstatSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { basename, isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { isMarkdownFile, markdownMime } from '@sakkan/shared';
+import { invalidMarkdown, markdownTooLarge, maxMarkdownBytes } from '../blobs/markdown.js';
 import { download, maxBytes } from '../blobs/download.js';
 import { putFile, type MediaSource } from '../blobs/store.js';
 import { fail, localClock, type ImageName } from '../works/paths.js';
@@ -12,8 +14,9 @@ export const mediaInput = z
     z.strictObject({ url: z.url({ protocol: /^https?$/ }) }),
     z.strictObject({ base64: z.base64(), mime: z.string().min(1) }),
     z.strictObject({ html: z.string().min(1) }),
+    z.strictObject({ markdown: z.string() }),
   ])
-  .describe('Absolute file or page directory path, public URL, base64 with MIME, or HTML source.');
+  .describe('Absolute file or page directory path, public URL, base64 with MIME, HTML or Markdown source.');
 async function openSource(media: z.infer<typeof mediaInput>) {
   let source: MediaSource,
     name: ImageName = { kind: 'paste', clock: localClock() };
@@ -24,22 +27,32 @@ async function openSource(media: z.infer<typeof mediaInput>) {
     name = { kind: 'upload', original: basename(media.path) };
     source = info.isDirectory()
       ? { directory: media.path }
-      : { stream: createReadStream(media.path), filename: name.original };
+      : { stream: createReadStream(media.path), filename: name.original, sourcePath: media.path };
   } else if ('url' in media) {
+    const markdownUrl = isMarkdownFile(new URL(media.url).pathname);
     const file = await download(media.url);
-    source = { stream: file.stream, filename: file.name };
+    source = { stream: file.stream, filename: file.name, mime: markdownUrl ? markdownMime : file.mime };
     name = { kind: 'upload', original: file.name };
   } else if ('html' in media) source = { stream: Readable.from([Buffer.from(media.html)]), filename: 'index.html' };
-  else
+  else if ('markdown' in media) {
+    if (Buffer.byteLength(media.markdown) > maxMarkdownBytes) markdownTooLarge();
+    if (/\p{Surrogate}/u.test(media.markdown)) invalidMarkdown();
+    source = { stream: Readable.from([Buffer.from(media.markdown)]), filename: '', mime: markdownMime };
+  } else
     source = {
       stream: Readable.from([Buffer.from(media.base64, 'base64')]),
       filename: media.mime === 'text/html' ? 'index.html' : '',
+      mime: media.mime,
     };
   return { source, name };
 }
 export async function readLayerMedia(media: z.infer<typeof mediaInput>) {
   const { source } = await openSource(media);
   if (!('stream' in source)) fail(400, '這種媒體不能加圖層');
+  if (isMarkdownFile(source.filename, source.mime)) {
+    source.stream.destroy();
+    fail(400, '這種媒體不能加圖層');
+  }
   let bytes = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of source.stream) {
@@ -57,10 +70,10 @@ export async function importMedia(
   height?: number,
 ) {
   const { source, name } = await openSource(media);
-  const { file, meta } = await putFile(h, source, name, { w, h: height });
+  const { file, meta } = await putFile(h, source, name, { w, h: height, csp_domains: domains });
   return {
     file,
-    media_json: meta.mime === 'text/html' ? { csp_domains: domains ?? [] } : meta.media_json,
+    media_json: meta.media_json,
     width: meta.width,
     height: meta.height,
   };

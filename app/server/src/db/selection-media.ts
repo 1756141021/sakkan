@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mediaKind, type Selection } from '@sakkan/shared';
+import { markdownMime, markdownSource, mediaKind, type Selection } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { storedPath } from '../blobs/store.js';
 type Rect = NonNullable<Selection['norm_rect_json']>;
@@ -43,10 +43,12 @@ export function selectionMedia(h: WorkHandle, s: Selection) {
       return { ...media, time_sec: s.context_json?.time_sec };
     case 'animated':
       return { ...media, frame: s.context_json?.frame };
+    case 'markdown':
     case 'html':
       return {
-        ...media,
-        index_path: join(path, 'index.html'),
+        ...(kind === 'markdown'
+          ? { kind, mime: markdownMime, path: join(path, markdownSource) }
+          : { ...media, index_path: join(path, 'index.html') }),
         page_rect: n ? project(n, [0, 0, w, height]) : undefined,
       };
     case 'svg':

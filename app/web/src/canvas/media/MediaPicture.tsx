@@ -18,6 +18,7 @@ const modules: Record<ReturnType<typeof tileMedia>, MediaModule> = {
   animated: animatedMedia,
   video: videoMedia,
   html: pageMedia,
+  markdown: pageMedia,
 };
 export async function mediaFrame(source: FrameSource, session?: MediaSession | null): Promise<Frame | undefined> {
   if (!source.t.current_version) return undefined;

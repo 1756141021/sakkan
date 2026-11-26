@@ -1,7 +1,7 @@
 import { createReadStream, lstatSync, readdirSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { FastifyReply } from 'fastify';
-import { titleOf, versionSchema, type Item } from '@sakkan/shared';
+import { isMarkdown, markdownMime, markdownSource, titleOf, versionSchema, type Item } from '@sakkan/shared';
 import { filePath, fileRecord, storedPath } from '../blobs/store.js';
 import { decode, getItem } from '../db/records.js';
 import type { WorkHandle } from '../works/catalog.js';
@@ -12,7 +12,7 @@ function cleanStem(item: Item) {
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '')
     .replace(/\p{Surrogate}/gu, '\uFFFD')
     .trim()
-    .replace(/\.(?:a?png|jpe?g|webp|gif|avif|tiff?|svg|mp4|webm|html?)$/i, '');
+    .replace(/\.(?:a?png|jpe?g|webp|gif|avif|tiff?|svg|mp4|webm|html?|md|markdown)$/i, '');
   // Windows also reserves device names followed by a dot and another extension.
   const portable = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *\./i.test(cleaned) ? `_${cleaned}` : cleaned;
   return (
@@ -55,15 +55,20 @@ function currentOriginal(h: WorkHandle, id: string) {
   const type = lstatSync(path, { throwIfNoEntry: false });
   const page = file.mime === 'text/html';
   if (!(page ? type?.isDirectory() : type?.isFile())) fail(404, '找不到原檔');
+  if (page && isMarkdown(version.media_json)) {
+    const source = directPath(path, markdownSource);
+    if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) fail(404, '找不到 Markdown 原檔');
+    return { item, version, mime: markdownMime, bundle: false, path: source };
+  }
   const bundle = page && !singlePage(path);
-  return { item, version, file, bundle, path: page && !bundle ? directPath(path, 'index.html') : path };
+  return { item, version, mime: file.mime, bundle, path: page && !bundle ? directPath(path, 'index.html') : path };
 }
 export function downloadItem(h: WorkHandle, id: string, reply: FastifyReply) {
-  const { item, version, file, bundle, path } = currentOriginal(h, id);
+  const { item, version, mime, bundle, path } = currentOriginal(h, id);
   if (bundle) fail(400, '網頁資料夾請用在資料夾中顯示');
   const extension = extname(path);
   return reply
-    .type(file.mime)
+    .type(mime)
     .header('Content-Disposition', attachment(item, version.num, /^\.[a-z\d]+$/i.test(extension) ? extension : '.bin'))
     .header('Cache-Control', 'no-store')
     .header('Content-Security-Policy', "sandbox; default-src 'none'")

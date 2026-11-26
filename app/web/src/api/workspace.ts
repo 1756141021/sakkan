@@ -195,10 +195,10 @@ function receive(id: string, e: CanvasEvent) {
   }
   if (e.type === 'version.created') return run(() => reload(id));
   if (e.type === 'version.updated') {
-    const { item_id, id: version, poster_sha, media_json } = e.payload;
+    const { item_id, id: version, poster_sha, media_json, height } = e.payload;
     const items = scene.items.map((t) =>
       t.id === item_id && t.current_version_id === version && t.current_version
-        ? { ...t, current_version: { ...t.current_version, poster_sha, media_json } }
+        ? { ...t, current_version: { ...t.current_version, poster_sha, media_json, height } }
         : t,
     );
     set({ scene: { ...scene, items, seq: e.seq }, dirty: get().dirty + 1 });

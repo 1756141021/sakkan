@@ -1,9 +1,14 @@
-import { pageUrl } from '@sakkan/shared';
+import { isMarkdown, pageUrl } from '@sakkan/shared';
 import { setPoster } from '../blobs/store.js';
+import { setMarkdownHeight } from './markdown-height.js';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 
 export interface SnapshotBrowser {
-  capture(url: string, viewport: { width: number; height: number }): Promise<Buffer>;
+  capture(
+    url: string,
+    viewport: { width: number; height: number },
+    onMeasure?: (height: number) => void,
+  ): Promise<Buffer>;
   close(): Promise<void>;
 }
 type Job = { work: string; version: string };
@@ -88,7 +93,7 @@ export class SnapshotQueue {
   private async capture({ work, version }: Job) {
     const h = this.works.get(work);
     const row = h.db
-      .prepare("SELECT width,height FROM versions WHERE id=? AND mime='text/html' AND poster_sha IS NULL")
+      .prepare("SELECT width,height,media_json FROM versions WHERE id=? AND mime='text/html' AND poster_sha IS NULL")
       .get(version);
     if (!row) return;
     this.browser ??= await this.launch();
@@ -98,10 +103,18 @@ export class SnapshotQueue {
       return;
     }
     if (this.stopped) return;
-    const bytes = await this.browser.capture(pageUrl(this.origin, work, version), {
+    const url = pageUrl(this.origin, work, version);
+    const viewport = {
       width: Math.min(Number(row.width ?? 1280), 2048),
       height: Math.min(Number(row.height ?? 800), 2048),
-    });
+    };
+    const meta = row.media_json ? JSON.parse(String(row.media_json)) : null;
+    const bytes =
+      isMarkdown(meta) && meta.auto_height
+        ? await this.browser.capture(url, viewport, (height) => {
+            if (!this.stopped) setMarkdownHeight(h, version, height);
+          })
+        : await this.browser.capture(url, viewport);
     if (!this.stopped) await setPoster(h, version, bytes);
   }
 

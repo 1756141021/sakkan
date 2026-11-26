@@ -1,16 +1,25 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { launchLocalChrome } from '../platform/chrome.js';
+import type { Browser } from 'playwright-core';
 import type { SnapshotBrowser } from './queue.js';
 
 const readyTimeout = 10_000;
 
 export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefined> {
   const browser = await launchLocalChrome();
-  if (!browser) return;
+  if (browser) return snapshotBrowser(browser);
+}
+
+export function snapshotBrowser(browser: Browser, settle = () => delay(1000)): SnapshotBrowser {
   return {
     close: () => browser.close(),
-    async capture(url, viewport) {
-      const context = await browser.newContext({ viewport, acceptDownloads: false, serviceWorkers: 'block' });
+    async capture(url, viewport, onMeasure) {
+      // scrollHeight includes the viewport; start below the minimum card height to measure short documents too.
+      const context = await browser.newContext({
+        viewport: onMeasure ? { ...viewport, height: 1 } : viewport,
+        acceptDownloads: false,
+        serviceWorkers: 'block',
+      });
       try {
         const page = await context.newPage();
         let pageError: Error | undefined;
@@ -29,8 +38,16 @@ export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefin
           undefined,
           { timeout: Math.max(1, end - performance.now()) },
         );
-        await delay(1000);
+        await settle();
         if (pageError) throw pageError;
+        if (onMeasure) {
+          const height = Math.max(
+            200,
+            Math.min(4000, await page.evaluate(() => document.documentElement.scrollHeight)),
+          );
+          onMeasure(height);
+          await page.setViewportSize({ ...viewport, height });
+        }
         const png = await page.screenshot({ type: 'png', timeout: readyTimeout });
         if (pageError) throw pageError;
         return png;

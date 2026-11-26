@@ -2,6 +2,8 @@ import {
   titleOf,
   intersection,
   imageBackground,
+  isMarkdown,
+  isMarkdownFile,
   rest,
   workSchema,
   eventSchema,
@@ -355,15 +357,22 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
     case 'upload': {
       const { body } = rest.upload.request.parse(input);
       if (body.kind === 'url') throw Error('測試資料只接受圖片檔');
-      const { sha, width, height } = await storeImage(body.bytes, body.mime);
+      const markdown = isMarkdownFile(body.kind === 'file' ? body.name : '', body.mime);
+      const { sha, width, height } = markdown
+        ? { sha: await mediaDigest(body.bytes), width: 800, height: 1000 }
+        : await storeImage(body.bytes, body.mime);
       const n = item(id, 'a' + items.size.toString(36).padStart(8, '0'));
-      const v = version(n, sha, body.mime);
+      const v = version(n, sha, markdown ? 'text/html' : body.mime);
+      if (markdown) {
+        n.kind = 'html';
+        v.media_json = { format: 'markdown', csp_domains: [], auto_height: true };
+      }
       v.width = width;
       v.height = height;
-      n.w = Math.min(320, v.width);
-      n.h = (n.w * v.height) / v.width;
+      n.w = markdown ? width : Math.min(320, width);
+      n.h = (n.w * height) / width;
       n.current_version_id = v.id;
-      n.data_json.name = body.kind === 'file' ? body.name : '貼上圖片';
+      n.data_json.name = body.kind === 'file' ? body.name : markdown ? '貼上 Markdown' : '貼上圖片';
       items.set(n.id, n);
       versions.set(n.id, [v]);
       result = { item: n, version: v };
@@ -380,10 +389,13 @@ async function storeImage(body: Uint8Array, type = '') {
   const bitmap = await createImageBitmap(blob);
   const { width, height } = bitmap;
   bitmap.close();
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  const sha = Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');
+  const sha = await mediaDigest(bytes);
   if (!media.has(sha)) media.set(sha, URL.createObjectURL(blob));
   return { sha, width, height };
+}
+async function mediaDigest(body: Uint8Array) {
+  const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(body));
+  return Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');
 }
 function updatedWork(w: (typeof works)[number]) {
   w.updated_at = stamp();
@@ -408,6 +420,7 @@ function summary({ created_at: _, updated_at: __, archived_at: ___, work_id: ___
           height: v.height,
           poster_sha: v.poster_sha,
           media_json: v.media_json,
+          ...(isMarkdown(v.media_json) && { downloadable: true }),
           created_by: v.created_by,
         }
       : null,

@@ -15,9 +15,10 @@ const file = z.strictObject({
   source_version_id: id.optional(),
   at_sec: z.number().nonnegative().optional(),
 });
-const clipboard = file
-  .omit({ name: true })
-  .extend({ kind: z.literal('clipboard'), mime: z.string().regex(/^(?:(?:image|video)\/[\w.+-]+|text\/html)$/) });
+const clipboard = file.omit({ name: true }).extend({
+  kind: z.literal('clipboard'),
+  mime: z.string().regex(/^(?:(?:image|video)\/[\w.+-]+|text\/(?:html|markdown))$/),
+});
 export const multipartMediaFields = z.discriminatedUnion('kind', [
   file.omit({ bytes: true }),
   clipboard.omit({ bytes: true }),

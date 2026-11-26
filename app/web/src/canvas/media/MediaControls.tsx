@@ -27,7 +27,7 @@ export function MediaControls({
     if (!node || !t.current_version || inking) return;
     const start = (e: Konva.KonvaEventObject<MouseEvent>) => {
       if (e.evt.button !== 0 || e.target.name() === 'media-play') return;
-      if (kind === 'html') void session.openPage(key);
+      if (kind === 'html' || kind === 'markdown') void session.openPage(key);
       else {
         session.closePage();
         session.state.getState().videos.get(key)?.toggle();

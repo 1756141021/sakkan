@@ -4,10 +4,11 @@ import { type Readable } from 'node:stream';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
 import { stageFile } from './stage.js';
 import { singlePage, stagePage } from './pages.js';
+import { markdownMeta, markdownTooLarge, maxMarkdownBytes, stageMarkdown } from './markdown.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
-import { THUMB_SIZES, fileSchema, versionSchema, type FileRecord } from '@sakkan/shared';
+import { THUMB_SIZES, fileSchema, isMarkdownFile, versionSchema, type FileRecord } from '@sakkan/shared';
 import { insert, now, decode } from '../db/records.js';
 import { mutation } from '../db/events.js';
 import { directPath, diskName, fail, localClock, type ImageName } from '../works/paths.js';
@@ -56,44 +57,62 @@ export async function cleanScreenshot(input: Buffer) {
 }
 export type PendingFiles = Map<string, string>;
 type Staged = Awaited<ReturnType<typeof stageFile>>;
+type SourceDetails = { filename: string; mime?: string; sourcePath?: string };
 export type MediaSource =
-  { stream: Readable; filename: string } | { directory: string } | { staged: Staged; filename: string };
-export async function stageUpload(h: WorkHandle, stream: Readable) {
+  ({ stream: Readable } & SourceDetails) | { directory: string } | ({ staged: Staged } & SourceDetails);
+type Design = { w?: number; h?: number; csp_domains?: string[] };
+export async function stageUpload(h: WorkHandle, stream: Readable, markdown = false) {
   const path = tempPath(join(h.dir, 'upload'));
   try {
-    return await stageFile(stream, path, maxVideoBytes);
+    return markdown
+      ? await stageFile(stream, path, maxMarkdownBytes, markdownTooLarge)
+      : await stageFile(stream, path, maxVideoBytes);
   } catch (e) {
     rmSync(path, { force: true });
     throw e;
   }
 }
-async function storeMedia(h: WorkHandle, input: MediaSource, name: ImageName, design?: { w?: number; h?: number }) {
-  let staged =
+async function storeMedia(h: WorkHandle, input: MediaSource, name: ImageName, design?: Design) {
+  const markdown = !('directory' in input) && isMarkdownFile(input.filename, input.mime);
+  const staged =
     'directory' in input
       ? await stagePage(h.dir, input.directory)
       : 'staged' in input
         ? input.staged
-        : await stageUpload(h, input.stream);
+        : await stageUpload(h, input.stream, markdown);
+  let stored = staged;
   try {
-    const meta: DetectedMedia =
-      'directory' in input
-        ? { mime: 'text/html', width: 1280, height: 800, media_json: { csp_domains: [] } }
-        : await inspectMediaFile(staged.path, input.filename);
-    const page = meta.mime === 'text/html';
-    if (page) {
-      if (!('directory' in input)) staged = singlePage(h.dir, staged);
-      meta.width = design?.w ?? 1280;
-      meta.height = design?.h ?? 800;
-      name = { kind: 'page', clock: localClock() };
+    let meta: DetectedMedia;
+    if (markdown) {
+      const { bundle, domains } = await stageMarkdown(h.dir, staged, input.sourcePath, design?.csp_domains);
+      stored = bundle;
+      meta = markdownMeta(
+        Math.max(1, Math.round(design?.w ?? 800)),
+        design?.h === undefined ? undefined : Math.max(1, Math.round(design.h)),
+        domains,
+      );
+    } else {
+      meta =
+        'directory' in input
+          ? { mime: 'text/html', width: 1280, height: 800, media_json: { csp_domains: [] } }
+          : await inspectMediaFile(staged.path, input.filename);
+      if (meta.mime === 'text/html') {
+        if (!('directory' in input)) stored = singlePage(h.dir, staged);
+        meta.width = design?.w ?? 1280;
+        meta.height = design?.h ?? 800;
+        meta.media_json = { csp_domains: design?.csp_domains ?? [] };
+      }
     }
+    if (meta.mime === 'text/html') name = { kind: 'page', clock: localClock() };
     const ext =
       Object.values(formats).find(([mime]) => mime === meta.mime)?.[1] ??
       { 'video/mp4': 'mp4', 'video/webm': 'webm', 'image/svg+xml': 'svg', 'text/html': '' }[meta.mime] ??
       fail(400, '格式無效');
-    const file = commitFile(h, staged, { ...meta, ext }, name, (dest) => renameSync(staged.path, dest));
+    const file = commitFile(h, stored, { ...meta, ext }, name, (dest) => renameSync(stored.path, dest));
     return { file, meta };
   } finally {
-    rmSync(staged.path, { recursive: true, force: true });
+    rmSync(stored.path, { recursive: true, force: true });
+    if (staged !== stored) rmSync(staged.path, { force: true });
   }
 }
 // Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
@@ -101,7 +120,7 @@ export function putFile(
   h: WorkHandle,
   source: MediaSource,
   name: ImageName,
-  design?: { w?: number; h?: number },
+  design?: Design,
 ): ReturnType<typeof storeMedia>;
 export function putFile(h: WorkHandle, buffer: Uint8Array, name: ImageName): Promise<FileRecord>;
 export function putFile(
@@ -115,7 +134,7 @@ export function putFile(
   h: WorkHandle,
   buffer: Uint8Array | MediaSource,
   name: ImageName,
-  meta?: ImageMetadata | { w?: number; h?: number },
+  meta?: ImageMetadata | Design,
   pending?: PendingFiles,
 ) {
   if (!(buffer instanceof Uint8Array)) return storeMedia(h, buffer, name, meta && !('mime' in meta) ? meta : undefined);

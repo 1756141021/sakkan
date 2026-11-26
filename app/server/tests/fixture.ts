@@ -37,11 +37,18 @@ async function fixture() {
     expect(res.statusCode, res.body).toBe(200);
     return rest[name].response.parse(res.json()) as ReturnType<(typeof rest)[K]['response']['parse']>;
   }
-  async function upload(id: string, bytes: Buffer, name: string, kind = 'file', fields: Record<string, string> = {}) {
+  async function upload(
+    id: string,
+    bytes: Buffer,
+    name: string,
+    kind = 'file',
+    fields: Record<string, string> = {},
+    mime = 'image/png',
+  ) {
     const boundary = 'sakkan-boundary-5468329';
     const payload = Buffer.concat([
       Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\n${kind}\r\n--${boundary}\r\nContent-Disposition: form-data; name="bytes"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`,
+        `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\n${kind}\r\n--${boundary}\r\nContent-Disposition: form-data; name="bytes"; filename="${name}"\r\nContent-Type: ${mime}\r\n\r\n`,
       ),
       bytes,
       ...Object.entries(fields).map(([key, value]) =>

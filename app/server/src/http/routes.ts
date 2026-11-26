@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync, createReadStream } from 'node:fs';
-import { imageBackground, rest } from '@sakkan/shared';
+import { imageBackground, isMarkdown, rest } from '@sakkan/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
@@ -36,8 +36,11 @@ function snapshot(h: WorkHandle) {
     .map((row) => {
       const { current_version_json, page_path, ...item } = decode(row);
       if (typeof page_path === 'string') {
-        if (!downloadable.has(page_path)) downloadable.set(page_path, downloadablePage(h, page_path));
-        current_version_json.downloadable = downloadable.get(page_path);
+        if (isMarkdown(current_version_json.media_json)) current_version_json.downloadable = true;
+        else {
+          if (!downloadable.has(page_path)) downloadable.set(page_path, downloadablePage(h, page_path));
+          current_version_json.downloadable = downloadable.get(page_path);
+        }
       }
       return { ...item, current_version: current_version_json };
     });
