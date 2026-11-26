@@ -111,11 +111,16 @@ async function call<K extends Endpoint>(key: K, input: RequestOf<K>, keepalive: 
 async function parseResponse<K extends Endpoint>(key: K, response: Response): Promise<ResponseOf<K>> {
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
+    const batch =
+      response.status === 409 && (key === 'moveItems' || key === 'archiveItems')
+        ? rest.moveItems.errors[409].safeParse(detail)
+        : null;
     throw new ApiError(
       detail.reason ??
         (response.status === 409 ? '資料已變更，請重新操作' : (detail.message ?? `請求失敗（${response.status}）`)),
       response.status,
       detail.conflict_id,
+      batch?.success ? batch.data.latest : undefined,
     );
   }
   return rest[key].response.parse(await response.json()) as ResponseOf<K>;

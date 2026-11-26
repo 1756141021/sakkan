@@ -13,6 +13,7 @@ export function Selection({
   accent,
   white,
   snap,
+  handles = true,
 }: {
   shape: RefObject<Konva.Rect | null>;
   t: Tile;
@@ -20,6 +21,7 @@ export function Selection({
   accent: string;
   white: string;
   snap?: CanvasSnap;
+  handles?: boolean;
 }) {
   const tr = useRef<Konva.Transformer>(null);
   const event = useRef<MouseEvent | TouchEvent>(null);
@@ -33,7 +35,8 @@ export function Selection({
   return (
     <Transformer
       ref={tr}
-      resizeEnabled={!t.locked}
+      listening={handles}
+      resizeEnabled={handles && !t.locked}
       rotateEnabled={false}
       flipEnabled={false}
       ignoreStroke

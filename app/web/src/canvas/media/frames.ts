@@ -22,7 +22,7 @@ export interface MediaModule {
 export function selectionMedia(
   items: Pick<Tile, 'id' | 'current_version_id' | 'current_version'>[],
   frames: ReadonlyMap<string, Pick<Frame, 'context'> | undefined>,
-  mark: Pick<Mark, 'kind' | 'item_id'>,
+  mark: Pick<Mark, 'kind' | 'item_id' | 'group'>,
 ) {
   const images = items.flatMap((item) =>
     item.current_version_id &&
@@ -31,8 +31,8 @@ export function selectionMedia(
       ? [{ item_id: item.id, version_id: item.current_version_id }]
       : [],
   );
-  const context = frames.get(mark.item_id ?? (images.length === 1 ? images[0].item_id : ''))?.context;
-  return { images, ...(context && { context }) };
+  const media = frames.get(mark.item_id ?? (images.length === 1 ? images[0].item_id : ''))?.context;
+  return { images, ...((media || mark.group) && { context: { ...media, ...(mark.group && { group: mark.group }) } }) };
 }
 export function freezeFields(version: string, context?: Frame['context']) {
   return { source_version_id: version, ...(context?.time_sec === undefined ? {} : { at_sec: context.time_sec }) };

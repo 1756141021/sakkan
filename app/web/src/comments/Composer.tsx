@@ -15,6 +15,7 @@ import { Floating } from './Floating';
 import { sendDraft } from './sendDraft';
 import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Size } from './model';
 import { MarkBox } from './SelectionMark';
+import { markTags } from './groupMarks';
 import { editDraft, useComments } from './state';
 function currentMark(mark: Mark, items: Tile[]) {
   const tile = mark.kind === 'element' && items.find((t) => t.id === mark.item_id);
@@ -87,17 +88,18 @@ export function Composer({
                   </PanelHandle>
                   {marks.length > 0 && (
                     <div className="comment-tags">
-                      {marks.map((m, i) => (
-                        <span key={i}>
-                          {deletedMark(m, scene.items) ? (
-                            <del>#{i + 1} 這張圖已刪除</del>
-                          ) : (
-                            selectionLabel(
-                              i + 1,
-                              m.kind,
-                              owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
-                            )
-                          )}
+                      {markTags(marks).map(({ mark: m, from, label }) => (
+                        <span key={from}>
+                          {label ??
+                            (deletedMark(m, scene.items) ? (
+                              <del>#{from} 這張圖已刪除</del>
+                            ) : (
+                              selectionLabel(
+                                from,
+                                m.kind,
+                                owner(m, artwork.tiles) ?? scene.items.find((t) => t.id === m.item_id),
+                              )
+                            ))}
                         </span>
                       ))}
                     </div>

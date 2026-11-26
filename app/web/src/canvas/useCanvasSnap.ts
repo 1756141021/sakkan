@@ -20,7 +20,13 @@ import {
 } from './snap';
 
 const empty: SnapMarks = { guides: [], gaps: [] };
-type Gesture = { id: string; candidates: SnapCandidates; pointer?: MouseEvent; paused: boolean };
+type Gesture = {
+  id: string;
+  candidates: SnapCandidates;
+  pointer?: MouseEvent;
+  paused: boolean;
+  refresh?: (e: MouseEvent) => void;
+};
 
 export function useCanvasSnap(tiles: Tile[], size: Size) {
   const latest = useRef({ tiles, size });
@@ -39,7 +45,7 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
     };
     return {
       marks,
-      begin(id: string) {
+      begin(id: string, exclude?: ReadonlySet<string>, refresh?: Gesture['refresh']) {
         const view = useSpace.getState().view,
           { scale } = view;
         const { tiles, size } = latest.current;
@@ -47,11 +53,17 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
         gesture = {
           id,
           paused: false,
-          candidates: snapCandidates(tiles, id, {
-            ...world({ x: -SNAP_MARGIN, y: -SNAP_MARGIN }, view),
-            w: (size.width + SNAP_MARGIN * 2) / scale,
-            h: (size.height + SNAP_MARGIN * 2) / scale,
-          }),
+          refresh,
+          candidates: snapCandidates(
+            tiles,
+            id,
+            {
+              ...world({ x: -SNAP_MARGIN, y: -SNAP_MARGIN }, view),
+              w: (size.width + SNAP_MARGIN * 2) / scale,
+              h: (size.height + SNAP_MARGIN * 2) / scale,
+            },
+            exclude,
+          ),
         };
       },
       apply(id: string, box: ResizeBox, event: MouseEvent | TouchEvent, handle?: Handle, min?: number): ResizeBox {
@@ -83,18 +95,18 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
         if (!gesture || gesture.paused === snapPaused(e)) return;
         const pointer = gesture.pointer;
         if (!pointer) return;
-        // Reuse Konva's pointer-to-box calculation, even if the mouse has not moved.
-        window.dispatchEvent(
-          new MouseEvent('mousemove', {
-            clientX: pointer.clientX,
-            clientY: pointer.clientY,
-            buttons: pointer.buttons,
-            ctrlKey: e.ctrlKey,
-            metaKey: e.metaKey,
-            shiftKey: e.shiftKey,
-            altKey: e.altKey,
-          }),
-        );
+        const next = new MouseEvent('mousemove', {
+          clientX: pointer.clientX,
+          clientY: pointer.clientY,
+          buttons: pointer.buttons,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+        });
+        // Reuse the gesture's pointer-to-box calculation, even if the mouse has not moved.
+        if (gesture.refresh) gesture.refresh(next);
+        else window.dispatchEvent(next);
       },
     };
   });

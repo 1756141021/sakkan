@@ -1,10 +1,16 @@
 import { intersection } from '@sakkan/shared';
 import type { Agent, Selection, Session, ThreadSummary } from '@sakkan/shared';
+import { byUpperLeft } from '../canvas/groupGeometry';
 import { mediaTile } from '../canvas/media/session';
 import { resolution, titleOf, type Point, type Tile, type View } from '../canvas/geometry';
 
 export type Rect = Selection['world_rect_json'];
-export type Mark = { kind: 'area' | 'element'; item_id?: string; world_rect_json: Rect };
+export type Mark = {
+  kind: 'area' | 'element';
+  item_id?: string;
+  world_rect_json: Rect;
+  group?: { id: string; name: string };
+};
 export type Target = { agentId: string | null; sessionId: string | null };
 export type Size = { width: number; height: number };
 export const remainingText = (current: string, sent: string) =>
@@ -20,11 +26,11 @@ export { bounds } from '@sakkan/shared';
 export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
   const hits = tiles.flatMap((t) => {
     const hit = mediaTile(t) && intersection(t, area);
-    return hit ? [{ hit, t }] : [];
+    return hit ? [{ hit, box: hit.outer, t }] : [];
   });
   return hits.length
     ? hits
-        .sort((a, b) => a.hit.outer.y - b.hit.outer.y || a.hit.outer.x - b.hit.outer.x || a.t.id.localeCompare(b.t.id))
+        .sort((a, b) => byUpperLeft(a, b) || a.t.id.localeCompare(b.t.id))
         .map(({ hit, t }) => ({ kind: hit.whole ? 'element' : 'area', item_id: t.id, world_rect_json: hit.world }))
     : [{ kind: 'area', world_rect_json: area }];
 }

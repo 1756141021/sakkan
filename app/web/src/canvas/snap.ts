@@ -51,10 +51,10 @@ function lanes(boxes: Box[], axis: Axis): Lane[] {
   return lanes;
 }
 
-export function snapCandidates(tiles: readonly TileBox[], self: string, viewport: Box) {
+export function snapCandidates(tiles: readonly TileBox[], self: string, viewport: Box, exclude?: ReadonlySet<string>) {
   const boxes: Box[] = [];
   for (const t of tiles) {
-    if (t.id === self || t.hidden || t.kind === 'stroke' || t.kind === 'group') continue;
+    if (t.id === self || exclude?.has(t.id) || t.hidden || t.kind === 'stroke' || t.kind === 'group') continue;
     const b = bounds(t);
     if (axes.every((axis) => b[axis] <= end(viewport, axis) && end(b, axis) >= viewport[axis])) boxes.push(b);
   }

@@ -73,6 +73,11 @@ export const actions = {
   zoomReset: viewKey('回到 100%', (p) => [key('Digit0', primary(p)), key('Numpad0', primary(p))]),
   toggleGridSnap: viewKey('切換點格吸附', (p) => [key('Quote', primary(p))]),
   threadList: view('叫出對話清單', ['double'], 'blank', () => [mouse('left', 'double')]),
+  marquee: action('物件', '同時選好幾個', ['drag'], 'blank', () => [mouse('left', 'drag', { shift: true })]),
+  toggleSelection: action('物件', '加進或拿出選取', ['click'], 'item', () => [mouse('left', 'click', { shift: true })]),
+  createGroup: itemKey('分組', (p) => [key('KeyG', primary(p))]),
+  ungroup: itemKey('解散', (p) => [key('KeyG', { ...primary(p), shift: true })]),
+  arrangeGroup: itemKey('排整齊', () => []),
   duplicate: itemKey('複製一份', (p) => [key('KeyD', primary(p))]),
   delete: action('物件', '刪除', ['key', 'click'], 'item', () => [
     key('Delete'),

@@ -7,6 +7,7 @@ import { commentEvent } from './commentEvents';
 import { switchCommentWork, useComments } from '../comments/state';
 import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
+import { itemTree } from '../canvas/groupGeometry';
 import type { ActionId } from '../input/actions';
 import { reportFailure } from '../debugReport';
 
@@ -22,6 +23,8 @@ interface State {
   active: WorkSummary[];
   archived: WorkSummary[];
   selected: string | null;
+  multi: string[];
+  groupEdit: string | null;
   selectAt: Point | null;
   view: View;
   notice: Notice | null;
@@ -33,6 +36,8 @@ export const useSpace = create<State>(() => ({
   active: [],
   archived: [],
   selected: null,
+  multi: [],
+  groupEdit: null,
   selectAt: null,
   view: initialView,
   notice: null,
@@ -64,7 +69,26 @@ function failureToast(text: string) {
 export const run = (fn: () => Promise<unknown>) => {
   void fn().catch((e) => failureToast(e instanceof Error ? e.message : '操作失敗'));
 };
-export const select = (id: string | null, at?: Point) => set({ selected: id, selectAt: at ?? null });
+export const select = (id: string | null, at?: Point) =>
+  set({ selected: id, multi: [], groupEdit: null, selectAt: at ?? null });
+export function selectMany(ids: string[], at?: Point) {
+  if (ids.length < 2) select(ids[0] ?? null, at);
+  else set({ selected: null, multi: ids, groupEdit: null, selectAt: null });
+}
+export const selectedIds = ({ selected, multi }: Pick<State, 'selected' | 'multi'> = get()) =>
+  selected ? [selected] : multi;
+export function toggleSelected(id: string, at: Point) {
+  const { scene } = get();
+  if (!scene) return;
+  const tree = itemTree(scene.items);
+  const t = tree.index.get(id);
+  if (!t) return;
+  const ids = selectedIds();
+  // The most recently added item takes precedence over overlapping ancestors/descendants.
+  const related = new Set([id, ...Array.from(tree.ancestors(t), (p) => p.id), ...tree.descendants(t).map((p) => p.id)]);
+  const next = ids.includes(id) ? ids.filter((i) => i !== id) : [...ids.filter((i) => !related.has(i)), id];
+  selectMany(next, at);
+}
 export function setCapture(fn: (() => string) | null) {
   capture = fn;
 }
@@ -123,24 +147,40 @@ export function applyThread(t: Thread) {
   );
   set({ scene: { ...scene, threads } });
 }
-function applyItem(t: Item) {
-  const scene = get().scene;
-  if (!scene || scene.work.id !== t.work_id) return;
-  const { work_id, created_at, updated_at, archived_at, ...row } = t;
-  const old = scene.items.find((i) => i.id === t.id);
-  if (old && old.rev > row.rev) return;
-  const items = scene.items.filter((i) => i.id !== t.id);
-  if (!archived_at)
-    items.push({
-      ...row,
-      current_version: old?.current_version_id === row.current_version_id ? old.current_version : null,
-    });
-  set({
-    scene: { ...scene, items },
-    dirty: get().dirty + 1,
-    selected: archived_at && get().selected === t.id ? null : get().selected,
-  });
+function liveSelection(items: TileSummary[]) {
+  const { selected, multi, groupEdit } = get();
+  const ids = new Set(items.map((t) => t.id));
+  const next = multi.filter((id) => ids.has(id));
+  return {
+    selected: next.length === 1 ? next[0] : selected && ids.has(selected) ? selected : null,
+    multi: next.length > 1 ? (next.length === multi.length ? multi : next) : multi.length ? [] : multi,
+    groupEdit: groupEdit && ids.has(groupEdit) ? groupEdit : null,
+  };
 }
+type TileSummary = Scene['items'][number];
+export function applyItems(rows: readonly Item[]) {
+  const scene = get().scene;
+  if (!scene || !rows.length) return;
+  const byId = new Map(scene.items.map((t) => [t.id, t]));
+  let changed = false;
+  for (const t of rows) {
+    if (t.work_id !== scene.work.id) continue;
+    const { work_id, created_at, updated_at, archived_at, ...row } = t;
+    const old = byId.get(t.id);
+    if (old && old.rev > row.rev) continue;
+    changed = true;
+    if (archived_at) byId.delete(t.id);
+    else
+      byId.set(t.id, {
+        ...row,
+        current_version: old?.current_version_id === row.current_version_id ? old.current_version : null,
+      });
+  }
+  if (!changed) return;
+  const items = [...byId.values()];
+  set({ scene: { ...scene, items }, dirty: get().dirty + 1, ...liveSelection(items) });
+}
+const applyItem = (t: Item) => applyItems([t]);
 let pendingReload: { id: string; events: CanvasEvent[]; done: Promise<void> } | undefined;
 function reload(id: string): Promise<void> {
   if (pendingReload?.id === id) return pendingReload.done;
@@ -155,7 +195,7 @@ function reload(id: string): Promise<void> {
       set({
         scene: s,
         dirty: get().dirty + 1,
-        selected: s.items.some((t) => t.id === get().selected) ? get().selected : null,
+        ...liveSelection(s.items),
       });
     } finally {
       if (pendingReload === pending) {
@@ -251,7 +291,16 @@ export async function openWork(id: string) {
     pendingReload = undefined;
     switchCommentWork(id);
     openAgentView(id);
-    set({ scene, selected: null, view: scene.work.viewport_json ?? initialView, fading: false, dirty: 0 });
+    set({
+      scene,
+      selected: null,
+      multi: [],
+      groupEdit: null,
+      selectAt: null,
+      view: scene.work.viewport_json ?? initialView,
+      fading: false,
+      dirty: 0,
+    });
     stopEvents = events(id, scene.seq, (e) => receive(id, e));
     await lists();
   } finally {

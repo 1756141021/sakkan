@@ -7,6 +7,8 @@ import { MediaControls, MediaFlash } from './media/MediaControls';
 import { patch, run, useSpace } from '../api/workspace';
 import { token } from '../ui/components';
 import { opacityOf, resolution, world, type Tile } from './geometry';
+import { clickDistance } from '../input/match';
+import type { CanvasMovement } from './useCanvasMovement';
 import type { CanvasSnap } from './useCanvasSnap';
 import { Selection } from './Selection';
 import { AgentBadge } from './AgentBadge';
@@ -45,6 +47,8 @@ interface TileProps {
   id: string;
   scale: number;
   selected: boolean;
+  outlined?: boolean;
+  movement?: CanvasMovement;
   agents: Agent[];
   badges?: Tile[];
   onScreen?: boolean;
@@ -65,6 +69,8 @@ export const TileNode = memo(function TileNode({
   id,
   scale,
   selected,
+  outlined,
+  movement,
   captureImage,
   mediaVisible = false,
   animateMedia = false,
@@ -123,27 +129,28 @@ export const TileNode = memo(function TileNode({
         y={t.y}
         rotation={t.rotation}
         opacity={opacityOf(t)}
-        draggable={!t.locked && !inking && !active && captureImage === undefined}
+        draggable={!!movement && !t.locked && !inking && !active && captureImage === undefined}
+        dragDistance={clickDistance}
         dragBoundFunc={
-          snap &&
+          movement &&
           ((at, e) => {
             const view = useSpace.getState().view;
-            const box = snap.apply(t.id, { ...world(at, view), w: t.w, h: t.h, rotation: t.rotation }, e);
+            const box = movement.update(t.id, world(at, view), e);
             return { x: box.x * view.scale + view.x, y: box.y * view.scale + view.y };
           })
         }
         onDragMove={syncPosition}
         onDragStart={(e) => {
-          snap?.begin(t.id);
-          operating?.(t.id);
           e.cancelBubble = true;
+          if (!movement?.begin(t)) e.target.stopDrag();
         }}
         onDragEnd={(e) => {
-          snap?.end(t.id);
-          operating?.(null);
           e.cancelBubble = true;
+          if (e.evt?.type === 'touchcancel') movement?.cancel(t.id);
+          else movement?.end(t.id);
+          // Restore the last rendered position. The movement preview owns positions while saving.
+          e.target.position(t);
           syncPosition();
-          run(() => patch(id, t.id, { x: e.target.x(), y: e.target.y(), rev: t.rev }));
         }}
       >
         <Rect
@@ -195,8 +202,16 @@ export const TileNode = memo(function TileNode({
         ) : null}
       </Group>
       {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
-      {selected && !active && (
-        <Selection shape={shape} t={t} scale={scale} accent={palette.accent} white={palette.white} snap={snap} />
+      {(selected || outlined) && !active && (
+        <Selection
+          shape={shape}
+          t={t}
+          scale={scale}
+          accent={palette.accent}
+          white={palette.white}
+          snap={snap}
+          handles={selected}
+        />
       )}
     </>
   );

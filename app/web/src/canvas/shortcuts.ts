@@ -4,7 +4,8 @@ import { useInputs } from '../input/store';
 
 export type ItemAction = 'clipboard' | 'download' | 'reveal' | 'duplicate' | 'delete';
 export type ZoomAction = 'zoomIn' | 'zoomOut' | 'zoomReset';
-type KeyboardAction = ItemAction | ZoomAction | 'undo' | 'redo' | 'toggleGridSnap';
+export type GroupAction = 'createGroup' | 'ungroup' | 'arrangeGroup';
+type KeyboardAction = ItemAction | ZoomAction | GroupAction | 'undo' | 'redo' | 'toggleGridSnap';
 export function bindCanvasKeys({
   action,
   escape,

@@ -40,7 +40,7 @@ it.each(['other', 'mac'] as const)(
   'matches every default on %s, including index and scope for fixed actions',
   (platform) => {
     const bindings = resolveBindings(undefined, platform);
-    expect(actionIds).toHaveLength(29);
+    expect(actionIds).toHaveLength(34);
     for (const id of actionIds) {
       const action = actions[id];
       for (const b of action.defaults(platform)) {

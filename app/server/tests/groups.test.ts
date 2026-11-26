@@ -4,6 +4,8 @@ import type { Item, RequestOf } from '@sakkan/shared';
 import { test, type TestEnv } from './fixture.js';
 import { getItem } from '../src/db/records.js';
 import { latest, replay } from '../src/db/events.js';
+import { arrangeGroup } from '../src/db/layout.js';
+import { operating } from '../src/db/runtime.js';
 
 async function work(f: TestEnv) {
   const { id } = await f.success('createWork', {}, {});
@@ -199,29 +201,37 @@ for (const n of [1, 4, 5]) {
     const p = { id, group_id: g.id };
     const count = (await history()).length;
     const result = await f.success('arrangeGroup', p);
-    const start = n === 1 ? -14 : -24;
+    const start = n === 1 ? 10 : 0;
     const positions =
       n === 1
-        ? [[start, -14]]
+        ? [[start, 10]]
         : n === 4
           ? [
-              [start, -14],
-              [20, -14],
-              [start, 110],
-              [10, 110],
+              [start, 10],
+              [44, 10],
+              [start, 134],
+              [34, 134],
             ]
           : [
-              [start, -14],
-              [20, -14],
-              [104, -14],
-              [start, 110],
-              [15, 110],
+              [start, 10],
+              [44, 10],
+              [128, 10],
+              [start, 134],
+              [39, 134],
             ];
     expect(result.map(({ id, x, y, w, h }) => [id, x, y, w, h])).toEqual(
       items.map(({ id, w, h }, i) => [id, ...positions[i]!, w, h]),
     );
-    expect(read(g)).toMatchObject({ x: start - 24, y: -38 });
+    const arrangedFrame = rect(read(g));
+    expect(arrangedFrame.slice(0, 2)).toEqual([g.x, g.y]);
     expect((await history()).length).toBe(count + 1);
+    const again = await f.success('arrangeGroup', p);
+    expect(again.map(rect)).toEqual(result.map(rect));
+    expect(again.map((item) => item.id)).toEqual(result.map((item) => item.id));
+    expect(rect(read(g))).toEqual(arrangedFrame);
+    await f.success('undo', { id });
+    expect(items.map((item) => rect(read(item)))).toEqual(result.map(rect));
+    expect(rect(read(g))).toEqual(arrangedFrame);
     await f.success('undo', { id });
     expect(items.map((item) => rect(read(item)))).toEqual(items.map(rect));
     expect(rect(read(g))).toEqual(rect(g));
@@ -275,32 +285,69 @@ test('moving the last member out of nested groups archives the chain and undo re
 test('arrange spaces rotated members by their outer bounds', async ({ f }) => {
   const { id, read, tile, group } = await work(f);
   const rotated = await tile({ x: 50, y: 20, w: 60, h: 40, rotation: 90 });
-  const flat = await tile({ x: 100, y: 20, w: 30, h: 30 });
+  // The leftmost bound belongs to the second member in reading order.
+  const flat = await tile({ x: 0, y: 30, w: 30, h: 30 });
   const g = await group([flat, rotated]);
-  await f.success('arrangeGroup', { id, group_id: g.id });
-  expect(read(rotated)).toMatchObject({ x: 26, y: -4, w: 60, h: 40, rotation: 90 });
-  expect(read(flat)).toMatchObject({ x: 50, y: -4 });
+  const p = { id, group_id: g.id };
+  const result = await f.success('arrangeGroup', p);
+  expect(read(rotated)).toMatchObject({ x: 40, y: 20, w: 60, h: 40, rotation: 90 });
+  expect(read(flat)).toMatchObject({ x: 64, y: 20 });
+  expect(rect(read(g)).slice(0, 2)).toEqual([g.x, g.y]);
+  expect((await f.success('arrangeGroup', p)).map(rect)).toEqual(result.map(rect));
 });
 
-test('arrange rejects a missing or non-group target and blocks locked or operating descendants', async ({ f }) => {
-  const { id, h, tile, group, patch } = await work(f);
-  const a = await tile();
+test('keeps the order on a second arrange when rotation introduces tiny differences in the same row', async ({ f }) => {
+  const { id, read, tile, group } = await work(f);
+  const flat = await tile({ x: 3.1, y: 30.3, w: 30.25, h: 25.5 });
+  const rotated = await tile({ x: 0.125, y: 124.4, w: 99.1234, h: 89.456, rotation: 125 });
+  const g = await group([rotated, flat]);
+  const params = { id, group_id: g.id };
+  const first = await f.success('arrangeGroup', params);
+  expect(first.map((t) => t.id)).toEqual([flat.id, rotated.id]);
+  const arrangedFrame = rect(read(g));
+  expect(arrangedFrame[0]).toBeCloseTo(g.x, 9);
+  expect(arrangedFrame[1]).toBeCloseTo(g.y, 9);
+  const second = await f.success('arrangeGroup', params);
+  expect(second.map((t) => t.id)).toEqual(first.map((t) => t.id));
+  expect(second.map(rect)).toEqual(first.map(rect));
+  expect(rect(read(g))).toEqual(arrangedFrame);
+});
+
+test('arrange validates the target, allows user presence, and still rejects locked descendants', async ({ f }) => {
+  const { id, h, read, tile, group, patch, history } = await work(f);
+  const a = await tile({ x: 60, y: 80 });
   const inner = await group([a]);
-  const outer = await group([inner]);
+  const b = await tile({ x: 300, y: 20, w: 70, h: 50 });
+  const outer = await group([inner, b]);
   const arrange = (group_id: string) => f.call('arrangeGroup', { id, group_id });
   expect((await arrange(ulid())).statusCode).toBe(404);
   expect((await arrange(a.id)).statusCode).toBe(400);
-  await patch(a, { locked: true });
-  const reason = { reason: '組裡有鎖定的東西，不能排整齊' };
-  const check = async () => {
-    const seq = latest(h);
-    const response = await arrange(outer.id);
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toEqual(reason);
-    expect(latest(h)).toBe(seq);
-  };
-  await check();
-  await patch(a, { locked: false });
+
+  const agent = await f.success('createAgent', { id }, { kind: 'pi', name: '測試 agent' });
+  const count = (await history()).length;
   await f.success('putPresence', { id }, { item_ids: [a.id] });
-  await check();
+  const seq = latest(h);
+  const reason = '組裡有鎖定的東西，不能排整齊';
+  expect(() => arrangeGroup(h, `agent:${agent.id}`, outer.id)).toThrow(
+    expect.objectContaining({ statusCode: 409, message: reason }),
+  );
+  expect(latest(h)).toBe(seq);
+  expect(operating(h, a.id)).toBe(true);
+  const arranged = await f.success('arrangeGroup', { id, group_id: outer.id });
+  expect(arranged).toEqual([
+    expect.objectContaining({ id: b.id, x: inner.x, y: b.y }),
+    expect.objectContaining({ id: inner.id, x: inner.x + b.w + 24, y: b.y }),
+  ]);
+  expect(read(a)).toMatchObject({ x: a.x + b.w + 24, y: a.y + b.y - inner.y, parent_id: inner.id });
+  expect((await history()).length).toBe(count + 1);
+  await f.success('undo', { id });
+  expect(rect(read(a))).toEqual(rect(a));
+
+  await patch(a, { locked: true });
+  const lockedSeq = latest(h);
+  const response = await arrange(outer.id);
+  expect(response.statusCode).toBe(409);
+  expect(response.json()).toEqual({ reason });
+  expect(latest(h)).toBe(lockedSeq);
+  expect(rect(read(a))).toEqual(rect(a));
 });

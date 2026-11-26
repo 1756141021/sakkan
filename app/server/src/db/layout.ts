@@ -5,7 +5,7 @@ import { change, create, liveItem } from './item-writes.js';
 import { editCanvas } from './history.js';
 import { checkRevisions, updateFields } from './canvas.js';
 import { copy, emptyRight } from './copies.js';
-import { groupIsProtected, requireAvailable } from './protection.js';
+import { groupIsProtected, protectedReason, requireAvailable } from './protection.js';
 import { authorize } from './permissions.js';
 import { archiveStamp, getItem } from './records.js';
 import { frame, groupGap, liveChildren } from './group-frames.js';
@@ -66,24 +66,35 @@ export function moveItems(h: WorkHandle, actor: Actor, moves: BatchMove) {
 }
 export function arrangeGroup(h: WorkHandle, actor: Actor, id: string) {
   const group = liveGroup(h, id);
-  if (groupIsProtected(h, group)) fail(409, '組裡有鎖定的東西，不能排整齊');
-  const members = liveChildren(h, id).map((item) => ({ item, box: bounds(item) }));
-  if (!members.length) return [];
-  members.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  const blocked = actor === 'user' ? !!protectedReason(h, actor, group, true) : groupIsProtected(h, group);
+  if (blocked) fail(409, '組裡有鎖定的東西，不能排整齊');
+  const items = liveChildren(h, id);
+  if (!items.length) return [];
+  const members = items.map((item) => ({ item, box: bounds(item) }));
+  const origin = frame(items);
+  // Rotation can leave members on the same row a few floating-point bits apart.
+  const epsilon = 1e-9;
+  members.sort((a, b) => {
+    const dy = a.box.y - b.box.y;
+    return Math.abs(dy) > epsilon ? dy : a.box.x - b.box.x;
+  });
   const columns = Math.ceil(Math.sqrt(members.length));
-  let x = group.x,
-    y = group.y,
-    rowHeight = 0;
+  let { x, y } = origin;
+  let rowHeight = 0;
   return arrange(
     h,
     actor,
     members.map(({ item, box }, index) => {
       if (index && index % columns === 0) {
-        x = group.x;
+        x = origin.x;
         y += rowHeight + groupGap;
         rowHeight = 0;
       }
-      const target = { item_id: item.id, x: x + (item.x - box.x), y: y + (item.y - box.y) };
+      const target = {
+        item_id: item.id,
+        x: Math.abs(x - box.x) <= epsilon ? item.x : x + (item.x - box.x),
+        y: Math.abs(y - box.y) <= epsilon ? item.y : y + (item.y - box.y),
+      };
       x += box.w + groupGap;
       rowHeight = Math.max(rowHeight, box.h);
       return target;

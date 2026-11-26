@@ -15,6 +15,8 @@ import {
 import type { ResponseOf } from '@sakkan/shared';
 import { MockLayers } from './mockLayers';
 import { MockHistory } from './mockHistory';
+import { mockGroupMutation, patchMockGroupFields, refreshMockFrames } from './mockGroups';
+import { itemTree } from '../canvas/groupGeometry';
 import { seedAgentScene } from './mockAgentScene';
 import { owner } from '../comments/model';
 import { illustration, item, studyNames, uid, version, work } from './fixtures';
@@ -47,7 +49,9 @@ const count =
       ? 6
       : penFixture || fixture === 'agent'
         ? 1
-        : 0;
+        : fixture === 'groups' || fixture === 'groups-agent'
+          ? 3
+          : 0;
 works.forEach((w, i) => {
   w.updated_at = new Date(Date.now() - i * 3610000).toISOString();
 });
@@ -62,7 +66,7 @@ for (let i = 0; i < count; i++) {
     sha = (index + 1).toString().padStart(64, '0');
   Object.assign(t, {
     x: 155 + (i % (count === 6 ? 3 : 25)) * 291,
-    y: 122 + Math.floor(i / (count === 6 ? 3 : 25)) * 257,
+    y: 122 + Math.floor(i / (count === 6 ? 3 : 25)) * 257 + (fixture === 'groups' ? (i === 1 ? 52 : i * 5) : 0),
     w: 251,
     h: 177,
     data_json: { name: studyNames[index] },
@@ -99,6 +103,18 @@ if (fixture === 'ink200' && first) {
   }
 }
 seedComments(works[0].id, penFixture || fixture === 'agent' ? 'six' : fixture, first?.id, first?.current_version_id);
+if (fixture === 'groups-agent') {
+  const id = works[0].id;
+  const agent = agents.find((a) => a.work_id === id)!;
+  const [a, b, c] = records(id);
+  const seedGroup = (item_ids: string[], title: string) => {
+    const g = mockGroupMutation('createGroup', { params: { id }, body: { item_ids, title } }, id, items)!.value as Item;
+    g.owner = `agent:${agent.id}`;
+    return g.id;
+  };
+  const inner = seedGroup([a.id, b.id], '內層草稿');
+  seedGroup([inner, c.id], '構圖研究');
+}
 if (fixture === 'asking') {
   seedComments(works[1].id, 'asking');
   summaryWork(works[0].id);
@@ -289,8 +305,11 @@ async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[num
 }
 async function recordMutation(key: Endpoint, input: unknown, id: string, t: Item | undefined) {
   const before = structuredClone(records(id));
-  const result = await mutate(key, input, id, t);
-  const target = t ?? records(id).at(-1);
+  const grouped = mockGroupMutation(key, input, id, items);
+  const result = grouped ? grouped.value : await mutate(key, input, id, t);
+  const after = records(id);
+  refreshMockFrames(before, after);
+  const target = t ?? after.at(-1);
   const action =
     key === 'archiveItem'
       ? '刪除了'
@@ -299,9 +318,22 @@ async function recordMutation(key: Endpoint, input: unknown, id: string, t: Item
         : key === 'createItem' || key === 'upload'
           ? '放了'
           : '調整了';
-  history.record(id, 'user', `${action}「${target ? titleOf(target) : '物件'}」`, before, records(id));
+  history.record(id, 'user', grouped?.text ?? `${action}「${target ? titleOf(target) : '物件'}」`, before, after);
   works.find((w) => w.id === id)!.updated_at = stamp();
-  emit(id, { type: 'snapshot.reset', seq: 0, payload: {} });
+  const old = new Map(before.map((t) => [t.id, t]));
+  for (const row of after) {
+    const prev = old.get(row.id);
+    if (prev?.rev === row.rev) continue;
+    const type = !prev
+      ? 'item.created'
+      : row.archived_at && !prev.archived_at
+        ? 'item.archived'
+        : !row.archived_at && prev.archived_at
+          ? 'item.restored'
+          : 'item.updated';
+    emit(id, { type, seq: 0, payload: row });
+  }
+  if (key === 'createVersion') emit(id, { type: 'version.created', seq: 0, payload: result as Version });
   return result;
 }
 async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undefined) {
@@ -309,9 +341,7 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
   switch (key) {
     case 'patchItem': {
       const { body } = rest.patchItem.request.parse(input);
-      if (t!.rev !== body.rev) throw Error('資料已變更，請重新操作');
-      Object.assign(t!, body, { rev: t!.rev + 1, updated_at: stamp() });
-      result = t;
+      result = patchMockGroupFields(t!, body, records(id));
       break;
     }
     case 'archiveItem':
@@ -324,10 +354,16 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
               Math.max(Date.now(), ...rows.map((r) => (r.archived_at ? Date.parse(r.archived_at) + 1 : 0))),
             ).toISOString()
           : null;
-      const tree = [t!];
-      for (const parent of tree)
-        tree.push(...rows.filter((r) => r.parent_id === parent.id && r.archived_at === previous));
+      const indexed = itemTree(rows.filter((r) => r.archived_at === previous));
+      const tree = [t!, ...indexed.descendants(t!)];
       if (tree.some((r) => r.locked)) throw Error('物件已鎖定，請先解鎖');
+      if (key === 'restoreItem') {
+        for (const p of itemTree(rows).ancestors(t!)) {
+          if (!p.archived_at || p.kind !== 'group') break;
+          p.archived_at = null;
+          p.rev++;
+        }
+      }
       for (const row of tree) {
         row.archived_at = next;
         row.rev++;

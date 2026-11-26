@@ -12,6 +12,7 @@ import { Backdrop } from './canvas/Backdrop';
 import { flushBackground, useBackgroundDraft } from './api/background';
 import { cover, flushView, history, run, select, start, useSpace, viewport } from './api/workspace';
 import { bindCanvasKeys } from './canvas/shortcuts';
+import { arrange, deleteSelection, createSelectionGroup, ungroup } from './canvas/groupActions';
 import { keyboardZoom } from './canvas/geometry';
 import { runItemAction } from './canvas/itemExport';
 import { escapeComments } from './comments/state';
@@ -42,16 +43,23 @@ function App() {
         if (!document.querySelector('.work-list,.rename')) select(null);
       },
       action(action, repeat) {
-        const { scene, selected, view } = useSpace.getState();
+        const { scene, selected, view, groupEdit } = useSpace.getState();
         if (!scene) return;
+        if (groupEdit && (action === 'createGroup' || action === 'ungroup' || action === 'arrangeGroup')) return;
         if (action === 'toggleGridSnap') {
           if (!repeat) run(() => toggleSnap('grid', true));
         } else if (action === 'undo' || action === 'redo') run(() => history(action));
         else if (action === 'zoomIn' || action === 'zoomOut' || action === 'zoomReset')
           viewport(keyboardZoom(action, view, { width: innerWidth, height: innerHeight }));
-        else {
+        else if (!repeat) {
           const tile = scene.items.find((t) => t.id === selected);
-          if (tile && !repeat) runItemAction(action, scene, tile);
+          if (action === 'createGroup') run(createSelectionGroup);
+          else if (action === 'delete') run(() => deleteSelection(scene));
+          else if (action === 'ungroup') {
+            if (tile?.kind === 'group') run(() => ungroup(scene.work.id, tile.id));
+          } else if (action === 'arrangeGroup') {
+            if (tile?.kind === 'group') run(() => arrange(scene.work.id, tile.id));
+          } else if (tile && tile.kind !== 'group') runItemAction(action, scene, tile);
         }
       },
     });

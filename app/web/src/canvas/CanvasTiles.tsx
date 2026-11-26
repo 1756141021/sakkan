@@ -9,12 +9,15 @@ import { useStore } from 'zustand';
 import { TileNode } from './TileNode';
 import type { Size } from '../comments/model';
 import type { CanvasSnap } from './useCanvasSnap';
+import type { CanvasMovement } from './useCanvasMovement';
 interface Props {
   id: string;
   view: View;
   size: Size;
   drawing: Drawing;
   selected: string | null;
+  outlines: ReadonlySet<string>;
+  movement: CanvasMovement;
   operating: (id: string | null) => void;
   snap: CanvasSnap;
   draft?: StrokeData;
@@ -30,6 +33,8 @@ function Tiles({
   size,
   drawing,
   selected,
+  outlines,
+  movement,
   operating,
   snap,
   draft,
@@ -70,6 +75,8 @@ function Tiles({
               id={id}
               scale={view.scale}
               selected={focused}
+              outlined={outlines.has(t.id)}
+              movement={movement}
               agents={drawing.agents}
               operating={operating}
               snap={snap}

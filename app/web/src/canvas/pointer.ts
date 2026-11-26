@@ -1,7 +1,8 @@
 import type Konva from 'konva';
 import type { PointerEvent as UiPointer } from 'react';
-import { useEffect, useRef } from 'react';
-import { remove, run, select, viewport, useSpace } from '../api/workspace';
+import { useEffect, useRef, useState } from 'react';
+import { enclosedItems } from './groupGeometry';
+import { remove, run, select, selectedIds, selectMany, toggleSelected, viewport, useSpace } from '../api/workspace';
 import { beginDraft, useComments } from '../comments/state';
 import { bounds, box, splitArea, type Rect } from '../comments/model';
 import { isAdditive, isArea, isComment, isPan, type ActionId } from '../input/actions';
@@ -125,7 +126,10 @@ type Press = {
   double: ReturnType<typeof pointerBinding>;
   place: Location;
   area: ActionId | null;
+  marquee?: Point;
   item?: string;
+  deferSelect?: boolean;
+  clearBlank?: boolean;
   closeMedia: boolean;
 };
 export function useCanvasPointer(
@@ -134,8 +138,10 @@ export function useCanvasPointer(
   surface: ReturnType<typeof useSurface>,
   showThreads: (at: Point) => void,
   closeMedia: () => void,
+  groups: Tile[] = [],
 ) {
   const comment = useContextGesture(tiles);
+  const [marquee, setMarquee] = useState<Rect | null>(null);
   const press = useRef<Press | null>(null);
   const sequence = useRef(clickSequence());
   const timer = useRef<{ handle: ReturnType<typeof setTimeout>; fire: () => void } | null>(null);
@@ -151,6 +157,7 @@ export function useCanvasPointer(
     if (timer.current) clearTimeout(timer.current.handle);
     timer.current = null;
     sequence.current.clear();
+    if (press.current?.marquee) setMarquee(null);
     press.current = null;
     surface.end(pointerId);
     comment.cancel();
@@ -159,10 +166,15 @@ export function useCanvasPointer(
     const blur = () => cancel();
     // A press without capture can end outside the surface. Its release must not block the next press.
     const releaseOutside = (e: PointerEvent) => cancel(e.pointerId);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && press.current?.marquee) cancel();
+    };
+    document.addEventListener('keydown', escape, true);
     window.addEventListener('blur', blur);
     window.addEventListener('pointerup', releaseOutside);
     window.addEventListener('pointercancel', releaseOutside);
     return () => {
+      document.removeEventListener('keydown', escape, true);
       window.removeEventListener('blur', blur);
       window.removeEventListener('pointerup', releaseOutside);
       window.removeEventListener('pointercancel', releaseOutside);
@@ -171,7 +183,7 @@ export function useCanvasPointer(
   }, []);
 
   function down(e: UiPointer, usePen?: () => void) {
-    if (!e.isPrimary || press.current) return;
+    if (!e.isPrimary || press.current || (e.target as Element).closest('[data-group-ui]')) return;
     const at = pointerPoint(e),
       hit = surface.stage.current?.getIntersection(at) ?? null,
       tile = hit?.findAncestor('.tile', true)?.id(),
@@ -191,22 +203,27 @@ export function useCanvasPointer(
       click = bindingFor('click')?.id ?? null,
       double = bindingFor('double'),
       area = drag && isArea(drag.id) ? drag.id : null,
+      marquee = drag?.id === 'marquee' ? world(at, useSpace.getState().view) : undefined,
       context = !!area || isComment(click);
     const button = mouseButton(e.button);
+    const deferSelect = button === 'left' && !!tile && useSpace.getState().multi.includes(tile);
     press.current = {
       pointerId: e.pointerId,
       track: trackPointer(e),
       click,
       double,
       place,
-      item: target,
+      item: click === 'toggleSelection' || deferSelect ? tile : target,
+      deferSelect: deferSelect && !handle && !hold && !context,
+      clearBlank: place === 'blank' && button === 'left' && !hold && !context,
       area,
+      marquee,
       closeMedia: !hold && (!!fixedOutsideClick(e) || isComment(click)),
     };
     if (context) comment.down(at, hit, !!area);
     if (pan) surface.start(e, hold);
-    // A drag gesture takes over the pointer. A click binding alone leaves fixed item drags available.
-    if (pan || area) {
+    // Gestures that own the pointer cannot also arm Konva's fixed item drag.
+    if (pan || area || marquee || click === 'toggleSelection') {
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -218,6 +235,10 @@ export function useCanvasPointer(
       !handle &&
       button === 'left' &&
       !context &&
+      !marquee &&
+      click !== 'toggleSelection' &&
+      !deferSelect &&
+      !!tile &&
       !hold &&
       (!pan || place === 'blank') &&
       (!e.defaultPrevented || pan)
@@ -228,6 +249,10 @@ export function useCanvasPointer(
   function move(e: UiPointer) {
     const p = press.current;
     const dragged = p?.pointerId === e.pointerId && p.track.move(e);
+    if (dragged && p?.marquee) {
+      setMarquee(box(p.marquee, world(pointerPoint(e), useSpace.getState().view)));
+      return true;
+    }
     if (surface.move(e, dragged) || (p?.pointerId === e.pointerId && (p.area || isComment(p.click)))) {
       comment.move(pointerPoint(e), !!p?.area && dragged);
       return true;
@@ -240,6 +265,16 @@ export function useCanvasPointer(
     press.current = null;
     const result = p.track.release(e, !!p.area),
       at = pointerPoint(e);
+    if (p.marquee) {
+      setMarquee(null);
+      const { scene, view } = useSpace.getState();
+      if (result === 'drag' && scene) {
+        closeMedia();
+        selectMany(enclosedItems(box(p.marquee, world(at, view)), [...tiles, ...groups], scene.items), at);
+      } else if (result === 'click') select(null);
+      sequence.current.clear();
+      return;
+    }
     if (result === 'drag') {
       flushClick();
       sequence.current.clear();
@@ -247,9 +282,12 @@ export function useCanvasPointer(
       comment.take(at, p.area)();
     } else if (result === 'click') {
       if (p.closeMedia) closeMedia();
+      if (p.clearBlank) select(null, at);
       const finishComment = comment.take(at, p.click);
       const fire = () => {
-        if (p.click === 'delete' && p.item) run(() => remove(id, p.item!));
+        if (p.click === 'toggleSelection' && p.item) toggleSelected(p.item, at);
+        else if (p.click === 'delete' && p.item) run(() => remove(id, p.item!));
+        else if (p.deferSelect && p.item && selectedIds().includes(p.item)) select(p.item, at);
         finishComment();
       };
       if (p.double) {
@@ -270,7 +308,7 @@ export function useCanvasPointer(
     } else comment.cancel();
     surface.end(e.pointerId);
   }
-  return { down, move, up, cancel };
+  return { down, move, up, cancel, marquee };
 }
 
 export function wheelView(

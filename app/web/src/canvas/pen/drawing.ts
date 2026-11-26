@@ -14,6 +14,7 @@ export function arrangeDrawing(
   layers: ImageLayer[] = [],
 ) {
   const index = new Map(items.map((t) => [t.id, t]));
+  const groups = items.filter((t) => t.kind === 'group' && isShown(t, index)).sort(byZ);
   const tiles: Tile[] = [],
     strokes = new Map<string, Stroke[]>();
   const badges = new Map<string, Tile[]>();
@@ -43,5 +44,5 @@ export function arrangeDrawing(
     stacks.set(l.item_id, stack);
   }
   for (const [id, stack] of stacks) stacks.set(id, versionLayers(stack, index.get(id)?.current_version_id ?? null));
-  return { tiles, strokes, agents, badges, stacks };
+  return { groups, tiles, strokes, agents, badges, stacks };
 }

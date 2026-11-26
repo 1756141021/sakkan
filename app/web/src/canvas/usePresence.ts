@@ -6,12 +6,12 @@ import type { Tile } from './geometry';
 import { mediaTile } from './media/session';
 export function operatingIds(
   items: Tile[],
-  gesture: string | null,
+  gesture: string | string[] | null,
   pen: string | null,
   work: string,
   comments: ReturnType<typeof useComments.getState>,
 ) {
-  const ids = new Set([gesture, pen].filter((s): s is string => !!s));
+  const ids = new Set([...(Array.isArray(gesture) ? gesture : [gesture]), pen].filter((s): s is string => !!s));
   const { draft, hidden, drawing, picking } = comments;
   const marks = draft?.workId === work && !hidden && !drawing && !picking ? draft.marks : [];
   for (const m of marks) {
@@ -29,7 +29,7 @@ export function reportPresence(id: string, item_ids: string[]) {
     return () => clearInterval(timer);
   }
 }
-export function usePresence(id: string, items: Tile[], gesture: string | null, pen: string | null) {
+export function usePresence(id: string, items: Tile[], gesture: string | string[] | null, pen: string | null) {
   const key = useComments((s) => operatingIds(items, gesture, pen, id, s).join(','));
   useEffect(() => reportPresence(id, key ? key.split(',') : []), [id, key]);
   useEffect(

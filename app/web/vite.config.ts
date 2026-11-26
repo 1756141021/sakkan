@@ -10,6 +10,9 @@ export default defineConfig({
     host: HOST,
     port: DEV_PORT,
     strictPort: true,
-    proxy: { '/api': { target, changeOrigin: true }, '/mcp': { target, changeOrigin: true } },
+    proxy:
+      process.env.VITE_CANVAS_MOCK === '1'
+        ? undefined
+        : { '/api': { target, changeOrigin: true }, '/mcp': { target, changeOrigin: true } },
   },
 });

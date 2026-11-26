@@ -150,6 +150,11 @@ function seedModelCatalog(id: string) {
 }
 export function seedComments(id: string, fixture: string | null, item_id?: string, version_id?: string | null) {
   if (fixture === 'models') return seedModelCatalog(id);
+  if (fixture === 'groups' || fixture === 'groups-agent') {
+    const agent = addAgent(id, 'claude-code', agentNames['claude-code']);
+    addSession(agent.id, '構圖檢查');
+    return;
+  }
   if (!['threads', '500', 'six', 'asking'].includes(fixture ?? '')) return;
   const a = addAgent(id, 'claude-code', agentNames['claude-code']),
     b = addAgent(id, 'pi', agentNames.pi);
@@ -349,6 +354,7 @@ export async function commentDispatch(
           id: uid(),
           message_id: message.id,
           ...label(sel),
+          context_json: sel.context ?? null,
           image_refs_json: [],
           screenshot_blob: await store(sel.screenshot),
         })),
