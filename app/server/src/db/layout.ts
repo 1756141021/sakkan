@@ -1,37 +1,27 @@
-import { between, bounds, type Actor, type Item } from '@sakkan/shared';
+import { between, bounds, type Actor, type Item, type RequestOf } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { change, create, liveItem } from './item-writes.js';
 import { editCanvas } from './history.js';
-import { updateFields } from './canvas.js';
+import { checkRevisions, updateFields } from './canvas.js';
 import { copy, emptyRight } from './copies.js';
-import { requireAvailable } from './protection.js';
+import { groupIsProtected, requireAvailable } from './protection.js';
 import { authorize } from './permissions.js';
-import { now } from './records.js';
+import { archiveStamp, getItem } from './records.js';
+import { frame, groupGap, liveChildren } from './group-frames.js';
 
-function children(h: WorkHandle, item: Item) {
-  return h.db
-    .prepare('SELECT id FROM items WHERE parent_id=? AND archived_at IS NULL ORDER BY z,id')
-    .all(item.id)
-    .map((row) => liveItem(h, String(row.id)));
+function liveGroup(h: WorkHandle, id: string) {
+  const item = liveItem(h, id);
+  if (item.kind !== 'group') fail(400, '需要一個群組');
+  return item;
 }
-function frame(items: Item[]) {
-  const boxes = items.map(bounds);
-  const x = Math.min(...boxes.map((b) => b.x)),
-    y = Math.min(...boxes.map((b) => b.y));
-  return {
-    x,
-    y,
-    w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
-    h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
-    rotation: 0,
-  };
-}
-function selection(h: WorkHandle, ids: string[]) {
-  if (!ids.length || new Set(ids).size !== ids.length) fail(400, '請指定不同的物件');
-  const items = ids.map((id) => liveItem(h, id)),
-    selected = new Set(ids);
+function selection(h: WorkHandle, ids: string[], revisions?: BatchMove) {
+  const selected = new Set(ids);
+  if (!ids.length || selected.size !== ids.length) fail(400, '請指定不同的物件');
+  const items = ids.map((id) => getItem(h.db, h.id, id));
+  if (revisions) checkRevisions(items, revisions, 'moveItems');
   for (const item of items) {
+    if (item.archived_at) fail(409, '請先還原物件');
     let parent = item.parent_id;
     while (parent) {
       if (selected.has(parent)) fail(400, '請勿重複選擇群組與成員');
@@ -40,15 +30,14 @@ function selection(h: WorkHandle, ids: string[]) {
   }
   return items;
 }
-export function arrange(
-  h: WorkHandle,
-  actor: Actor,
-  moves: { item_id: string; x: number; y: number; w?: number; h?: number }[],
-) {
-  return editCanvas(h, actor, 'arrange', (s) => {
+type Move = { item_id: string; x: number; y: number; w?: number; h?: number };
+type BatchMove = RequestOf<'moveItems'>['body']['items'];
+function move(h: WorkHandle, actor: Actor, moves: Move[], revisions?: BatchMove) {
+  editCanvas(h, actor, 'arrange', (s) => {
     const items = selection(
       h,
       moves.map((m) => m.item_id),
+      revisions,
     );
     const result = items.map((item, index) => {
       const { x, y, w, h: height } = moves[index]!;
@@ -65,32 +54,70 @@ export function arrange(
         ...(height === undefined ? {} : { h: height }),
       });
     });
-    s.description = { kind: 'arrange', count: result.length, item: result[0]! };
-    return result;
+    s.description = { kind: revisions ? 'move' : 'arrange', count: result.length, item: result[0]! };
   });
+  return moves.map(({ item_id }) => getItem(h.db, h.id, item_id));
+}
+export function arrange(h: WorkHandle, actor: Actor, moves: Move[]) {
+  return move(h, actor, moves);
+}
+export function moveItems(h: WorkHandle, actor: Actor, moves: BatchMove) {
+  return move(h, actor, moves, moves);
+}
+export function arrangeGroup(h: WorkHandle, actor: Actor, id: string) {
+  const group = liveGroup(h, id);
+  if (groupIsProtected(h, group)) fail(409, '組裡有鎖定的東西，不能排整齊');
+  const members = liveChildren(h, id).map((item) => ({ item, box: bounds(item) }));
+  if (!members.length) return [];
+  members.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
+  const columns = Math.ceil(Math.sqrt(members.length));
+  let x = group.x,
+    y = group.y,
+    rowHeight = 0;
+  return arrange(
+    h,
+    actor,
+    members.map(({ item, box }, index) => {
+      if (index && index % columns === 0) {
+        x = group.x;
+        y += rowHeight + groupGap;
+        rowHeight = 0;
+      }
+      const target = { item_id: item.id, x: x + (item.x - box.x), y: y + (item.y - box.y) };
+      x += box.w + groupGap;
+      rowHeight = Math.max(rowHeight, box.h);
+      return target;
+    }),
+  );
 }
 export function groupItems(h: WorkHandle, actor: Actor, ids: string[], title = '群組') {
-  return editCanvas(h, actor, 'group', (s) => {
+  const id = editCanvas(h, actor, 'group', (s) => {
     const items = selection(h, ids);
     if (items.some((i) => i.kind === 'stroke')) fail(400, '標註必須保留在原圖上');
     const parent = items.every((i) => i.parent_id === items[0]!.parent_id) ? items[0]!.parent_id : null;
-    const group = create(s, { kind: 'group', ...frame(items), parent_id: parent, data_json: { name: title } });
+    const group = create(s, {
+      kind: 'group',
+      ...frame(items, groupGap),
+      parent_id: parent,
+      data_json: { name: title },
+    });
     s.notify({ type: 'item.created', payload: group });
     for (const item of items) change(s, item, { parent_id: group.id });
     s.description = { kind: 'group', count: items.length, item: group };
-    return group;
+    return group.id;
   });
+  return getItem(h.db, h.id, id);
 }
 export function ungroup(h: WorkHandle, actor: Actor, id: string) {
-  return editCanvas(h, actor, 'group', (s) => {
-    const group = liveItem(h, id);
-    if (group.kind !== 'group') fail(400, '需要一個群組');
+  const members = editCanvas(h, actor, 'group', (s) => {
+    const group = liveGroup(h, id);
     requireAvailable(h, actor, group, true);
-    const result = children(h, group).map((item) => change(s, item, { parent_id: group.parent_id }));
-    change(s, group, { archived_at: now() });
+    const result = liveChildren(h, group.id).map((item) => change(s, item, { parent_id: group.parent_id }));
+    change(s, group, { archived_at: archiveStamp(h.db) });
     s.description = { kind: 'ungroup', item: group };
     return result;
   });
+  return members.map((item) => getItem(h.db, h.id, item.id));
 }
 export function setLayer(
   h: WorkHandle,
@@ -133,12 +160,12 @@ function groupTree(h: WorkHandle, root: Item) {
   for (let i = 0; i < result.length; i++) {
     const parent = result[i]!;
     if (parent.kind === 'group' || parent.kind === 'image')
-      result.push(...children(h, parent).filter((item) => item.kind !== 'stroke' || item.owner !== 'user'));
+      result.push(...liveChildren(h, parent.id).filter((item) => item.kind !== 'stroke' || item.owner !== 'user'));
   }
   return result;
 }
 export function duplicateItem(h: WorkHandle, actor: Actor, id: string, x?: number, y?: number) {
-  return editCanvas(h, actor, 'duplicate', (s) => {
+  const duplicateId = editCanvas(h, actor, 'duplicate', (s) => {
     const original = liveItem(h, id);
     if (original.kind === 'stroke' && original.owner === 'user') authorize(h, actor, 'copyUserStroke');
     const tree = original.kind === 'group' ? groupTree(h, original) : [original];
@@ -153,6 +180,7 @@ export function duplicateItem(h: WorkHandle, actor: Actor, id: string, x?: numbe
       copies.set(item.id, duplicate);
     }
     s.description = { kind: 'duplicate', item: original };
-    return copies.get(id)!;
+    return copies.get(id)!.id;
   });
+  return getItem(h.db, h.id, duplicateId);
 }

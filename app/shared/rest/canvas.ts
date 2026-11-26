@@ -3,7 +3,7 @@ import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
 import { inputOverridesSchema } from '../schemas/inputs.js';
-import { id } from '../schemas/common.js';
+import { id, label } from '../schemas/common.js';
 import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { validateStrokeData } from '../schemas/stroke.js';
 import { emptyRequest, endpoint, idRequest, itemPath, itemRequest, okResponse } from './base.js';
@@ -25,7 +25,11 @@ const itemFields = z
   .partial();
 const createItem = itemFields.extend({ kind: itemSchema.shape.kind }).superRefine(validateStrokeData);
 const patchItem = itemFields
-  .extend({ rev: itemSchema.shape.rev, current_version_id: itemSchema.shape.current_version_id.optional() })
+  .extend({
+    rev: itemSchema.shape.rev,
+    title: label.optional(),
+    current_version_id: itemSchema.shape.current_version_id.optional(),
+  })
   .refine(({ rev, ...changes }) => Object.values(changes).some((value) => value !== undefined));
 const seqParam = z.union([seqSchema, z.string().regex(/^\d+$/).transform(Number).pipe(seqSchema)]);
 const eventsRequest = idRequest.extend({
@@ -46,6 +50,22 @@ const settingsPatch = settings.partial().refine((patch) => Object.values(patch).
 const layerPath = '/api/works/:id/layers/:layer_id' as const;
 const layerRequest = idRequest.extend({ params: idRequest.shape.params.extend({ layer_id: id }) });
 const layerPatch = layerChangesSchema.omit({ archived_at: true }).refine((b) => Object.keys(b).length > 0);
+const groupPath = '/api/works/:id/groups' as const;
+const groupRequest = idRequest.extend({ params: idRequest.shape.params.extend({ group_id: id }) });
+const revision = z.strictObject({ item_id: id, rev: itemSchema.shape.rev });
+const distinct = (ids: string[]) => new Set(ids).size === ids.length;
+const groupBody = z.strictObject({ item_ids: z.array(id).min(1).refine(distinct), title: label.optional() });
+const batchRequest = <T extends typeof revision>(item: T) =>
+  idRequest.extend({
+    body: z.strictObject({
+      items: z
+        .array(item)
+        .min(1)
+        .refine((items) => distinct(items.map((i) => i.item_id))),
+    }),
+  });
+const items = z.array(itemSchema);
+const batchErrors = { 409: z.strictObject({ latest: items }) };
 export const canvasEndpoints = {
   patchLayer: endpoint('PATCH', layerPath, layerRequest.extend({ body: layerPatch }), imageLayerSchema),
   archiveLayer: endpoint('DELETE', layerPath, layerRequest, imageLayerSchema),
@@ -79,6 +99,25 @@ export const canvasEndpoints = {
   },
   archiveItem: endpoint('DELETE', itemPath, itemRequest, itemSchema),
   restoreItem: endpoint('POST', `${itemPath}/restore`, itemRequest, itemSchema),
+  createGroup: endpoint('POST', groupPath, idRequest.extend({ body: groupBody }), itemSchema),
+  ungroup: endpoint('POST', `${groupPath}/:group_id/ungroup`, groupRequest, items),
+  arrangeGroup: {
+    ...endpoint('POST', `${groupPath}/:group_id/arrange`, groupRequest, items),
+    errors: { 409: z.strictObject({ reason: z.string() }) },
+  },
+  moveItems: {
+    ...endpoint(
+      'POST',
+      '/api/works/:id/items/move',
+      batchRequest(revision.extend({ x: itemSchema.shape.x, y: itemSchema.shape.y })),
+      items,
+    ),
+    errors: batchErrors,
+  },
+  archiveItems: {
+    ...endpoint('POST', '/api/works/:id/items/archive', batchRequest(revision), items),
+    errors: batchErrors,
+  },
   undo: { ...endpoint('POST', '/api/works/:id/undo', idRequest, historyResult), errors: historyErrors },
   redo: { ...endpoint('POST', '/api/works/:id/redo', idRequest, historyResult), errors: historyErrors },
   // A streamed response validates one SSE data frame at a time.

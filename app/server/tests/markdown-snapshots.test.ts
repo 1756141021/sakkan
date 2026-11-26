@@ -4,6 +4,9 @@ import { pageUrl, type CanvasEvent, type ResponseOf } from '@sakkan/shared';
 import { importMedia } from '../src/mcp/media-input.js';
 import { placeItem, patchItem, addVersion } from '../src/db/canvas.js';
 import { getItem } from '../src/db/records.js';
+import { groupItems } from '../src/db/layout.js';
+import { latest, replay } from '../src/db/events.js';
+import { setMarkdownHeight } from '../src/snapshots/markdown-height.js';
 import { snapshotBrowser } from '../src/snapshots/chrome.js';
 import { SnapshotQueue } from '../src/snapshots/queue.js';
 import type { WorkHandle } from '../src/works/catalog.js';
@@ -110,6 +113,20 @@ test('updates the measured historical version without resizing the item and neve
   } finally {
     await queue.close();
   }
+});
+
+test('Markdown automatic height updates its group frame in the same mutation without a history entry', async ({
+  f,
+  h,
+}) => {
+  const { item, version } = await place(h, undefined, 400);
+  const group = groupItems(h, 'user', [item.id]);
+  const seq = latest(h);
+  const before = await f.success('listHistory', { id: h.id });
+  setMarkdownHeight(h, version.id, 600);
+  expect(getItem(h.db, h.id, group.id)).toMatchObject({ h: 348, w: 448 });
+  expect(replay(h, seq).map((event) => event.type)).toEqual(['version.updated', 'item.updated', 'item.updated']);
+  expect(await f.success('listHistory', { id: h.id })).toEqual(before);
 });
 
 test('keeps 1000 and no poster when Chrome is unavailable', async ({ f, h }) => {

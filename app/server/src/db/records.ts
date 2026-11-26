@@ -4,6 +4,10 @@ import { fail } from '../works/paths.js';
 
 type Row = Record<string, SQLOutputValue>;
 export const now = () => new Date().toISOString();
+export function archiveStamp(db: DatabaseSync) {
+  const last = db.prepare('SELECT MAX(archived_at) stamp FROM items').get()?.stamp;
+  return new Date(Math.max(Date.now(), last ? Date.parse(String(last)) + 1 : 0)).toISOString();
+}
 export function decode(row: Row) {
   return Object.fromEntries(
     Object.entries(row).map(([key, value]) => [

@@ -49,6 +49,7 @@ async function feedback(
             selection_id: s.id,
             media: selectionMedia(h, s),
             item_id: s.item_id,
+            group: s.context_json?.group?.name,
             norm_rect: s.norm_rect_json,
             version_id: s.version_id,
             version: s.version_num,
@@ -97,7 +98,7 @@ export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
   );
   tool(
     'get_feedback',
-    'Read user messages in this agent’s sessions filtered by status. Returns selection snapshots at max_size, normalized rectangles, versions and original paths. claim=true claims returned queued messages only. Other agents’ feedback is excluded.',
+    'Read user messages in this agent’s sessions filtered by status. Returns selection snapshots at max_size, normalized rectangles, versions, original paths, and group names when sent as a group. claim=true claims returned queued messages only. Other agents’ feedback is excluded.',
     { status: messageStatus.default('queued'), claim: z.boolean().default(false), max_size },
     ({ status, claim, max_size }, actor) => feedback(h, agentId, actor, status, claim, max_size),
   );

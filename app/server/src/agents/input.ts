@@ -41,6 +41,7 @@ export async function turnInput(
       screenshot_path: path,
       item: selection.item_title,
       item_id: selection.item_id,
+      group: selection.context_json?.group?.name,
       version: selection.version_num,
       version_id: selection.version_id,
       normalized_rect: selection.norm_rect_json,

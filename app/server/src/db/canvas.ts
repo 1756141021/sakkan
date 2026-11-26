@@ -2,10 +2,10 @@ import { itemMediaKind } from '../blobs/media.js';
 import { mediaKind, titleOf, rest, type Actor, type Item, type RequestOf, type FileRecord } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
-import { apply, editCanvas, type Changes, type Step } from './history.js';
+import { editCanvas, wasEmptied, type Changes, type Step } from './history.js';
 import { change, create, liveItem, writeVersion, type VersionInput } from './item-writes.js';
 import { contentTarget, emptyRight } from './copies.js';
-import { getItem } from './records.js';
+import { archiveStamp, getItem } from './records.js';
 import { requireAvailable } from './protection.js';
 
 export function createItem(h: WorkHandle, actor: Actor, fields: RequestOf<'createItem'>['body']) {
@@ -17,6 +17,8 @@ export function createItem(h: WorkHandle, actor: Actor, fields: RequestOf<'creat
   });
 }
 export function updateFields(s: Step, item: Item, changes: Changes) {
+  if (item.kind === 'group' && (changes.w !== undefined || changes.h !== undefined || changes.rotation !== undefined))
+    fail(400, '群組的大小和角度由組員決定');
   const result = change(s, item, changes);
   if (item.kind === 'group' && (changes.x !== undefined || changes.y !== undefined)) {
     const dx = result.x - item.x,
@@ -32,50 +34,95 @@ export function updateFields(s: Step, item: Item, changes: Changes) {
   }
   return result;
 }
-type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number; title?: string };
+type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number };
+type Revision = { item_id: string; rev: number };
+export function checkRevisions(items: Item[], revisions: Revision[], batch?: 'moveItems' | 'archiveItems') {
+  const latest = items.filter((item, i) => item.rev !== revisions[i]!.rev);
+  if (latest.length)
+    throw Object.assign(new Error('物件已更新'), {
+      statusCode: 409,
+      publicBody: batch
+        ? rest[batch].errors[409].parse({ latest })
+        : rest.patchItem.errors[409].parse({ latest: latest[0] }),
+    });
+}
 export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title, ...fields }: ItemPatch) {
-  return editCanvas(h, actor, 'edit', (s) => {
+  editCanvas(h, actor, 'edit', (s) => {
     const item = liveItem(h, id);
-    if (rev !== undefined && item.rev !== rev)
-      throw Object.assign(new Error('物件已更新'), {
-        statusCode: 409,
-        publicBody: rest.patchItem.errors[409].parse({ latest: item }),
-      });
-    const changes =
-      title === undefined ? fields : { ...fields, data_json: { ...item.data_json, ...fields.data_json, name: title } };
+    if (rev !== undefined) checkRevisions([item], [{ item_id: id, rev }]);
     const checked = rest.patchItem.request.safeParse({
       params: { id: h.id, item_id: id },
-      body: { ...changes, rev: item.rev },
+      body: { ...fields, title, rev: item.rev },
     });
     if (!checked.success) fail(400, '物件欄位無效');
+    const changes =
+      title === undefined
+        ? fields
+        : { ...fields, data_json: { ...item.data_json, ...fields.data_json, name: checked.data.body.title! } };
     const result = updateFields(s, item, changes);
     s.description = { kind: 'change', item: result, changes };
-    return result;
   });
+  return getItem(h.db, h.id, id);
+}
+function setArchived(s: Step, item: Item, stamp: string | null) {
+  const { h, actor } = s;
+  const rows = h.db
+    .prepare(
+      `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN tree ON i.parent_id=tree.id WHERE i.archived_at IS ?) SELECT id FROM tree`,
+    )
+    .all(item.id, item.archived_at);
+  for (const row of rows) {
+    const member = getItem(h.db, h.id, String(row.id));
+    requireAvailable(h, actor, member);
+    s.write(member, { archived_at: stamp });
+  }
+}
+function restoreParents(s: Step, item: Item) {
+  const { h, actor } = s;
+  const parents: Item[] = [];
+  let id = item.parent_id;
+  while (id) {
+    const parent = getItem(h.db, h.id, id);
+    if (!parent.archived_at) break;
+    if (!wasEmptied(h, parent)) fail(409, '請先還原上層物件');
+    parents.push(parent);
+    id = parent.parent_id;
+  }
+  for (const parent of parents.reverse()) {
+    requireAvailable(h, actor, parent);
+    s.write(parent, { archived_at: null });
+  }
 }
 export function archiveItem(h: WorkHandle, actor: Actor, id: string, archive = true) {
-  return editCanvas(h, actor, 'archive', (s) => {
+  editCanvas(h, actor, 'archive', (s) => {
     const item = getItem(h.db, h.id, id);
     if (archive === !!item.archived_at) fail(409, '物件已處於指定狀態');
-    if (!archive && item.parent_id && getItem(h.db, h.id, item.parent_id).archived_at) fail(409, '請先還原上層物件');
-    const last = h.db.prepare('SELECT MAX(archived_at) stamp FROM items').get()?.stamp;
-    const stamp = archive
-      ? new Date(Math.max(Date.now(), last ? Date.parse(String(last)) + 1 : 0)).toISOString()
-      : null;
-    const rows = h.db
-      .prepare(
-        `WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT i.id FROM items i JOIN tree ON i.parent_id=tree.id WHERE i.archived_at IS ?) SELECT id FROM tree`,
-      )
-      .all(id, item.archived_at);
-    for (const row of rows) {
-      const member = getItem(h.db, h.id, String(row.id));
-      requireAvailable(h, actor, member);
-      s.record(member.id, { archived_at: stamp }, { archived_at: member.archived_at });
-      apply(h, member, { archived_at: stamp }, s.notify);
+    if (!archive) {
+      if (wasEmptied(h, item)) fail(409, '請先還原組員，或復原封存的那一步');
+      restoreParents(s, item);
     }
+    setArchived(s, item, archive ? archiveStamp(h.db) : null);
     s.description = { kind: archive ? 'archive' : 'restore', item };
-    return getItem(h.db, h.id, id);
   });
+  return getItem(h.db, h.id, id);
+}
+export function archiveItems(h: WorkHandle, actor: Actor, revisions: Revision[]) {
+  editCanvas(h, actor, 'archive', (s) => {
+    const ids = new Set(revisions.map((entry) => entry.item_id));
+    if (!ids.size || ids.size !== revisions.length) fail(400, '請指定不同的物件');
+    const items = revisions.map(({ item_id }) => getItem(h.db, h.id, item_id));
+    checkRevisions(items, revisions, 'archiveItems');
+    const stamp = archiveStamp(h.db);
+    for (const item of items) {
+      if (item.archived_at) fail(409, '物件已處於指定狀態');
+      // Archiving an ancestor already includes any explicitly selected descendants.
+      let parent = item.parent_id;
+      while (parent && !ids.has(parent)) parent = getItem(h.db, h.id, parent).parent_id;
+      if (!parent) setArchived(s, item, stamp);
+    }
+    s.description = { kind: 'archive', count: items.length, item: items[0]! };
+  });
+  return revisions.map(({ item_id }) => getItem(h.db, h.id, item_id));
 }
 export function addVersion(h: WorkHandle, actor: Actor, id: string, fields: VersionInput) {
   return editCanvas(h, actor, 'version', (s) => {

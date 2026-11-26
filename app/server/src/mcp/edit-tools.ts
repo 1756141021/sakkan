@@ -50,7 +50,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   );
   tool(
     'update_item',
-    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item.' +
+    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item. A group can be moved, but its members determine its size and angle.' +
       protectedEdit,
     { item_id: id, ...position, ...size, rotation: rotation.optional(), title, current_version_id: id.optional() },
     ({ item_id, ...fields }, actor) => result(patchItem(h, actor, item_id, fields)),

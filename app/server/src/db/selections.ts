@@ -45,9 +45,31 @@ function describe(h: WorkHandle, input: Input) {
   const single = images.length === 1 && images[0].norm ? images[0] : undefined;
   const image = item ? images.find((i) => i.id === item.id) : single;
   if (isMedia && item?.current_version_id && !image) fail(400, '缺少選取的圖片版本');
+  const itemId = item?.id ?? single?.id ?? null;
+  let context = input.context;
+  if (context?.group) {
+    const { id } = context.group;
+    const selected = item ?? (itemId ? getItem(h.db, h.id, itemId) : undefined);
+    let parentId = selected?.parent_id;
+    const seen = new Set<string>();
+    let group: Item | undefined;
+    while (!selected?.archived_at && parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = getItem(h.db, h.id, parentId);
+      if (parent.kind !== 'group' || parent.archived_at) break;
+      if (parent.id === id) {
+        group = parent;
+        break;
+      }
+      parentId = parent.parent_id;
+    }
+    if (!group) fail(400, '選取的物件不在這個群組裡');
+    context = { ...context, group: { id, name: titleOf(group) } };
+  }
   return {
     kind: input.kind,
-    item_id: item?.id ?? single?.id ?? null,
+    item_id: itemId,
+    context_json: context ?? null,
     item_title: item ? titleOf(item) : (single?.title ?? null),
     version_id: image?.version_id ?? null,
     version_num: image?.num ?? null,
@@ -78,7 +100,6 @@ export function saveSelections(
       ...fields,
       id: ulid(),
       message_id: messageId,
-      context_json: input.context ?? null,
       screenshot_blob: file.sha,
     });
     const { version_num, ...row } = selection;

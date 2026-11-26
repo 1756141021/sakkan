@@ -55,7 +55,10 @@ export const selectionSchema = z.strictObject({
   version_num: z.int().positive().nullable(),
   world_rect_json: worldRect,
   norm_rect_json: normRect.nullable(),
-  context_json: mediaContextSchema.nullable().optional(),
+  context_json: mediaContextSchema
+    .extend({ group: z.strictObject({ id, name: z.string() }).optional() })
+    .nullable()
+    .optional(),
   screenshot_blob: sha,
   image_refs_json: z.array(label),
 });

@@ -13,7 +13,7 @@ import type { WorkHandle } from '../works/catalog.js';
 import { fileRecord } from '../blobs/store.js';
 
 import { getItem, insert, now, update } from './records.js';
-import { apply, type Changes, type Step } from './history.js';
+import type { Changes, Step } from './history.js';
 import { authorize } from './permissions.js';
 import { requireAvailable } from './protection.js';
 
@@ -58,15 +58,14 @@ export function change(s: Step, item: Item, changes: Changes) {
   const moved = ['x', 'y', 'w', 'h', 'rotation', 'parent_id'].some((key) => key in changes);
   if (!unlock) requireAvailable(h, actor, item, moved);
   validateLinks(h, item.id, item.kind === 'stroke' ? { ...item, ...changes } : changes, item.kind === 'stroke');
-  if (changes.parent_id && actor !== 'user') requireAvailable(h, actor, liveItem(h, changes.parent_id));
-  const inverse = Object.fromEntries(Object.keys(changes).map((key) => [key, item[key as keyof Changes]]));
-  s.record(item.id, changes, inverse);
+  if (changes.parent_id && (actor !== 'user' || item.kind !== 'stroke'))
+    requireAvailable(h, actor, liveItem(h, changes.parent_id));
   if ('parent_id' in changes) {
     if (item.parent_id) s.ids.add(item.parent_id);
     if (changes.parent_id) s.ids.add(changes.parent_id);
   }
   const mark = ['x', 'y', 'w', 'h'].some((k) => k in changes);
-  return apply(h, item, { ...changes, ...(mark ? newMark(actor) : {}) }, s.notify);
+  return s.write(item, changes, mark ? newMark(actor) : {});
 }
 export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
   const { h, actor } = s;
@@ -102,11 +101,13 @@ export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
   validateLinks(h, item.id, item, item.kind === 'stroke');
   if (item.parent_id) {
     const addingMark = item.kind === 'stroke' && (s.action === 'mark' || s.action === 'note');
-    if (actor !== 'user' && !addingMark) requireAvailable(h, actor, liveItem(h, item.parent_id));
+    if (!addingMark && (actor !== 'user' || item.kind !== 'stroke'))
+      requireAvailable(h, actor, liveItem(h, item.parent_id));
     s.ids.add(item.parent_id);
   }
   insert(h.db, 'items', item);
   s.record(item.id, { archived_at: null }, { archived_at: time });
+  s.frames.note(undefined, item);
   return item;
 }
 export type VersionInput = RequestOf<'createVersion'>['body'];
@@ -150,9 +151,6 @@ export function writeVersion(s: Step, item: Item, fields: VersionInput, initial 
     s.notify({ type: 'item.created', payload: { ...item, ...changes } });
   }
   s.notify({ type: 'version.created', payload: version });
-  if (!initial) {
-    s.record(item.id, changes, { current_version_id: item.current_version_id });
-    apply(h, item, { ...changes, ...newMark(actor) }, s.notify);
-  }
+  if (!initial) s.write(item, changes, newMark(actor));
   return version;
 }

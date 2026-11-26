@@ -6,7 +6,8 @@ import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
 import { latest, mutation, replay } from '../db/events.js';
-import { addVersion, archiveItem, createItem, patchItem } from '../db/canvas.js';
+import { addVersion, archiveItem, archiveItems, createItem, patchItem } from '../db/canvas.js';
+import { arrangeGroup, groupItems, moveItems, ungroup } from '../db/layout.js';
 import { listLayers } from '../db/layer-records.js';
 import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
@@ -133,6 +134,13 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
   register(app, 'composeLayers', ({ params }) => composeLayers(works.get(params.id), params.item_id));
   register(app, 'createItem', ({ params, body }) => createItem(works.get(params.id), 'user', body));
   register(app, 'patchItem', ({ params, body }) => patchItem(works.get(params.id), 'user', params.item_id, body));
+  register(app, 'createGroup', ({ params, body }) =>
+    groupItems(works.get(params.id), 'user', body.item_ids, body.title),
+  );
+  register(app, 'ungroup', ({ params }) => ungroup(works.get(params.id), 'user', params.group_id));
+  register(app, 'arrangeGroup', ({ params }) => arrangeGroup(works.get(params.id), 'user', params.group_id));
+  register(app, 'moveItems', ({ params, body }) => moveItems(works.get(params.id), 'user', body.items));
+  register(app, 'archiveItems', ({ params, body }) => archiveItems(works.get(params.id), 'user', body.items));
   for (const name of ['archiveItem', 'restoreItem'] as const)
     register(app, name, ({ params }) =>
       archiveItem(works.get(params.id), 'user', params.item_id, name === 'archiveItem'),

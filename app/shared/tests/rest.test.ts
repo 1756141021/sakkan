@@ -6,6 +6,8 @@ const params = { id: f.id };
 const byId = { params };
 const byAgent = { params: { ...params, agent_id: f.agent.id } };
 const byItem = { params: { ...params, item_id: f.item.id } };
+const byGroup = { params: { ...params, group_id: f.id } };
+const revision = { item_id: f.item.id, rev: f.item.rev };
 const byThread = { params: { ...params, thread_id: f.thread.id } };
 const nextVersion = { ...f.version, id: f.lineage.source_version_id, num: 2 };
 const badId = { params: { id: '1' } };
@@ -85,6 +87,26 @@ const examples: Examples = {
   ],
   archiveItem: [byItem, byId, { ...f.item, archived_at: f.now }, {}],
   restoreItem: [byItem, byId, f.item, {}],
+  createGroup: [
+    { params, body: { item_ids: [f.item.id], title: '草稿組' } },
+    { params, body: { item_ids: [f.item.id, f.item.id] } },
+    { ...f.item, kind: 'group' },
+    {},
+  ],
+  ungroup: [byGroup, byId, [f.item], {}],
+  arrangeGroup: [byGroup, byId, [f.item], {}],
+  moveItems: [
+    { params, body: { items: [{ ...revision, x: 4, y: 5 }] } },
+    { params, body: { items: [{ item_id: f.item.id, x: 4, y: 5 }] } },
+    [f.item],
+    {},
+  ],
+  archiveItems: [
+    { params, body: { items: [revision] } },
+    { params, body: { items: [revision, revision] } },
+    [{ ...f.item, archived_at: f.now }],
+    {},
+  ],
   undo: [byId, badId, { applied: true, seq: 3 }, { applied: 1, seq: 3 }],
   redo: [byId, badId, { applied: false, seq: 0 }, { applied: true }],
   events: [
@@ -178,6 +200,8 @@ it.each([
   ['patchItem', 'PATCH', 'items/:item_id'],
   ['archiveItem', 'DELETE', 'items/:item_id'],
   ['restoreItem', 'POST', 'items/:item_id/restore'],
+  ['ungroup', 'POST', 'groups/:group_id/ungroup'],
+  ['arrangeGroup', 'POST', 'groups/:group_id/arrange'],
   ['listVersions', 'GET', 'items/:item_id/versions'],
   ['createVersion', 'POST', 'items/:item_id/versions'],
   ['createSession', 'POST', 'agents/:agent_id/sessions'],
@@ -214,7 +238,10 @@ it('allows text alone or multiple selections and rejects server-owned fields', (
   expect(accepts([])).toBe(true);
   expect(accepts([{ ...selectionInput, item_id: f.id }])).toBe(true);
   expect(accepts([element, selectionInput])).toBe(true);
+  expect(accepts([{ ...element, context: { frame: 2, group: { id: f.id, name: '草稿組' } } }])).toBe(true);
   for (const invalid of [
+    { ...element, context: { group: { id: 'not an id', name: '草稿組' } } },
+    { ...element, context: { group: { id: f.id } } },
     { ...selectionInput, kind: 'element' },
     { ...selectionInput, kind: 'point' },
     { ...selectionInput, item_id: null },

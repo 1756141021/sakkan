@@ -19,8 +19,10 @@ import { applyLayer, type LayerChanges } from './layer-records.js';
 import { itemMediaKind } from '../blobs/media.js';
 import { threadSummaries } from './discussion.js';
 import { moveThreadAnchors } from './thread-anchors.js';
-export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev'> & Pick<Partial<Item>, 'archived_at'>;
-type Operation = { id: string; changes: Changes } | { id: string; layer: string; changes: LayerChanges };
+import { GroupFrames } from './group-frames.js';
+export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev' | 'title'> & Pick<Partial<Item>, 'archived_at'>;
+type ItemOperation = { id: string; changes: Changes; emptiedGroup?: true };
+type Operation = ItemOperation | { id: string; layer: string; changes: LayerChanges };
 type Description = {
   kind:
     | 'place'
@@ -32,6 +34,7 @@ type Description = {
     | 'note'
     | 'mark'
     | 'arrange'
+    | 'move'
     | 'change'
     | 'compose'
     | 'layerAdd'
@@ -61,7 +64,7 @@ function summarize({ kind, item, count, version, changes }: Description) {
     case 'version':
       return `給${name}加了 v${version}`;
     case 'archive':
-      return `封存了${name}`;
+      return count === undefined ? `封存了${name}` : `封存了 ${count} 個物件`;
     case 'restore':
       return `還原了${name}`;
     case 'group':
@@ -74,6 +77,8 @@ function summarize({ kind, item, count, version, changes }: Description) {
       return `在${name}加了標記`;
     case 'arrange':
       return `排列了 ${count} 個物件`;
+    case 'move':
+      return `移動了 ${count} 個物件`;
     case 'change': {
       if (changes?.locked !== undefined) return `${changes.locked ? '鎖定' : '解鎖'}了${name}`;
       if (changes?.hidden !== undefined) return `${changes.hidden ? '隱藏' : '顯示'}了${name}`;
@@ -90,6 +95,7 @@ export function apply(
   item: Item,
   changes: Changes & Pick<Partial<Item>, 'new_by' | 'new_at'>,
   notify: Notify,
+  frames?: GroupFrames,
 ) {
   const selected = changes.current_version_id
     ? h.db.prepare('SELECT mime,media_json FROM versions WHERE id=?').get(changes.current_version_id)
@@ -102,22 +108,33 @@ export function apply(
     payload: result,
   });
   moveThreadAnchors(h, item, result, (id) => notify({ type: 'thread.updated', payload: threadSummaries(h, id)[0] }));
+  frames?.note(item, result);
   return result;
 }
 export class Step {
   readonly forward: Operation[] = [];
   readonly inverse: Operation[] = [];
   readonly ids = new Set<string>();
+  readonly frames: GroupFrames;
   description?: Description;
   constructor(
     readonly h: WorkHandle,
     readonly actor: Actor,
     readonly notify: Notify,
     readonly action: Action,
-  ) {}
-  record(id: string, after: Changes, before: Changes) {
+  ) {
+    this.frames = new GroupFrames(h);
+  }
+  write(item: Item, changes: Changes, unrecorded: Pick<Partial<Item>, 'new_by' | 'new_at'> = {}) {
+    this.record(item.id, changes, this.inverseOf(item, changes));
+    return apply(this.h, item, { ...changes, ...unrecorded }, this.notify, this.frames);
+  }
+  private inverseOf(item: Item, changes: Changes): Changes {
+    return Object.fromEntries(Object.keys(changes).map((key) => [key, item[key as keyof Changes]]));
+  }
+  record(id: string, after: Changes, before: Changes, emptiedGroup?: true) {
     this.ids.add(id);
-    this.forward.push({ id, changes: after });
+    this.forward.push({ id, changes: after, emptiedGroup });
     this.inverse.unshift({ id, changes: before });
   }
   recordLayer(id: string, layer: string, after: LayerChanges, before: LayerChanges) {
@@ -126,6 +143,17 @@ export class Step {
     this.inverse.unshift({ id, layer, changes: before });
   }
   finish() {
+    this.frames.refresh(
+      (item, changes) => {
+        this.record(item.id, changes, this.inverseOf(item, changes));
+        apply(this.h, item, changes, this.notify);
+      },
+      (item, stamp) => {
+        const changes = { archived_at: stamp };
+        this.record(item.id, changes, { archived_at: item.archived_at }, true);
+        apply(this.h, item, changes, this.notify);
+      },
+    );
     if (!this.description || !this.forward.length) throw new Error('畫布操作缺少歷史');
     const { db } = this.h;
     if (this.actor === 'user') db.prepare("DELETE FROM history WHERE applied=0 AND actor='user'").run();
@@ -192,22 +220,34 @@ function checkConflict(h: WorkHandle, step: HistoryStep) {
     publicBody: rest.revert.errors[409].parse({ reason, conflict_id: later.id }),
   });
 }
-function applyOperation(h: WorkHandle, op: Operation, notify: Notify) {
+function applyOperation(h: WorkHandle, op: Operation, notify: Notify, frames: GroupFrames) {
   if ('layer' in op) {
     applyLayer(h, op.layer, op.changes, notify);
     return;
   }
   const item = getItem(h.db, h.id, op.id);
   if ('archived_at' in op.changes) {
-    apply(h, item, { archived_at: itemSchema.shape.archived_at.parse(op.changes.archived_at) }, notify);
+    apply(h, item, { archived_at: itemSchema.shape.archived_at.parse(op.changes.archived_at) }, notify, frames);
     return;
   }
   const { body } = rest.patchItem.request.parse({
     params: { id: h.id, item_id: item.id },
     body: { ...op.changes, rev: item.rev },
   });
-  const { rev, ...changes } = body;
-  apply(h, item, changes, notify);
+  const { rev, title, ...changes } = body;
+  apply(h, item, changes, notify, frames);
+}
+export function wasEmptied(h: WorkHandle, item: Item) {
+  if (item.kind !== 'group' || !item.archived_at) return false;
+  return !!h.db
+    .prepare(
+      `
+    SELECT 1 FROM history h,json_each(CASE WHEN json_type(h.forward_json)='array' THEN h.forward_json ELSE '[]' END) op
+    WHERE h.applied=1 AND op.value->>'id'=? AND op.value->>'emptiedGroup'=1 AND op.value->'changes'->>'archived_at'=?
+    LIMIT 1
+  `,
+    )
+    .get(item.id, item.archived_at);
 }
 export function undoRedo(h: WorkHandle, actor: Actor, undo: boolean, id?: string) {
   authorize(h, actor, 'history');
@@ -227,7 +267,10 @@ export function undoRedo(h: WorkHandle, actor: Actor, undo: boolean, id?: string
     if (step.applied !== undo) fail(409, undo ? '這一步已經復原' : '這一步已經套用');
     checkConflict(h, step);
     const ops: Operation | Operation[] = JSON.parse(String(row[undo ? 'inverse_json' : 'forward_json']));
-    for (const op of Array.isArray(ops) ? ops : [ops]) applyOperation(h, op, notify);
+    const frames = new GroupFrames(h);
+    for (const op of Array.isArray(ops) ? ops : [ops]) applyOperation(h, op, notify, frames);
+    // Current history already records empty-group archival. Never add an unrecorded archive during replay.
+    frames.refresh((item, changes) => apply(h, item, changes, notify));
     update(h.db, 'history', step.id, { applied: !undo });
     notify({ type: 'history.updated', payload: { ...step, applied: !undo } });
     return { applied: true, seq: latest(h) };
