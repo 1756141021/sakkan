@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';
 import { mediaTile } from './media/session';
-import { EditorTools } from './EditorTools';
+import { EditorTools, TakeOut } from './EditorTools';
 import { Brushes } from './pen/Brushes';
 import { update } from './actions';
 import { opacityOf, type Scene, type Tile } from './geometry';
@@ -71,6 +71,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
         <VersionRow id={scene.work.id} t={t} />
       ) : null}
       <EditorTools scene={scene} t={t} />
+      <TakeOut scene={scene} t={t} />
       <label className="opacity">
         透明度
         <input

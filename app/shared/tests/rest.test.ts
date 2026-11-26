@@ -87,6 +87,8 @@ const examples: Examples = {
     { type: 'snapshot.reset', seq: 2, payload: {} },
     {},
   ],
+  downloadItem: [byItem, byId, bytes, 'base64'],
+  revealItem: [byItem, byId, { ok: true }, { ok: false }],
   upload: [
     { params, body: { kind: 'file', mime: 'image/png', name: 'a.png', bytes } },
     { params, body: { kind: 'url', url: 'file:///test' } },

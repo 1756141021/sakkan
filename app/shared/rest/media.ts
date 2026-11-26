@@ -39,6 +39,8 @@ const versionList = z
 const thumbSize = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]).pipe(z.literal(THUMB_SIZES));
 const blobParams = idRequest.shape.params.extend({ sha });
 export const mediaEndpoints = {
+  downloadItem: endpoint('GET', `${itemPath}/download`, itemRequest, bytes),
+  revealItem: endpoint('POST', `${itemPath}/reveal`, itemRequest, okResponse),
   upload: endpoint('POST', '/api/works/:id/upload', idRequest.extend({ body: upload }), mediaResult),
   putPoster: endpoint(
     'PUT',

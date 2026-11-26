@@ -18,7 +18,7 @@ export function IconButton({
       {...p}
       type="button"
       aria-label={label}
-      title={p.disabled ? undefined : label}
+      title={p.disabled ? undefined : (p.title ?? label)}
       className={'icon ' + (p.className ?? '')}
     >
       <Icon size={size} />

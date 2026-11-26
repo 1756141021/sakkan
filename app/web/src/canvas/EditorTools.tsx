@@ -1,8 +1,23 @@
-import { ArrowDown, ArrowUp, Copy, Crop, Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ClipboardCopy,
+  Copy,
+  Crop,
+  Download,
+  Eye,
+  EyeOff,
+  FolderSearch,
+  Lock,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
 import { IconButton } from '../ui/components';
-import { remove, run } from '../api/workspace';
+import { run } from '../api/workspace';
 import type { Scene, Tile } from './geometry';
-import { duplicate, step, update } from './actions';
+import { step, update } from './actions';
+import { itemActions, runItemAction } from './itemExport';
+import { canvasShortcuts } from './shortcuts';
 import { FreezeButton } from './media/MediaControls';
 export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
   return (
@@ -11,14 +26,14 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
         icon={ArrowUp}
         label="上移一層"
         disabled={t.locked}
-        title="已鎖定"
+        title={t.locked ? '已鎖定' : undefined}
         onClick={() => run(() => step(scene, t, 1))}
       />
       <IconButton
         icon={ArrowDown}
         label="下移一層"
         disabled={t.locked}
-        title="已鎖定"
+        title={t.locked ? '已鎖定' : undefined}
         onClick={() => run(() => step(scene, t, -1))}
       />
       <IconButton
@@ -32,14 +47,41 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
         onClick={() => run(() => update(scene, t, { locked: !t.locked }))}
       />
       <IconButton icon={Crop} label="裁切" disabled />
-      <IconButton icon={Copy} label="複製" onClick={() => run(() => duplicate(scene, t))} />
+      <ItemButton action="duplicate" scene={scene} t={t} />
       <FreezeButton id={scene.work.id} t={t} />
-      <IconButton
-        icon={Trash2}
-        className="danger"
-        label="刪除"
-        onClick={() => run(() => remove(scene.work.id, t.id))}
-      />
+      <ItemButton action="delete" scene={scene} t={t} />
+    </div>
+  );
+}
+
+const itemButtons = {
+  download: [Download, '另存'],
+  clipboard: [ClipboardCopy, '複製到剪貼簿'],
+  reveal: [FolderSearch, '在資料夾中顯示'],
+  duplicate: [Copy, '複製一份'],
+  delete: [Trash2, '刪除'],
+} as const;
+function ItemButton({ action, scene, t }: { action: keyof typeof itemButtons; scene: Scene; t: Tile }) {
+  const [icon, label] = itemButtons[action];
+  return (
+    <IconButton
+      icon={icon}
+      label={label}
+      title={`${label}（${canvasShortcuts().label(action)}）`}
+      className={action === 'delete' ? 'danger' : undefined}
+      onClick={() => runItemAction(action, scene, t)}
+    />
+  );
+}
+export function TakeOut({ scene, t }: { scene: Scene; t: Tile }) {
+  const actions = itemActions(t);
+  if (!actions.length) return null;
+  return (
+    <div className="take-out" role="group" aria-label="拿出來">
+      <span>拿出來</span>
+      {actions.map((action) => (
+        <ItemButton key={action} action={action} scene={scene} t={t} />
+      ))}
     </div>
   );
 }

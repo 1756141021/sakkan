@@ -6,18 +6,17 @@ import { API_PORT, HOST, rest, type Endpoint } from '@sakkan/shared';
 import { createServer } from '../src/http/app.js';
 import { environment } from '../src/works/environment.js';
 import type { InjectOptions } from 'fastify';
+import type { revealFolder } from '../src/platform/reveal-folder.js';
 
 export const host = `${HOST}:${API_PORT}`;
 async function fixture() {
   const dir = await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-test-'));
   const env = environment(dir),
-    revealed: string[] = [];
-  const server = await createServer(env, {
-    adapters: false,
-    reveal: async (dir) => {
-      revealed.push(dir);
-    },
-  });
+    revealed: { path: string; select: boolean }[] = [];
+  const reveal: typeof revealFolder = async (path, _platform, select = false) => {
+    revealed.push({ path, select });
+  };
+  const server = await createServer(env, { adapters: false, reveal });
   const { app, loginPath } = server;
   const login = await app.inject({ url: loginPath, headers: { host } });
   const cookie = login.cookies[0].value;

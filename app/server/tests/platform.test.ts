@@ -19,3 +19,19 @@ it.each([
   await opening;
   expect(child.unref).toHaveBeenCalledOnce();
 });
+
+const posixFile = '/works/含空格 & 符號/a b.png';
+const windowsFile = 'E:\\作品\\含空格 & 符號\\a b.png';
+it.each([
+  ['win32', windowsFile, 'explorer.exe', ['/select,', windowsFile]],
+  ['darwin', posixFile, 'open', ['-R', posixFile]],
+  ['linux', posixFile, 'xdg-open', ['/works/含空格 & 符號']],
+] as const)('reveals a version path on %s with safe arguments', async (platform, path, command, args) => {
+  const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+  spawn.mockReturnValueOnce(child);
+  const opening = revealFolder(path, platform, true);
+  child.emit('spawn');
+  await opening;
+  expect(spawn).toHaveBeenLastCalledWith(command, args, { stdio: 'ignore', windowsHide: true });
+  expect(child.unref).toHaveBeenCalledOnce();
+});

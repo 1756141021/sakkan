@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/noto-sans-tc/400.css';
 import './ui/tokens.css';
@@ -10,8 +10,10 @@ import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
 import { flushBackground, useBackgroundDraft } from './api/background';
-import { cover, flushView, history, remove, run, select, start, useSpace } from './api/workspace';
-import { canvasShortcuts } from './canvas/shortcuts';
+import { cover, flushView, history, run, select, start, useSpace, viewport } from './api/workspace';
+import { bindCanvasKeys } from './canvas/shortcuts';
+import { keyboardZoom } from './canvas/geometry';
+import { runItemAction } from './canvas/itemExport';
 import { escapeComments } from './comments/state';
 import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
@@ -20,36 +22,38 @@ function App() {
   useOutsideComments();
   const scene = useSpace((s) => s.scene);
   const draft = useBackgroundDraft((s) => s.draft);
+  const [spaceHeld, setSpaceHeld] = useState(false);
   const setting = draft && draft.id === scene?.work.id ? draft.setting : scene?.work.background_json;
   useEffect(() => {
     run(start);
     const prevent = (e: Event) => e.preventDefault();
-    const keys = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      if (e.key === 'Escape' && !document.querySelector('.work-list,.rename,.background-menu')) {
-        const closed = escapeComments();
-        if (closed) {
-          if (closed === 'draft') select(null);
-          e.preventDefault();
-          return;
+    const unbindKeys = bindCanvasKeys({
+      space: setSpaceHeld,
+      escape(e) {
+        if (!document.querySelector('.work-list,.rename,.background-menu')) {
+          const closed = escapeComments();
+          if (closed) {
+            if (closed === 'draft') select(null);
+            e.preventDefault();
+            return;
+          }
         }
-      }
-      if (
-        e.target instanceof Element &&
-        (e.target.closest('input,textarea,select') || (e.target instanceof HTMLElement && e.target.isContentEditable))
-      )
-        return;
-      const action = canvasShortcuts().action(e);
-      if (action === 'undo' || action === 'redo') {
-        e.preventDefault();
-        run(() => history(action));
-      } else if (action === 'delete') {
-        const { scene, selected } = useSpace.getState();
-        if (!scene || !selected) return;
-        e.preventDefault();
-        if (!e.repeat) run(() => remove(scene.work.id, selected));
-      } else if (e.key === 'Escape' && !document.querySelector('.work-list,.rename')) select(null);
-    };
+        if (!document.querySelector('.work-list,.rename')) select(null);
+      },
+      action(action, repeat) {
+        const { scene, selected, view } = useSpace.getState();
+        if (!scene) return false;
+        if (action === 'undo' || action === 'redo') run(() => history(action));
+        else if (action === 'zoomIn' || action === 'zoomOut' || action === 'zoomReset')
+          viewport(keyboardZoom(action, view, { width: innerWidth, height: innerHeight }));
+        else {
+          const tile = scene.items.find((t) => t.id === selected);
+          if (!tile) return false;
+          if (!repeat) runItemAction(action, scene, tile);
+        }
+        return true;
+      },
+    });
     const save = () => {
         run(() => cover(true));
         run(() => flushView());
@@ -73,13 +77,12 @@ function App() {
     window.addEventListener('pagehide', save);
     document.addEventListener('visibilitychange', visibility);
     document.addEventListener('contextmenu', prevent);
-    document.addEventListener('keydown', keys);
     return () => {
       clearInterval(clock);
       window.removeEventListener('pagehide', save);
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('contextmenu', prevent);
-      document.removeEventListener('keydown', keys);
+      unbindKeys();
     };
   }, []);
   useEffect(() => {
@@ -88,7 +91,7 @@ function App() {
   return (
     <main>
       {scene && setting && <Backdrop id={scene.work.id} setting={setting} />}
-      {scene && <Canvas key={scene.work.id} scene={scene} />}
+      {scene && <Canvas key={scene.work.id} scene={scene} spaceHeld={spaceHeld} />}
       {scene && setting && <BackgroundMenu key={`background:${scene.work.id}`} id={scene.work.id} setting={setting} />}
       <Works />
       <Toast />

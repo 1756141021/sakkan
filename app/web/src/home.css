@@ -80,6 +80,12 @@ small {
 .surface.dragging {
   cursor: grabbing;
 }
+.surface.space-pan .konvajs-content {
+  cursor: inherit !important;
+}
+.surface.space-pan :is(.media-live-page, .media-timeline) {
+  pointer-events: none;
+}
 .empty-hint {
   position: absolute;
   top: 50%;
@@ -394,6 +400,7 @@ button.danger:hover:enabled {
   color: var(--text-strong);
 }
 .tools,
+.take-out,
 .brushes,
 .swatches,
 .weights {
@@ -402,6 +409,14 @@ button.danger:hover:enabled {
 }
 .tools {
   justify-content: space-between;
+}
+.take-out {
+  gap: 4px;
+}
+.take-out > span {
+  margin-right: 4px;
+  color: var(--text-faint);
+  font-size: var(--size-xs);
 }
 .opacity input {
   flex: 1;

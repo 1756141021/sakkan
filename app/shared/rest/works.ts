@@ -8,16 +8,18 @@ import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js'
 import { agentSchema, sessionSchema, workSchema, workSummarySchema } from '../schemas/work.js';
 import { emptyRequest, endpoint, idRequest, okResponse } from './base.js';
 
-const currentVersion = versionSchema.pick({
-  blob_sha: true,
-  poster_sha: true,
-  media_json: true,
-  mime: true,
-  num: true,
-  width: true,
-  height: true,
-  created_by: true,
-});
+const currentVersion = versionSchema
+  .pick({
+    blob_sha: true,
+    poster_sha: true,
+    media_json: true,
+    mime: true,
+    num: true,
+    width: true,
+    height: true,
+    created_by: true,
+  })
+  .extend({ downloadable: z.boolean().optional() });
 const itemSummary = z
   .strictObject(itemSchema.shape)
   .omit({ created_at: true, updated_at: true, archived_at: true, work_id: true })

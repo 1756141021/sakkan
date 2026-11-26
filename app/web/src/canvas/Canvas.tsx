@@ -84,7 +84,7 @@ function Overlays({
     </>
   );
 }
-function Surface({ scene }: { scene: Scene }) {
+function Surface({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
   const setting = useBackgroundDraft((s) =>
     s.draft?.id === scene.work.id ? s.draft.setting : scene.work.background_json,
   );
@@ -93,7 +93,7 @@ function Surface({ scene }: { scene: Scene }) {
     fading = useSpace((s) => s.fading);
   const id = scene.work.id,
     tile = scene.items.find((t) => t.id === selected),
-    surface = useSurface(id);
+    surface = useSurface(id, spaceHeld);
   const { show } = usePen(),
     pen = usePenGesture(id, tile),
     { size, stage } = surface;
@@ -122,21 +122,25 @@ function Surface({ scene }: { scene: Scene }) {
     <MediaContext.Provider value={media}>
       <div
         className={
-          'surface ' + (fading ? 'fading ' : '') + (surface.dragging ? 'dragging' : pen.active ? 'inking' : '')
+          'surface ' +
+          (fading ? 'fading ' : '') +
+          (spaceHeld ? 'space-pan ' : '') +
+          (surface.dragging ? 'dragging' : !spaceHeld && pen.active ? 'inking' : '')
         }
         onDoubleClick={(e) => {
           const at = { x: e.clientX, y: e.clientY };
-          if ((e.target as Element).closest('[data-media-overlay]')) return;
+          if (spaceHeld || (e.target as Element).closest('[data-media-overlay]')) return;
           if (e.button === 0 && stage.current && !stage.current.getIntersection(at)) list.show(at);
         }}
         onPointerDownCapture={(e) => {
+          if (surface.capturePan(e, spaceHeld)) return;
           if ((e.target as Element).closest('[data-media-overlay]')) return;
           if (e.button === 0 || e.button === 2) tap.current = { x: e.clientX, y: e.clientY };
           gesture.down(e, stage.current);
           if (!e.isPropagationStopped()) pen.down(e, stage.current);
         }}
         onPointerMove={(e) => {
-          if (!gesture.move(e) && !pen.move(e)) surface.move(e);
+          if (!surface.move(e) && !gesture.move(e)) pen.move(e);
         }}
         onPointerUpCapture={(e) => {
           const start = tap.current;
@@ -146,8 +150,9 @@ function Surface({ scene }: { scene: Scene }) {
         onPointerUp={(e) => {
           gesture.up(e);
           pen.up(e);
-          surface.end();
+          surface.end(e.pointerId);
         }}
+        onLostPointerCapture={(e) => surface.end(e.pointerId)}
         onPointerCancel={() => {
           tap.current = null;
           setOperating(null);
@@ -191,10 +196,10 @@ function Surface({ scene }: { scene: Scene }) {
     </MediaContext.Provider>
   );
 }
-export function Canvas({ scene }: { scene: Scene }) {
+export function Canvas({ scene, spaceHeld }: { scene: Scene; spaceHeld: boolean }) {
   return (
     <PenProvider id={scene.work.id}>
-      <Surface key={scene.work.id} scene={scene} />
+      <Surface key={scene.work.id} scene={scene} spaceHeld={spaceHeld} />
     </PenProvider>
   );
 }

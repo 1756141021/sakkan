@@ -9,6 +9,7 @@ import { fontPixels, fontRatio } from './textStyle';
 import { Swatches } from './Swatches';
 import { TextStyles } from './TextStyles';
 import { usePen } from './settings';
+import { canvasShortcuts } from '../shortcuts';
 
 const tools = [
   ['pen', '自由畫', Brush],
@@ -42,6 +43,7 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
   const pen = usePen(),
     stroke = t.kind === 'stroke' ? strokeDataSchema.parse(t.data_json) : null;
   const [swatches] = useState(() => colors.map(([name, label]) => ({ label, value: token(name) })));
+  const toolsDisabled = t.locked || t.hidden || !pen.show;
   const text = stroke ? stroke.tool === 'text' : pen.tool === 'text';
   const height = naturalSize(parent ?? t).height;
   function change(
@@ -61,8 +63,8 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
               key={tool}
               label={label}
               icon={icon}
-              disabled={t.locked || t.hidden || !pen.show}
-              title="請先顯示圖片與標註並解除鎖定"
+              disabled={toolsDisabled}
+              title={toolsDisabled ? '請先顯示圖片與標註並解除鎖定' : undefined}
               aria-pressed={pen.tool === tool}
               onClick={() => pen.setTool(pen.tool === tool ? null : tool)}
             />
@@ -93,6 +95,7 @@ export function Brushes({ id, t, parent }: { id: string; t: Tile; parent?: Tile 
             icon={Trash2}
             className="pen-end danger"
             label="刪除"
+            title={`刪除（${canvasShortcuts().label('delete')}）`}
             onClick={() => run(() => remove(id, t.id))}
           />
         ) : (

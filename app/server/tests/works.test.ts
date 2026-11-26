@@ -90,7 +90,7 @@ test('Chinese title and busy-agent rename preserve folder; lifecycle, viewport, 
   await f.success('restoreWork', p);
   expect((await f.success('listWorks')).length).toBe(3);
   await f.success('revealWork', p);
-  expect(f.revealed).toEqual([h.dir]);
+  expect(f.revealed).toEqual([{ path: h.dir, select: false }]);
 });
 test('uses the local creation minute and lowercase id suffix; occupied folders get a collision suffix', async ({
   f,
@@ -185,6 +185,8 @@ test('each endpoint rejects a malformed or missing resource', async ({ f }) => {
     'upload',
     'createVersion',
     'listVersions',
+    'downloadItem',
+    'revealItem',
     'getThumb',
     'getBlob',
     'events',

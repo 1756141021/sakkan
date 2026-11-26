@@ -19,17 +19,26 @@ import { register } from './register.js';
 import { threadSummaries } from '../db/discussion.js';
 import { answerPermission, pendingPermissions } from '../db/permissions-ask.js';
 import { streamEvents } from './sse.js';
+import { downloadablePage, downloadItem, revealItemPath } from './item-export.js';
 function snapshot(h: WorkHandle) {
   update(h.db, 'works', h.id, { opened_at: now() });
+  const downloadable = new Map<string, boolean>();
   const items = h.db
     .prepare(
       `SELECT i.id,i.parent_id,i.kind,i.x,i.y,i.w,i.h,i.rotation,i.z,i.hidden,i.locked,i.owner,i.new_by,i.new_at,i.current_version_id,i.data_json,i.rev,
+    f.rel_path AS page_path,
     CASE WHEN v.id IS NULL THEN NULL ELSE json_object('blob_sha',v.blob_sha,'mime',v.mime,'num',v.num,'width',v.width,'height',v.height,'created_by',v.created_by,'poster_sha',v.poster_sha,'media_json',json(v.media_json)) END current_version_json
-    FROM items i LEFT JOIN versions v ON i.current_version_id=v.id WHERE i.archived_at IS NULL ORDER BY i.z,i.id`,
+    FROM items i LEFT JOIN versions v ON i.current_version_id=v.id
+    LEFT JOIN files f ON f.sha=v.blob_sha AND v.mime='text/html'
+    WHERE i.archived_at IS NULL ORDER BY i.z,i.id`,
     )
     .all()
     .map((row) => {
-      const { current_version_json, ...item } = decode(row);
+      const { current_version_json, page_path, ...item } = decode(row);
+      if (typeof page_path === 'string') {
+        if (!downloadable.has(page_path)) downloadable.set(page_path, downloadablePage(h, page_path));
+        current_version_json.downloadable = downloadable.get(page_path);
+      }
       return { ...item, current_version: current_version_json };
     });
   return {
@@ -106,9 +115,14 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
     reply.type('image/webp');
     return readFileSync(path);
   });
-  canvasRoutes(app, works, thumbs);
+  canvasRoutes(app, works, thumbs, reveal);
 }
-function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
+function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal: typeof revealFolder) {
+  register(app, 'downloadItem', ({ params }, reply) => downloadItem(works.get(params.id), params.item_id, reply));
+  register(app, 'revealItem', async ({ params }) => {
+    await reveal(revealItemPath(works.get(params.id), params.item_id), undefined, true);
+    return { ok: true };
+  });
   register(app, 'patchLayer', ({ params, body }) => changeLayer(works.get(params.id), params.layer_id, body));
   register(app, 'archiveLayer', ({ params }) =>
     changeLayer(works.get(params.id), params.layer_id, { archived_at: now() }),

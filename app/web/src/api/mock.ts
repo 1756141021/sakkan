@@ -264,6 +264,7 @@ async function workDispatch(key: Endpoint, input: unknown, w: (typeof works)[num
       w.archived_at = key === 'archiveWork' ? stamp() : null;
       return strip(w);
     case 'revealWork':
+    case 'revealItem':
       return { ok: true };
     case 'putBackground': {
       const { body } = rest.putBackground.request.parse(input);

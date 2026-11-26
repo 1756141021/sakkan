@@ -298,7 +298,7 @@ export async function remove(id: string, item_id: string) {
     return;
   }
   applyItem(await api('archiveItem', { params: { id, item_id } }));
-  toast(`已刪除　${canvasShortcuts().undoLabel} 復原`);
+  toast(`已刪除　${canvasShortcuts().label('undo')} 復原`);
 }
 export async function history(key: 'undo' | 'redo') {
   const id = get().scene?.work.id;
