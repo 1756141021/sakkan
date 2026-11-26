@@ -4,6 +4,7 @@ type SessionRef = { cwd: string; nativeSessionId: string | null };
 export type TerminalRef = SessionRef & { directory: string; fresh: boolean; heartbeat: number };
 export type AgentContext = SessionRef & {
   mcp: { url: string; token: string };
+  debugLabel?: string;
   onSessionId(id: string): void;
   ask(request: AskRequest): Promise<string | null>;
   onExit(): void;

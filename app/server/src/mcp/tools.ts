@@ -1,5 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, type CallToolResult, type RequestId } from '@modelcontextprotocol/sdk/types.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { currentDebugLog, debugLog } from '../debug-log.js';
 import { z } from 'zod';
 import { itemSchema, messageSchema, type Actor } from '@sakkan/shared';
 
@@ -12,9 +14,42 @@ export const text = (value: unknown) => ({
 export const result = (value: unknown): CallToolResult => ({ content: [text(value)] });
 const author = label.optional().describe('Optional subagent name; omit when acting as the main agent.');
 
-// The SDK converts tool exceptions to isError results, preserving the service message.
-export function toolsFor(server: McpServer, agentId: string) {
-  return function tool<S extends z.ZodRawShape>(
+// Match SDK responses to tool calls, including validation failures before a tool handler is reached.
+function observeCalls(transport: Transport, subject: string) {
+  const calls = new Map<RequestId, string>();
+  const receive = transport.onmessage;
+  transport.onmessage = (message, extra) => {
+    if ('id' in message && 'method' in message && message.method === 'tools/call') {
+      const parsed = CallToolRequestSchema.safeParse(message);
+      calls.set(message.id, parsed.success ? parsed.data.params.name : '（格式無效）');
+    }
+    receive?.(message, extra);
+  };
+  const send = transport.send.bind(transport);
+  transport.send = (message, options) => {
+    if ('id' in message && message.id !== undefined && !('method' in message)) {
+      const name = calls.get(message.id);
+      if (name !== undefined) {
+        calls.delete(message.id);
+        const result = 'result' in message ? (message.result as CallToolResult) : undefined;
+        const rejection =
+          'error' in message
+            ? message.error.message
+            : result?.isError
+              ? result.content
+                  .filter((part) => part.type === 'text')
+                  .map((part) => part.text)
+                  .join(' ') || '工具執行失敗'
+              : undefined;
+        debugLog('MCP', `${subject} ${name} ${rejection === undefined ? '成功' : `被拒絕：${rejection}`}`);
+      }
+    }
+    return send(message, options);
+  };
+}
+
+export function toolsFor(server: McpServer, agentId: string, subject: string) {
+  function tool<S extends z.ZodRawShape>(
     name: string,
     description: string,
     shape: S,
@@ -27,6 +62,12 @@ export function toolsFor(server: McpServer, agentId: string) {
       const actor: Actor = by ? `subagent:${agentId}:${by}` : `agent:${agentId}`;
       return run(input as z.output<z.ZodObject<S>>, actor);
     });
-  };
+  }
+  return Object.assign(tool, {
+    async connect(transport: Transport) {
+      await server.connect(transport);
+      if (currentDebugLog()) observeCalls(transport, subject);
+    },
+  });
 }
 export type Tool = ReturnType<typeof toolsFor>;

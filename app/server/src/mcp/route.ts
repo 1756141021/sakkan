@@ -8,6 +8,8 @@ import { toolsFor } from './tools.js';
 import { instructions } from './instructions.js';
 import { readTools } from './read-tools.js';
 import { editTools } from './edit-tools.js';
+import { debugError } from '../debug-log.js';
+import { debugSubject } from '../debug-subject.js';
 
 export const agentMcpPath = (work = ':work_id', agent = ':agent_id') => `/mcp/works/${work}/agents/${agent}`;
 export function mcpRoute(app: FastifyInstance, works: Catalog) {
@@ -20,16 +22,20 @@ export function mcpRoute(app: FastifyInstance, works: Catalog) {
       const agent = getAgent(h, request.params.agent_id);
       if (request.method !== 'POST') return reply.header('Allow', 'POST').code(405).send();
       const server = new McpServer({ name: `${MCP_SERVER_NAME}-canvas`, version: '1.0.0' }, { instructions });
-      const tool = toolsFor(server, agent.id);
+      const subject = debugSubject(h, agent);
+      const tool = toolsFor(server, agent.id, subject);
       readTools(tool, h, agent.id);
       editTools(tool, h);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-      await server.connect(transport);
+      await tool.connect(transport);
       reply.hijack();
       reply.raw.setHeader('X-Content-Type-Options', 'nosniff');
       reply.raw.setHeader('Cache-Control', 'no-store');
       try {
         await transport.handleRequest(request.raw, reply.raw, request.body);
+      } catch (error) {
+        debugError(error, `MCP ${subject}`);
+        throw error;
       } finally {
         await server.close();
       }

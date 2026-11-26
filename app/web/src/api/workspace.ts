@@ -8,6 +8,7 @@ import { switchCommentWork, useComments } from '../comments/state';
 import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
 import { canvasShortcuts } from '../canvas/shortcuts';
+import { reportFailure } from '../debugReport';
 
 type Notice = { text: string; command?: boolean; action?: () => void; label?: string };
 interface State {
@@ -50,8 +51,12 @@ export function showCommand(text: string) {
   clearTimeout(toastTimer);
   set({ notice: { text, command: true, label: '關閉', action: () => set({ notice: null }) } });
 }
+function failureToast(text: string) {
+  toast(text);
+  reportFailure(text);
+}
 export const run = (fn: () => Promise<unknown>) => {
-  void fn().catch((e) => toast(e instanceof Error ? e.message : '操作失敗'));
+  void fn().catch((e) => failureToast(e instanceof Error ? e.message : '操作失敗'));
 };
 export const select = (id: string | null, at?: Point) => set({ selected: id, selectAt: at ?? null });
 export function setCapture(fn: (() => string) | null) {
@@ -294,7 +299,7 @@ export async function remove(id: string, item_id: string) {
   const t = get().scene?.items.find((i) => i.id === item_id);
   if (!t) return;
   if (t.locked) {
-    toast('已鎖定，不能刪除');
+    failureToast('已鎖定，不能刪除');
     return;
   }
   applyItem(await api('archiveItem', { params: { id, item_id } }));
@@ -311,7 +316,7 @@ export async function historyAction(id: string, action: () => Promise<unknown>) 
     if (get().scene?.work.id !== id) return;
     if (e instanceof ApiError && e.status === 409 && e.conflictId) {
       useAgentView.setState({ conflict: { work: id, step: e.conflictId } });
-      toast(e.message);
+      failureToast(e.message);
     } else throw e;
   }
 }

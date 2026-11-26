@@ -169,6 +169,7 @@ export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
           ],
           ctx.cwd,
           { ...process.env, [mcpEnv.url]: ctx.mcp.url, [mcpEnv.token]: ctx.mcp.token },
+          ctx.debugLabel ?? 'pi',
         ),
         ctx,
       );

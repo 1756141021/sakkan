@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { launchLogged } from './command-log.js';
 
 const script = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -82,15 +83,18 @@ const args = [
 
 export function revealWindows(path: string, select: boolean) {
   return new Promise<void>((resolve, reject) => {
-    execFile(
-      'powershell.exe',
-      args,
-      {
-        windowsHide: true,
-        timeout: 12000,
-        env: { ...process.env, SAKKAN_REVEAL_PATH: path, SAKKAN_REVEAL_SELECT: select ? '1' : '0' },
-      },
-      (error) => (error ? reject(error) : resolve()),
+    const command = 'powershell.exe';
+    launchLogged(command, [...args.slice(0, -1), '[固定 Explorer 腳本]'], () =>
+      execFile(
+        command,
+        args,
+        {
+          windowsHide: true,
+          timeout: 12000,
+          env: { ...process.env, SAKKAN_REVEAL_PATH: path, SAKKAN_REVEAL_SELECT: select ? '1' : '0' },
+        },
+        (error) => (error ? reject(error) : resolve()),
+      ),
     );
   });
 }

@@ -8,6 +8,17 @@ import { discussionEndpoints } from './discussion.js';
 
 export const rest = {
   health: endpoint('GET', '/api/health', emptyRequest, okResponse),
+  postDebugLog: endpoint(
+    'POST',
+    '/api/debug-log',
+    emptyRequest.extend({
+      body: z.strictObject({
+        source: z.enum(['error', 'unhandledrejection', 'notice']),
+        message: z.string().min(1).max(8192),
+      }),
+    }),
+    okResponse,
+  ),
   ...workEndpoints,
   ...canvasEndpoints,
   ...mediaEndpoints,

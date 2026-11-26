@@ -44,7 +44,7 @@ export const canvasEndpoints = {
   patchLayer: endpoint('PATCH', layerPath, layerRequest.extend({ body: layerPatch }), imageLayerSchema),
   archiveLayer: endpoint('DELETE', layerPath, layerRequest, imageLayerSchema),
   composeLayers: endpoint('POST', `${itemPath}/layers/compose`, itemRequest, versionSchema),
-  getSettings: endpoint('GET', '/api/settings', emptyRequest, settings),
+  getSettings: endpoint('GET', '/api/settings', emptyRequest, settings.extend({ debug: z.literal(true).optional() })),
   patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settings }), settings),
   putPresence: endpoint('PUT', '/api/works/:id/presence', itemIds, okResponse),
   markSeen: endpoint('POST', '/api/works/:id/items/seen', itemIds, okResponse),

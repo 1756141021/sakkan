@@ -9,9 +9,15 @@ import type { Catalog } from '../works/catalog.js';
 import { bridgeScript } from './bridge.js';
 import { pageFile, injectBridge } from './files.js';
 import { contentPolicy } from './policy.js';
+import type { DebugLog } from '../debug-log.js';
+import { debugHttp } from '../http/debug-http.js';
 
-export function createSandbox(works: Catalog, { dev = false, port = HTML_PORT } = {}) {
+export function createSandbox(
+  works: Catalog,
+  { dev = false, port = HTML_PORT, log }: { dev?: boolean; port?: number; log?: DebugLog } = {},
+) {
   const app = Fastify({ forceCloseConnections: true });
+  if (log) debugHttp(app, log);
   const origins = canvasOrigins(dev);
   const policy = contentPolicy(origins);
   const bridge = bridgeScript(origins);

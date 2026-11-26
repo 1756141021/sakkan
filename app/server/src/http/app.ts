@@ -16,46 +16,76 @@ import { adapters } from '../agents/registry.js';
 import { terminalRoutes } from './terminal-routes.js';
 import { secure } from './security.js';
 import { cancelOrphanPermissions } from '../db/permissions-ask.js';
+import { DebugLog, debugLog } from '../debug-log.js';
+import { debugHttp } from './debug-http.js';
+import { register } from './register.js';
 
 export async function createServer(
   env: ReturnType<typeof environment>,
-  options: { dev?: boolean; adapters?: typeof adapters | false; reveal?: (dir: string) => Promise<void> } = {},
+  options: {
+    dev?: boolean;
+    debug?: boolean | DebugLog;
+    adapters?: typeof adapters | false;
+    reveal?: (dir: string) => Promise<void>;
+  } = {},
 ) {
   const app = Fastify({ bodyLimit: maxBytes, forceCloseConnections: true });
+  const log = options.debug === true ? new DebugLog(env.platform) : options.debug || undefined;
   const works = new Catalog(env),
     thumbs = new Thumbnails(env.thumbs);
   try {
     for (const h of works.workHandles()) cancelOrphanPermissions(h);
+    if (log) debugHttp(app, log);
+    app.setErrorHandler((error: Error & { statusCode?: number; publicBody?: unknown }, _req, reply) => {
+      const code = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+      reply
+        .code(code)
+        .type('application/json')
+        .send(error.publicBody ?? { reason: code === 500 ? '伺服器處理失敗' : error.message });
+    });
+    const { loginPath, agentToken } = await secure(app, env.platform, !!options.dev, log);
+    await app.register(multipart, { limits: { fileSize: maxBytes, files: 1, fields: 2, parts: 3 } });
+    app.addContentTypeParser(
+      /^(?:image\/[\w.+-]+|application\/octet-stream)(?:;|$)/i,
+      { parseAs: 'buffer' },
+      (_req, bytes, done) => done(null, bytes),
+    );
+    routes(app, works, thumbs, options.reveal, !!log);
+    if (log) {
+      register(app, 'postDebugLog', ({ body }) => {
+        debugLog('網頁錯誤', `${body.source} ${body.message}`);
+        return { ok: true };
+      });
+    }
+    const runner =
+      options.adapters === false ? undefined : new AgentRunner(works, options.adapters ?? adapters, agentToken);
+    discussionRoutes(app, works, runner);
+    if (runner) terminalRoutes(app, works, runner);
+    mcpRoute(app, works);
+    if (options.dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
+    else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
+    app.addHook('onClose', async () => {
+      try {
+        await runner?.close();
+      } finally {
+        try {
+          await thumbs.drain();
+          works.close();
+        } finally {
+          if (options.debug === true) log?.close();
+        }
+      }
+    });
+    return {
+      app,
+      loginPath,
+      works,
+      thumbs,
+      recoverQueued: () => (log ? log.run(() => runner?.recover()) : runner?.recover()),
+    };
   } catch (error) {
     works.close();
+    if (options.debug === true) log?.close();
     throw error;
   }
-  app.setErrorHandler((error: Error & { statusCode?: number; publicBody?: unknown }, _req, reply) => {
-    const code = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
-    reply
-      .code(code)
-      .type('application/json')
-      .send(error.publicBody ?? { reason: code === 500 ? '伺服器處理失敗' : error.message });
-  });
-  const { loginPath, agentToken } = await secure(app, env.platform, !!options.dev);
-  await app.register(multipart, { limits: { fileSize: maxBytes, files: 1, fields: 2, parts: 3 } });
-  app.addContentTypeParser(
-    /^(?:image\/[\w.+-]+|application\/octet-stream)(?:;|$)/i,
-    { parseAs: 'buffer' },
-    (_req, bytes, done) => done(null, bytes),
-  );
-  routes(app, works, thumbs, options.reveal);
-  const runner =
-    options.adapters === false ? undefined : new AgentRunner(works, options.adapters ?? adapters, agentToken);
-  discussionRoutes(app, works, runner);
-  if (runner) terminalRoutes(app, works, runner);
-  mcpRoute(app, works);
-  if (options.dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
-  else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
-  app.addHook('onClose', async () => {
-    await runner?.close();
-    await thumbs.drain();
-    works.close();
-  });
-  return { app, loginPath, works, thumbs, recoverQueued: () => runner?.recover() };
 }

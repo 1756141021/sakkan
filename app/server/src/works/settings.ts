@@ -2,9 +2,9 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { rest, type ResponseOf } from '@sakkan/shared';
 import { directPath, diskName } from './paths.js';
 const filename = 'settings.json';
-export function getSettings(dir: string): ResponseOf<'getSettings'> {
+export function getSettings(dir: string): ResponseOf<'patchSettings'> {
   try {
-    return rest.getSettings.response.parse(JSON.parse(readFileSync(directPath(dir, filename), 'utf8')));
+    return rest.patchSettings.response.parse(JSON.parse(readFileSync(directPath(dir, filename), 'utf8')));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { new_mark: 'click' };
     throw error;

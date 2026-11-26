@@ -1,4 +1,6 @@
 import type { FastifyReply } from 'fastify';
+import { currentDebugLog } from '../debug-log.js';
+import { debugResponse } from './debug-http.js';
 
 export function streamEvents(reply: FastifyReply) {
   const res = reply.raw;
@@ -9,6 +11,7 @@ export function streamEvents(reply: FastifyReply) {
     'X-Content-Type-Options': 'nosniff',
   });
   res.write(': connected\n\n');
+  if (currentDebugLog()) debugResponse(reply);
   const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 15_000).unref();
   res.once('close', () => clearInterval(heartbeat));
   return {

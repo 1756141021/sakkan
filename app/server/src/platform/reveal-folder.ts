@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { posix } from 'node:path';
 import { revealWindows } from './reveal-windows.js';
+import { launchLogged } from './command-log.js';
 
 const openers: Partial<Record<NodeJS.Platform, string>> = {
   win32: 'explorer.exe',
@@ -28,7 +29,7 @@ export async function revealFolder(path: string, platform = process.platform, se
 function openFolder(command: string, args: string[], windowsHide: boolean) {
   return new Promise<void>((resolve, reject) => {
     // Explorer honors the startup show flag; hiding it also hides the folder window it opens.
-    const child = spawn(command, args, { stdio: 'ignore', windowsHide });
+    const child = launchLogged(command, args, () => spawn(command, args, { stdio: 'ignore', windowsHide }));
     child.once('error', reject);
     child.once('spawn', () => {
       child.unref();

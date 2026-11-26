@@ -58,7 +58,7 @@ function openClaude(ctx: AgentContext, path: string) {
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       canUseTool: claudePermission(ctx.ask),
       spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-        child = startChild(command, args, cwd, env);
+        child = startChild(command, args, cwd, env, ctx.debugLabel ?? 'claude-code');
         child.once('exit', ctx.onExit);
         const pid = child.pid;
         if (pid) {

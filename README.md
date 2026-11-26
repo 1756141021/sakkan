@@ -34,6 +34,8 @@ pnpm build
 
 直接執行後端時可加 `--open`（`node <Sakkan 資料夾>/app/server/dist/index.js --env <工作資料夾> --open`），讓預設瀏覽器自動開啟並登入；同一個環境的 Sakkan 已開著時，只會再開一次瀏覽器。
 
+後端加上 `--debug` 可在終端逐行顯示除錯紀錄，並寫到 `<工作資料夾>/SakkanWorks/.sakkan/logs/debug-<yyyyMMdd-HHmmss>.log`；和 `--open` 一起用時，請先關閉同一個環境原本開著的 Sakkan。
+
 ## 操作
 
 | 操作 | Windows、Linux | macOS |

@@ -6,6 +6,7 @@ import { openBrowser as defaultOpenBrowser } from './platform/open-browser.js';
 import { createSandbox, listenSandbox } from './sandbox/server.js';
 import { launchSnapshotBrowser } from './snapshots/chrome.js';
 import { SnapshotQueue } from './snapshots/queue.js';
+import { DebugLog, debugError } from './debug-log.js';
 import { environment, resolveEnv, resolveEnvDir } from './works/environment.js';
 import { directPath } from './works/paths.js';
 import { settingsName, worksName } from './works/storage-migration.js';
@@ -53,17 +54,18 @@ export async function startup(
   { apiPort = API_PORT, htmlPort = HTML_PORT, requestLoginPath = requestTicket, openBrowser = defaultOpenBrowser } = {},
 ): Promise<StartupResult> {
   const dev = args.includes('--dev');
-  if (!args.includes('--open')) return startServer(resolveEnv(args), dev, apiPort, htmlPort);
-
+  const debug = args.includes('--debug');
+  const open = args.includes('--open');
   const envDir = resolveEnvDir(args);
   async function openLoginPage(url: string) {
     try {
       await openBrowser(url);
-    } catch {
-      console.warn(`無法開啟預設瀏覽器，請手動開啟登入網址：${url}`);
+    } catch (error) {
+      if (debug) debugError(error, '無法開啟預設瀏覽器');
+      else console.warn(`無法開啟預設瀏覽器，請手動開啟登入網址：${url}`);
     }
   }
-  const token = readAgentToken(directPath(directPath(envDir, worksName), settingsName));
+  const token = open ? readAgentToken(directPath(directPath(envDir, worksName), settingsName)) : undefined;
   if (token !== undefined) {
     let path: unknown;
     try {
@@ -73,11 +75,40 @@ export async function startup(
       if (errorCode(error) !== 'ECONNREFUSED') return occupied(apiPort);
     }
     if (typeof path === 'string') {
+      if (debug) {
+        console.error('Sakkan 已經開著。要用除錯模式，請先關掉原本的 Sakkan 視窗再點一次。');
+        return { code: 1 };
+      }
       await openLoginPage(`${originFor(apiPort)}${path}`);
       return { code: 0 };
     }
   }
-  return startServer(environment(envDir), dev, apiPort, htmlPort, openLoginPage);
+  const env = open ? environment(envDir) : resolveEnv(args);
+  const openPage = open ? openLoginPage : undefined;
+  if (!debug) return startServer(env, dev, apiPort, htmlPort, openPage);
+
+  const log = new DebugLog(env.platform);
+  const fatal = (error: Error, origin: string) => {
+    // In debug mode use only the redacted output. Node's default fatal report would print the raw error again.
+    log.run(() => debugError(error, `未接住的錯誤 ${origin}`));
+    process.stdout.write('', () => process.exit(1));
+  };
+  const stopLog = () => {
+    process.off('uncaughtException', fatal);
+    log.close();
+  };
+  process.on('uncaughtException', fatal);
+  return log.run(async () => {
+    try {
+      const result = await startServer(env, dev, apiPort, htmlPort, openPage, log, stopLog);
+      if (!result.close) stopLog();
+      return result;
+    } catch (error) {
+      debugError(error, 'Sakkan 啟動失敗');
+      stopLog();
+      return { code: 1 };
+    }
+  });
 }
 
 async function startServer(
@@ -86,9 +117,11 @@ async function startServer(
   apiPort: number,
   htmlPort: number,
   openLoginPage?: (url: string) => Promise<void>,
+  log?: DebugLog,
+  stopLog?: () => void,
 ): Promise<StartupResult> {
-  const { app, loginPath, works, recoverQueued } = await createServer(env, { dev });
-  const sandbox = createSandbox(works, { dev, port: htmlPort });
+  const { app, loginPath, works, recoverQueued } = await createServer(env, { dev, ...(log && { debug: log }) });
+  const sandbox = createSandbox(works, { dev, port: htmlPort, ...(log && { log }) });
   const signals = ['SIGINT', 'SIGTERM'] as const;
   let snapshots: SnapshotQueue | undefined;
   let closing: Promise<void> | undefined;
@@ -107,10 +140,13 @@ async function startServer(
     works.close();
   }
   function onSignal() {
-    void close().catch((error: unknown) => {
-      console.error(error);
-      process.exitCode = 1;
-    });
+    void close()
+      .catch((error: unknown) => {
+        if (log) log.run(() => debugError(error, 'Sakkan 關閉失敗'));
+        else console.error(error);
+        process.exitCode = 1;
+      })
+      .finally(stopLog);
   }
 
   // The synchronous fallback also handles an explicit normal process.exit().
@@ -122,7 +158,12 @@ async function startServer(
     const origin = await listenSandbox(sandbox, htmlPort);
     binding = undefined;
     if (!closing) {
-      snapshots = new SnapshotQueue(works, origin, launchSnapshotBrowser);
+      snapshots = new SnapshotQueue(
+        works,
+        origin,
+        launchSnapshotBrowser,
+        log ? (message) => log.emit('錯誤', message) : undefined,
+      );
       snapshots.start();
       binding = apiPort;
       const apiOrigin = await app.listen({ host: HOST, port: apiPort });
@@ -139,5 +180,5 @@ async function startServer(
     throw error;
   }
   if (url) await openLoginPage?.(url);
-  return { code: 0, close };
+  return { code: 0, close: stopLog ? () => close().finally(stopLog) : close };
 }

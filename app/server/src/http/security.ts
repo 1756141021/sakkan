@@ -5,6 +5,7 @@ import cookie from '@fastify/cookie';
 import { sandboxOrigin, HOST, API_PORT, type rest, type Endpoint } from '@sakkan/shared';
 import { directPath, fail } from '../works/paths.js';
 import { canvasOrigins, loopbackHosts } from './origins.js';
+import type { DebugLog } from '../debug-log.js';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -42,12 +43,17 @@ function credential(platform: string, name: string) {
   }
   return readCredential(path);
 }
-export async function secure(app: FastifyInstance, platform: string, dev: boolean) {
+export async function secure(app: FastifyInstance, platform: string, dev: boolean, log?: DebugLog) {
   const token = credential(platform, tokenFile);
   const browser = credential(platform, 'browser-secret');
   if (match(token, browser)) throw Error('本機驗證檔不能共用');
+  log?.protect(token, browser);
   let ticket = '';
-  const issueTicket = () => `/login?code=${(ticket = randomBytes(16).toString('hex'))}`;
+  const issueTicket = () => {
+    ticket = randomBytes(16).toString('hex');
+    log?.protect(ticket);
+    return `/login?code=${ticket}`;
+  };
   const loginPath = issueTicket();
   const origins = canvasOrigins(dev);
   await app.register(cookie);

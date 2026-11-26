@@ -60,7 +60,7 @@ function emitWork(h: WorkHandle, fields: Record<string, unknown>, push: boolean)
     return work;
   });
 }
-export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder) {
+export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder, debug = false) {
   register(app, 'globalEvents', (_input, reply) => {
     const stream = streamEvents(reply);
     stream.onClose(
@@ -69,7 +69,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
       ),
     );
   });
-  register(app, 'getSettings', () => getSettings(works.env.platform));
+  register(app, 'getSettings', () => ({ ...getSettings(works.env.platform), ...(debug && { debug: true }) }));
   register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
   register(app, 'putPresence', ({ params, body }) => putPresence(works.get(params.id), body.item_ids));
   register(app, 'markSeen', ({ params, body }) => markSeen(works.get(params.id), body.item_ids));

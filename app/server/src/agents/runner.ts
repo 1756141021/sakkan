@@ -1,7 +1,7 @@
 import { dirname } from 'node:path';
 import { TerminalOwner } from './terminal-owner.js';
 import { mcpUrl } from './terminal-files.js';
-import { SAKKAN_AUTHOR, type Actor, type Agent } from '@sakkan/shared';
+import { SAKKAN_AUTHOR, type Actor, type Agent, type Session } from '@sakkan/shared';
 import { type Catalog, type WorkHandle } from '../works/catalog.js';
 import { getAgent, getSession, saveNativeSession, sessionWriter } from '../db/agents.js';
 import { claimMessages, resolveMessages, retainClaim } from '../db/feedback.js';
@@ -10,6 +10,8 @@ import { setStatus } from '../db/runtime.js';
 import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentProcess } from './adapter.js';
 import { turnInput } from './input.js';
+import { debugError, debugLog } from '../debug-log.js';
+import { debugSubject } from '../debug-subject.js';
 
 const queued = `FROM messages m JOIN threads t ON t.id=m.thread_id WHERE m.role='user' AND m.status='queued'`;
 class SessionRunner {
@@ -32,7 +34,8 @@ class SessionRunner {
   wake() {
     this.again = true;
     this.drain ??= this.pump()
-      .catch(() => {
+      .catch((error: unknown) => {
+        debugError(error, `agent 背景處理失敗 ${debugSubject(this.h, undefined, this.sessionId)}`);
         // A database or cleanup error must not crash unrelated sessions or leak provider output.
         console.error('無法處理畫布留言，請檢查作品資料庫及 agent 程序');
       })
@@ -63,17 +66,21 @@ class SessionRunner {
         const id = String(row.id);
         if (!claimMessages(this.h, actor, [id]).length) continue;
         clearTimeout(this.timer);
-        await this.turn(actor, session.agent_id, String(row.thread_id), id, ref);
+        await this.turn(actor, session, String(row.thread_id), id, ref);
       }
     } while (this.again && !this.stopped);
   }
   private async turn(
     actor: Actor,
-    agentId: string,
+    session: Session,
     thread: string,
     id: string,
     ref: { cwd: string; nativeSessionId: string | null },
   ) {
+    const agentId = session.agent_id;
+    const subject = debugSubject(this.h, undefined, session);
+    const info = `${subject} thread=${thread}`;
+    debugLog('agent', `一輪開始 ${info}`);
     this.running = true;
     sessionWriter(this.h, this.sessionId, 'managed');
     this.busy(true);
@@ -86,9 +93,10 @@ class SessionRunner {
       const input = await turnInput(this.h, thread, id);
       await this.closing;
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
-      this.permissions = new PermissionWait(this.h, this.sessionId);
+      this.permissions = new PermissionWait(this.h, this.sessionId, subject);
       this.process ??= await this.adapter.open({
         ...ref,
+        ...(subject && { debugLabel: `${this.adapter.kind} ${subject}` }),
         mcp: { url: mcpUrl(this.h.id, agentId), token: this.token },
         onSessionId: (native) => {
           saveNativeSession(this.h, this.sessionId, native);
@@ -107,6 +115,7 @@ class SessionRunner {
       resolveMessages(this.h, actor, [id]);
       succeeded = true;
     } catch (error) {
+      debugLog('agent', `一輪出錯 ${info}：${error instanceof Error ? error.message : String(error)}`);
       retainClaim(this.h, actor, id);
       agentReply(this.h, `subagent:${agentId}:${SAKKAN_AUTHOR}`, thread, publicError(error));
     } finally {
@@ -116,6 +125,7 @@ class SessionRunner {
       this.running = false;
       if (getSession(this.h, this.sessionId).writer_mode === 'managed') sessionWriter(this.h, this.sessionId, 'idle');
       this.busy(false);
+      debugLog('agent', `一輪結束 ${info} 結果=${succeeded ? '成功' : '失敗'}`);
     }
     if (succeeded) await this.afterTurn();
     else await this.drop();
@@ -124,7 +134,10 @@ class SessionRunner {
     if (!this.adapter.idleMs || this.stopped) return this.drop();
     this.timer = setTimeout(() => {
       void this.drop()
-        .catch(() => console.error('未能關閉閒置的 agent 程序'))
+        .catch((error: unknown) => {
+          debugError(error, `未能關閉閒置的 agent 程序 ${debugSubject(this.h, undefined, this.sessionId)}`);
+          console.error('未能關閉閒置的 agent 程序');
+        })
         .finally(() => {
           if (!this.drain && !this.process) this.release();
         });

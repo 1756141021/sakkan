@@ -18,6 +18,7 @@ import { escapeComments } from './comments/state';
 import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
 import { Toast } from './ui/components';
+import { bindDebugReports } from './debugReport';
 function App() {
   useOutsideComments();
   const scene = useSpace((s) => s.scene);
@@ -25,6 +26,7 @@ function App() {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const setting = draft && draft.id === scene?.work.id ? draft.setting : scene?.work.background_json;
   useEffect(() => {
+    const unbindDebug = bindDebugReports(window);
     run(start);
     const prevent = (e: Event) => e.preventDefault();
     const unbindKeys = bindCanvasKeys({
@@ -81,6 +83,7 @@ function App() {
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('contextmenu', prevent);
       unbindKeys();
+      unbindDebug();
     };
   }, []);
   useEffect(() => {

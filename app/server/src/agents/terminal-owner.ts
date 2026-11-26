@@ -6,6 +6,8 @@ import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import type { AgentAdapter } from './adapter.js';
 import { terminalFiles } from './terminal-files.js';
+import { debugError, debugLog } from '../debug-log.js';
+import { debugSubject } from '../debug-subject.js';
 
 export class TerminalOwner {
   private watching = new Map<string, { h: WorkHandle; id: string }>();
@@ -24,7 +26,10 @@ export class TerminalOwner {
     this.watching.set(`${h.id}:${id}`, { h, id });
     this.timer ??= setInterval(() => {
       this.scan ??= this.poll()
-        .catch(() => console.error('無法檢查終端狀態'))
+        .catch((error: unknown) => {
+          debugError(error, '未能檢查終端狀態');
+          console.error('無法檢查終端狀態');
+        })
         .finally(() => {
           this.scan = undefined;
         });
@@ -64,7 +69,7 @@ export class TerminalOwner {
     };
   }
   async occupied(h: WorkHandle, id: string) {
-    const { session, ref, adapter } = this.info(h, id);
+    const { session, agent, ref, adapter } = this.info(h, id);
     const found = await adapter.terminalOccupied(ref);
     if (this.stopped) return true;
     const state = this.state(h, id),
@@ -77,16 +82,19 @@ export class TerminalOwner {
     if (current.writer_mode === 'attached') {
       sessionWriter(h, id, 'idle', state?.provisional ? null : current.native_session_id);
       h.db.prepare('DELETE FROM terminal_state WHERE session_id=?').run(id);
+      debugLog('agent', `終端交回 ${debugSubject(h, agent, current)}`);
     }
     return false;
   }
   private seen(h: WorkHandle, id: string, pi = false) {
+    const session = getSession(h, id);
     h.db
       .prepare(
         `INSERT INTO terminal_state(session_id,heartbeat) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET deadline=0, provisional=0,heartbeat=MAX(heartbeat,excluded.heartbeat) WHERE deadline<>0 OR provisional<>0 OR heartbeat<excluded.heartbeat`,
       )
       .run(id, pi ? Date.now() : 0);
     sessionWriter(h, id, 'attached');
+    if (session.writer_mode !== 'attached') debugLog('agent', `終端接手 ${debugSubject(h, undefined, session)}`);
     this.watch(h, id);
   }
   async attach(h: WorkHandle, id: string, pi = false) {
@@ -133,6 +141,7 @@ export class TerminalOwner {
       .run(id, Date.now() + 600000, Number(ref.fresh));
     sessionWriter(h, id, 'attached', ref.nativeSessionId);
     this.watch(h, id);
+    debugLog('agent', `交給終端 ${debugSubject(h, agent, session)}`);
     return { command };
   }
   async close() {

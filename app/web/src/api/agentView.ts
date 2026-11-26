@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Actor, Agent, ResponseOf } from '@sakkan/shared';
 import { api } from './client';
+import { setDebugReports } from '../debugReport';
 
 type Mode = ResponseOf<'getSettings'>['new_mark'];
 export function actorAgent(actor: Actor | null, agents: Agent[]) {
@@ -18,7 +19,8 @@ export const useAgentView = create(() => ({
   hiddenWork: null as string | null,
 }));
 export async function loadSettings() {
-  const { new_mark } = await api('getSettings', {});
+  const { new_mark, debug } = await api('getSettings', {});
+  setDebugReports(debug === true);
   if (useAgentView.getState().mode === null) useAgentView.setState({ mode: new_mark });
 }
 export async function saveMode(new_mark: Mode) {

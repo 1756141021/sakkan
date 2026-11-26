@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { launchLogged } from './command-log.js';
 
 type Launch = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 
@@ -11,12 +12,14 @@ export async function openBrowser(url: string, platform = process.platform, laun
   // Pass the URL through one quoted expansion to keep & and literal percent escapes intact in cmd.
   const args = windows ? ['/d', '/v:off', '/c', 'start', '""', '"%SAKKAN_BROWSER_URL%"'] : [url];
   await new Promise<void>((resolve, reject) => {
-    const child = launch(command, args, {
-      stdio: 'ignore',
-      windowsHide: true,
-      detached: platform === 'linux',
-      ...(windows && { windowsVerbatimArguments: true, env: { ...process.env, SAKKAN_BROWSER_URL: url } }),
-    });
+    const child = launchLogged(command, windows ? args : ['[登入網址已遮蔽]'], () =>
+      launch(command, args, {
+        stdio: 'ignore',
+        windowsHide: true,
+        detached: platform === 'linux',
+        ...(windows && { windowsVerbatimArguments: true, env: { ...process.env, SAKKAN_BROWSER_URL: url } }),
+      }),
+    );
     // xdg-open may run the browser in the foreground. Give it a chance to report failure without waiting for the browser to close.
     const grace =
       platform === 'linux'
