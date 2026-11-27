@@ -97,8 +97,10 @@ async function reapGroup(pid: number) {
     try {
       process.kill(-pid, 0);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
-      throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ESRCH') return;
+      // macOS answers EPERM for a group that only has zombies left; let ps decide.
+      if (code !== 'EPERM') throw error;
     }
     // kill(0) also sees zombies on Linux. They have exited and cannot hold any files.
     const { stdout } = await exec('ps', ['-A', '-o', 'pgid=,stat='], { windowsHide: true });

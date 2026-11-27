@@ -98,7 +98,8 @@ beforeAll(async () => {
   browser = await chromium.launch(
     process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' },
   );
-}, 30_000);
+  // A full Vite build plus a Chrome launch; busy CI runners need more than 30 s for this setup.
+}, 120_000);
 beforeEach(async () => {
   page = await browser.newPage({ viewport: { width: 640, height: 300 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(4000);
