@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { currentDebugLog } from '../debug-log.js';
+import { currentDebugLog, debugLog } from '../debug-log.js';
 import { launchLogged } from './command-log.js';
 
 type Lifetime = { start: number; exit?: number };
@@ -82,11 +82,13 @@ function reapWindows(pid: number, { start, exit }: Lifetime) {
   // All three interpolated values are integers from our own ChildProcess, never from a request.
   const script = `${reapOrphans}\nReap ${pid} ([DateTimeOffset]::FromUnixTimeMilliseconds(${start}).UtcTicks) ([DateTimeOffset]::FromUnixTimeMilliseconds(${(exit ?? Date.now()) + 1}).UtcTicks)`;
   const args = ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
-  return new Promise<void>((resolve, reject) => {
+  // The tree was already closed; this only reaps leftovers. A slow or failed check must not fail the close.
+  return new Promise<void>((resolve) => {
     launchLogged('powershell.exe', ['[檢查 agent 子程序]', String(pid)], () =>
-      execFile('powershell.exe', args, { windowsHide: true, timeout: 8000 }, (err) =>
-        err ? reject(Error('無法確認 agent 子程序已結束')) : resolve(),
-      ),
+      execFile('powershell.exe', args, { windowsHide: true, timeout: 20000 }, (err) => {
+        if (err) debugLog('agent', `無法確認 agent 子程序 ${pid} 已結束，照常繼續`);
+        resolve();
+      }),
     );
   });
 }
