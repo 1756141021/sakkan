@@ -130,6 +130,13 @@ export function ungroup(h: WorkHandle, actor: Actor, id: string) {
   });
   return members.map((item) => getItem(h.db, h.id, item.id));
 }
+function insertionKey(rows: { z: string }[], position: number) {
+  const low = rows[position - 1]?.z,
+    high = rows[position]?.z;
+  if (low && high && low >= high) return;
+  const key = between(low, high);
+  if ((!low || low < key) && (!high || key < high)) return key;
+}
 export function setLayer(
   h: WorkHandle,
   actor: Actor,
@@ -142,7 +149,7 @@ export function setLayer(
     if (!order && hidden === undefined) fail(400, '需要指定順序或顯示狀態');
     const rows = h.db
       .prepare('SELECT id,z FROM items WHERE parent_id IS ? AND archived_at IS NULL ORDER BY z,id')
-      .all(item.parent_id);
+      .all(item.parent_id) as { id: string; z: string }[];
     const index = rows.findIndex((r) => r.id === id);
     rows.splice(index, 1);
     const position =
@@ -155,11 +162,18 @@ export function setLayer(
             : Math.max(index - 1, 0);
     let z = item.z;
     if (order && position !== index) {
-      const low = rows[position - 1]?.z as string | undefined,
-        high = rows[position]?.z as string | undefined;
-      if (low && high && low >= high) fail(409, '物件順序衝突');
-      z = between(low, high);
-      if ((low && z <= low) || (high && z >= high)) fail(409, '物件順序衝突');
+      let key = insertionKey(rows, position);
+      if (key === undefined) {
+        // Only the selected item moves. Rekey its live siblings in their existing (z,id) order.
+        for (const [i, row] of rows.entries()) {
+          const fresh = `a${i.toString(36).padStart(10, '0')}`;
+          if (row.z === fresh) continue;
+          s.write(liveItem(h, row.id), { z: fresh });
+          row.z = fresh;
+        }
+        key = insertionKey(rows, position) ?? fail(409, '物件順序衝突');
+      }
+      z = key;
     }
     const changes = { ...(order ? { z } : {}), ...(hidden !== undefined ? { hidden } : {}) };
     s.description = { kind: 'change', item, changes };
@@ -170,8 +184,7 @@ function groupTree(h: WorkHandle, root: Item) {
   const result = [root];
   for (let i = 0; i < result.length; i++) {
     const parent = result[i]!;
-    if (parent.kind === 'group' || parent.kind === 'image')
-      result.push(...liveChildren(h, parent.id).filter((item) => item.kind !== 'stroke' || item.owner !== 'user'));
+    result.push(...liveChildren(h, parent.id).filter((item) => item.kind !== 'stroke' || item.owner !== 'user'));
   }
   return result;
 }
@@ -189,6 +202,15 @@ export function duplicateItem(h: WorkHandle, actor: Actor, id: string, x?: numbe
       const parent = item.parent_id && (copies.get(item.parent_id)?.id ?? item.parent_id);
       const duplicate = copy(s, item, item.x + dx, item.y + dy, parent, item.id === original.id);
       copies.set(item.id, duplicate);
+    }
+    if (original.kind === 'group') {
+      // A note can point to a sibling or descendant that was copied after it.
+      for (const note of copies.values()) {
+        const target = note.data_json.target_item_id;
+        if (note.kind !== 'note' || typeof target !== 'string') continue;
+        const replacement = copies.get(target);
+        if (replacement) change(s, note, { data_json: { ...note.data_json, target_item_id: replacement.id } });
+      }
     }
     s.description = { kind: 'duplicate', item: original };
     return copies.get(id)!.id;

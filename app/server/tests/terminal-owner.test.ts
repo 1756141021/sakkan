@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, host } from './fixture.js';
 import { terminalFixture } from './terminal-fixture.js';
+import { deferred } from './agent-fixture.js';
 import { claudeOccupied } from '../src/platform/terminal.js';
 import { adapters } from '../src/agents/registry.js';
 import { saveNativeSession } from '../src/db/agents.js';
@@ -16,11 +17,14 @@ it.each(['win32', 'darwin', 'linux'] as const)(
       sep = win ? '\\' : '/';
     const ref = { cwd: p, nativeSessionId: 'native', directory: p, heartbeat: 0, fresh: false };
     const q = win ? "'E:\\a b''s" : "'/a b'\\''s";
-    const start = `${win ? 'Set-Location -LiteralPath' : 'cd'} ${q}' && `;
+    const start = win ? `Set-Location -LiteralPath ${q}'; if ($?) { ` : `cd ${q}' && `;
+    const end = win ? ' }' : '';
     expect(adapters['claude-code'].terminalCommand(ref, os)).toBe(
-      `${start}claude --resume 'native' --mcp-config ${q}${sep}mcp.json' --settings ${q}${sep}settings.json'`,
+      `${start}claude --resume 'native' --mcp-config ${q}${sep}mcp.json' --settings ${q}${sep}settings.json'${end}`,
     );
-    expect(adapters.pi.terminalCommand(ref, os)).toBe(`${start}pi --session 'native' -e ${q}${sep}pi-bridge.mjs'`);
+    expect(adapters.pi.terminalCommand(ref, os)).toBe(
+      `${start}pi --session 'native' -e ${q}${sep}pi-bridge.mjs'${end}`,
+    );
     for (const kind of ['pi', 'claude-code'] as const)
       expect(adapters[kind].terminalCommand({ ...ref, fresh: true }, os)).toContain("--session-id 'native'");
   },
@@ -46,7 +50,7 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     expect(r.statusCode).toBe(200);
     expect(t.close).toHaveBeenCalledOnce();
     expect(t.state().writer_mode).toBe('attached');
-    const dir = join(f.env.platform, 'agents', t.agent.id);
+    const dir = join(f.env.platform, 'agents', t.agent.id, t.id);
     const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
     const mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
     const credential = readFileSync(t.tokenPath, 'utf8');
@@ -105,25 +109,58 @@ test('handoff immediately after reply waits for the three-second close; reply, r
 });
 test('handoff times out after ten seconds without attaching and queued work resumes after close', async ({ f }) => {
   const t = await terminalFixture(f, 'pi');
+  const closing = deferred<void>();
   try {
+    const started = t.nextTurn();
     await t.send('one');
-    await vi.waitFor(() => expect(t.open).toHaveBeenCalledOnce());
+    await started;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    t.close.mockImplementationOnce(() => new Promise<void>((r) => setTimeout(r, 11000)));
+    const closeStarted = deferred<void>();
+    t.close.mockImplementationOnce(() => {
+      closeStarted.resolve();
+      return closing.promise;
+    });
     t.done();
-    await vi.advanceTimersByTimeAsync(0);
-    const handoff = t.handoff().then((r) => r.statusCode);
-    await vi.advanceTimersByTimeAsync(0);
+    await closeStarted.promise;
+
+    // Fastify can dispatch the injection after the next tick. Start measuring
+    // the ten seconds when the handler actually schedules its deadline.
+    const deadline = deferred<void>();
+    const schedule = setTimeout;
+    const timer = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, ms, ...args) => {
+      const handle = schedule(callback, ms, ...args);
+      if (ms === 10000) deadline.resolve();
+      return handle;
+    });
+    const reply = vi.fn((r: Awaited<ReturnType<typeof t.handoff>>) => r.statusCode);
+    const handoff = t.handoff().then(reply);
+    try {
+      await Promise.race([
+        deadline.promise,
+        handoff.then((status) => {
+          throw new Error(`Handoff returned ${status} before registering its deadline`);
+        }),
+      ]);
+    } finally {
+      timer.mockRestore();
+    }
     await t.send('next');
-    await vi.advanceTimersByTimeAsync(10000);
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(reply).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(await handoff).toBe(503);
     expect(t.state().writer_mode).not.toBe('attached');
     expect(t.open).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.messages().at(-1)?.status).toBe('queued');
+
+    const resumed = t.nextTurn();
+    closing.resolve();
+    await resumed;
     expect(t.open).toHaveBeenCalledTimes(2);
+    expect(t.messages().at(-1)?.status).toBe('claimed');
     t.done();
   } finally {
-    await vi.advanceTimersByTimeAsync(11000);
+    closing.resolve();
     vi.useRealTimers();
     await t.stop();
   }
@@ -137,7 +174,7 @@ test('new handoff reserves the same id for ten minutes and discards an unused pr
     const command = (await t.handoff()).json().command;
     expect(command).toContain(`--session-id '${t.state().native_session_id}'`);
     expect((await t.handoff()).json().command).toBe(command);
-    const path = join(f.env.platform, 'agents', t.agent.id, 'pi-bridge.mjs');
+    const path = join(f.env.platform, 'agents', t.agent.id, t.id, 'pi-bridge.mjs');
     const bridge = readFileSync(path, 'utf8');
     expect(bridge).toContain('pi-extension.js');
     expect(bridge).toContain(t.id);

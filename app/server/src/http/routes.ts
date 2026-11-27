@@ -11,7 +11,7 @@ import { arrangeGroup, groupItems, moveItems, ungroup } from '../db/layout.js';
 import { listLayers } from '../db/layer-records.js';
 import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
-import { putPresence, presenceConnection, markSeen } from '../db/runtime.js';
+import { currentStatuses, putPresence, presenceConnection, markSeen } from '../db/runtime.js';
 import { getSettings, saveSettings } from '../works/settings.js';
 import { cover, filePath, fileRecord, putFile, setPoster, Thumbnails } from '../blobs/store.js';
 import { mediaUpload } from './media-upload.js';
@@ -19,6 +19,7 @@ import { mediaUpload } from './media-upload.js';
 import { register } from './register.js';
 import { threadSummaries } from '../db/discussion.js';
 import { answerPermission, pendingPermissions } from '../db/permissions-ask.js';
+import { listSessions } from '../db/agents.js';
 import { streamEvents } from './sse.js';
 import { downloadablePage, downloadItem, revealItemPath } from './item-export.js';
 function snapshot(h: WorkHandle) {
@@ -48,7 +49,7 @@ function snapshot(h: WorkHandle) {
   return {
     work: h.work,
     agents: h.agents(),
-    sessions: h.db.prepare('SELECT * FROM sessions').all(),
+    sessions: listSessions(h),
     items,
     threads: threadSummaries(h),
     permissions: pendingPermissions(h),
@@ -75,7 +76,9 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   });
   register(app, 'getSettings', () => ({ ...getSettings(works.env.platform), ...(debug && { debug: true }) }));
   register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
-  register(app, 'putPresence', ({ params, body }) => putPresence(works.get(params.id), body.item_ids));
+  register(app, 'putPresence', ({ params, body }) =>
+    putPresence(works.get(params.id), body.item_ids, body.visible_item_ids, body.viewport),
+  );
   register(app, 'markSeen', ({ params, body }) => markSeen(works.get(params.id), body.item_ids));
   register(app, 'listHistory', ({ params, query }) => listHistory(works.get(params.id), query?.before, query?.limit));
   for (const name of ['revert', 'reapply'] as const)
@@ -90,7 +93,8 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   register(app, 'patchWork', ({ params, body }) => {
     const h = works.get(params.id),
       renamed = body.title !== undefined && body.title !== h.work.title;
-    if (body.background_json?.kind === 'image') fileRecord(h, body.background_json.sha);
+    if (body.background_json?.kind === 'image' && !fileRecord(h, body.background_json.sha).mime.startsWith('image/'))
+      fail(400, '背景需要圖片檔案');
     return emitWork(h, body, renamed || body.background_json !== undefined);
   });
   for (const name of ['archiveWork', 'restoreWork'] as const)
@@ -201,7 +205,8 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
     const after = headers?.['last-event-id'] ?? query?.after;
     const events = after === undefined ? [] : replay(h, after);
     const stream = streamEvents(reply);
-    const send = (event: (typeof events)[number]) => stream.send(rest.events.response.parse(event), event.seq);
+    const send = (event: (typeof events)[number]) =>
+      stream.send(rest.events.response.parse(event), event.type === 'agent.status' ? undefined : event.seq);
     h.listeners.add(send);
     presenceConnection(h);
     stream.onClose(() => {
@@ -210,5 +215,6 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
       h.touched = Date.now();
     });
     for (const event of events) send(event);
+    for (const payload of currentStatuses(h)) send({ type: 'agent.status', seq: latest(h), payload });
   });
 }

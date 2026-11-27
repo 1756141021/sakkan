@@ -9,6 +9,8 @@ import { test } from './fixture.js';
 import { screenshot } from './discussion-fixture.js';
 import { terminalFixture } from './terminal-fixture.js';
 import extension from '../src/agents/pi-extension.js';
+import { rest } from '@sakkan/shared';
+import * as hookClient from '../src/agents/hook-client.js';
 import { origin, mcpUrl } from '../src/agents/terminal-files.js';
 
 async function shot() {
@@ -137,12 +139,11 @@ test('pi extension sends feedback with a canvas position, attaches images once, 
     const session = t.state().native_session_id!,
       file = join(f.dir, 'example.jsonl');
     const config = { origin, mcpUrl: mcpUrl(t.id, t.agent.id), work: t.id, agent: t.agent.id, tokenPath: t.tokenPath };
-    const request = vi.fn(async (url: URL, init: RequestInit) => {
-      const r = await t.inject(url.pathname, JSON.parse(String(init.body)), true);
+    const request = vi.spyOn(hookClient, 'postHook').mockImplementation(async (_config, name, body) => {
+      const r = await t.inject(rest[name].path, body, true);
       expect(r.statusCode).toBe(200);
-      return new Response(r.body);
+      return r.json();
     });
-    vi.stubGlobal('fetch', request);
     extension(
       {
         registerMcpServer: vi.fn(),
@@ -158,8 +159,9 @@ test('pi extension sends feedback with a canvas position, attaches images once, 
       type: 'message',
       message: { role: 'assistant', content: [{ type: 'text' as const, text: 'private' }] },
     };
+    const branch = [entry];
     const ctx = {
-      sessionManager: { getBranch: () => [entry], getSessionId: () => session, getSessionFile: () => file },
+      sessionManager: { getBranch: () => branch, getSessionId: () => session, getSessionFile: () => file },
     };
     const emit = (name: string) => handlers.get(name)!({}, ctx);
     await emit('session_start');
@@ -183,8 +185,10 @@ test('pi extension sends feedback with a canvas position, attaches images once, 
       position: { x: 40, y: -12 },
       selections: [{ screenshot: 1, screenshot_path: expect.any(String) }],
     });
-    entry.id = '2';
-    entry.message.content[0].text = 'terminal answer';
+    branch.push(
+      { id: 'user', type: 'message', message: { role: 'user', content: [sendUserMessage.mock.calls[0][0][0]] } },
+      { ...entry, id: '2', message: { role: 'assistant', content: [{ type: 'text', text: 'terminal answer' }] } },
+    );
     await emit('agent_settled');
     expect(t.messages().map((m) => [m.text, m.status])).toEqual([
       ['comment', 'resolved'],
@@ -203,7 +207,7 @@ test('pi extension sends feedback with a canvas position, attaches images once, 
     expect(t.open.mock.calls[0][0].nativeSessionId).toBe(file);
     t.done();
   } finally {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     await t.stop();
   }

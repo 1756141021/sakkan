@@ -93,6 +93,25 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
    UPDATE events SET payload_json=json_set(payload_json,'$.model',NULL,'$.effort',NULL) WHERE type='session.updated';`,
   `ALTER TABLE threads ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
    UPDATE events SET payload_json=json_set(payload_json,'$.hidden',json('false')) WHERE type='thread.updated';`,
+  (db: DatabaseSync) => {
+    const add = (table: 'sessions' | 'terminal_state', name: string, type: string) => {
+      if (
+        !db
+          .prepare(`PRAGMA table_info(${table})`)
+          .all()
+          .some((row) => row.name === name)
+      )
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+    };
+    add('sessions', 'fork_pending', 'INTEGER NOT NULL DEFAULT 0');
+    add('sessions', 'native_position', 'TEXT');
+  },
+  `CREATE TABLE IF NOT EXISTS message_anchors(
+    message_id TEXT PRIMARY KEY REFERENCES messages(id), anchor_x REAL NOT NULL, anchor_y REAL NOT NULL,
+    anchor_item_id TEXT REFERENCES items(id), anchor_u REAL, anchor_v REAL
+  );`,
+  `CREATE TABLE IF NOT EXISTS message_answers(input_id TEXT NOT NULL REFERENCES messages, reply_id TEXT NOT NULL REFERENCES messages, PRIMARY KEY(input_id,reply_id));
+   CREATE TABLE IF NOT EXISTS interrupted_messages(input_id TEXT PRIMARY KEY REFERENCES messages, retry_id TEXT UNIQUE REFERENCES messages);`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

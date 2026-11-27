@@ -33,6 +33,23 @@ function installBridge(origins: string[]) {
     },
     true,
   );
+  function visible(canvas: HTMLCanvasElement) {
+    if (canvas.checkVisibility)
+      return canvas.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true });
+    // Older browsers: visibility is inherited but overridable; ancestor opacity and display still apply.
+    for (let el: Element | null = canvas; el; el = el.parentElement) {
+      const style = window.getComputedStyle?.(el);
+      if (
+        style &&
+        (style.display === 'none' ||
+          style.opacity === '0' ||
+          style.contentVisibility === 'hidden' ||
+          (el === canvas && (style.visibility === 'hidden' || style.visibility === 'collapse')))
+      )
+        return false;
+    }
+    return true;
+  }
   addEventListener('message', (event) => {
     if (event.source !== target || event.origin !== origin) return;
     const data = event.data as Partial<BridgeMessage> | null;
@@ -45,7 +62,7 @@ function installBridge(origins: string[]) {
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
         const h = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
-        if (!threshold || w * h < threshold) continue;
+        if (!threshold || w * h < threshold || !visible(canvas)) continue;
         try {
           const url = canvas.toDataURL('image/png');
           if (url.startsWith('data:image/png;base64,')) {

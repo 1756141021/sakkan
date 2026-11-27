@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test as base, vi } from 'vitest';
 import { API_PORT, HOST, sandboxOrigin } from '@sakkan/shared';
+import { environmentProof, environmentProofEndpoint } from '../src/agents/hook-client.js';
 import { createServer } from '../src/http/app.js';
 import { openBrowser as platformOpenBrowser } from '../src/platform/open-browser.js';
 import { createSandbox } from '../src/sandbox/server.js';
@@ -49,6 +50,8 @@ async function loginFixture(dir: string) {
   return {
     login: (url: string) => server.app.inject({ url, headers: { host } }),
     issue: (headers = {}) => server.app.inject({ method: 'POST', url: ticketRoute, headers: { host, ...headers } }),
+    proof: (nonce: string) =>
+      server.app.inject({ method: 'POST', url: environmentProofEndpoint, headers: { host }, payload: { nonce } }),
     path: server.loginPath,
     authorization: `Bearer ${token}`,
   };
@@ -141,14 +144,20 @@ test('--open reuses a running environment without opening another server/databas
   const running = await holdPort(async (req, res) => {
     const { authorization } = req.headers;
     received(req.method, req.url, authorization);
-    const response = await f.issue({ authorization });
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const response =
+      req.url === environmentProofEndpoint ? await f.proof(JSON.parse(body).nonce) : await f.issue({ authorization });
     res.writeHead(response.statusCode).end(response.body);
   });
   try {
     const result = await startup(openArgs(dir), { apiPort: running.port, openBrowser });
     expect(result.code).toBe(0);
     expect(result.close).toBeUndefined();
-    expect(received).toHaveBeenCalledExactlyOnceWith('POST', ticketRoute, f.authorization);
+    expect(received.mock.calls).toEqual([
+      ['POST', environmentProofEndpoint, undefined],
+      ['POST', ticketRoute, f.authorization],
+    ]);
     expect(openBrowser).toHaveBeenCalledTimes(1);
     const url = new URL(openBrowser.mock.calls[0][0]);
     expect(url.origin).toBe(`http://${HOST}:${running.port}`);
@@ -199,8 +208,14 @@ test.for(['401', 'timeout', 'malformed JSON', 'invalid path', 'redirect'])(
     const openBrowser = vi.fn(async () => {});
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     const received = vi.fn();
-    const running = await holdPort((req, res) => {
+    const running = await holdPort(async (req, res) => {
       received(req.method, req.url, req.headers.authorization);
+      if (req.url === environmentProofEndpoint) {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        res.end(JSON.stringify({ proof: environmentProof(fakeToken, JSON.parse(body).nonce) }));
+        return;
+      }
       switch (scenario) {
         case '401':
           res.writeHead(401).end(JSON.stringify({ path: fakePath }));
@@ -226,7 +241,10 @@ test.for(['401', 'timeout', 'malformed JSON', 'invalid path', 'redirect'])(
         expect(result.close).toBeUndefined();
         expect(messages.error).toHaveBeenCalledExactlyOnceWith(occupied(running.port));
         expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
-        expect(received).toHaveBeenCalledExactlyOnceWith('POST', ticketRoute, `Bearer ${fakeToken}`);
+        expect(received.mock.calls).toEqual([
+          ['POST', environmentProofEndpoint, undefined],
+          ['POST', ticketRoute, `Bearer ${fakeToken}`],
+        ]);
         expect(createServer).not.toHaveBeenCalled();
         expect(openBrowser).not.toHaveBeenCalled();
       } finally {

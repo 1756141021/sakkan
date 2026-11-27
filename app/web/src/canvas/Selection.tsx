@@ -2,9 +2,28 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import Konva from 'konva';
 import { Transformer } from 'react-konva';
 import { useSpace } from '../api/workspace';
+import { Rect } from 'react-konva';
 import { type Tile, world } from './geometry';
 import type { Handle } from './snap';
 import type { CanvasSnap } from './useCanvasSnap';
+
+export function SelectionOutline({ t, accent }: { t: Tile; accent: string }) {
+  const scale = useSpace((s) => s.view.scale);
+  const padding = 4 / scale;
+  return (
+    <Rect
+      name="selection-outline"
+      x={-padding}
+      y={-padding}
+      width={t.w + 2 * padding}
+      height={t.h + 2 * padding}
+      stroke={accent}
+      strokeWidth={1.5}
+      strokeScaleEnabled={false}
+      listening={false}
+    />
+  );
+}
 
 export function Selection({
   shape,

@@ -50,6 +50,8 @@ export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title,
   editCanvas(h, actor, 'edit', (s) => {
     const item = liveItem(h, id);
     if (rev !== undefined) checkRevisions([item], [{ item_id: id, rev }]);
+    if (fields.current_version_id === null && h.db.prepare('SELECT 1 FROM versions WHERE item_id=? LIMIT 1').get(id))
+      fail(400, '已有版本的媒體不能清空目前版本');
     const checked = rest.patchItem.request.safeParse({
       params: { id: h.id, item_id: id },
       body: { ...fields, title, rev: item.rev },
@@ -206,8 +208,8 @@ export function placeItem(
         parent_version_id: null,
         blob_sha: file.sha,
         mime: file.mime,
-        width: design.width,
-        height: design.height,
+        width: file.mime === 'text/html' ? design.width : file.width,
+        height: file.mime === 'text/html' ? design.height : file.height,
         source_tool: null,
         gen_meta_json: options.sourceUrl
           ? { source_url: options.sourceUrl }

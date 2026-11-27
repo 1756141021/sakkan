@@ -4,7 +4,14 @@ import type { Version } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import { mp4Metadata, webmMetadata } from './video.js';
 import { maxBytes } from './download.js';
-export type DetectedMedia = { mime: string; width: number; height: number; media_json: Version['media_json'] };
+export type DetectedMedia = {
+  mime: string;
+  width: number;
+  height: number;
+  // Set only when the card's intrinsic size differs from the stored pixel size.
+  displaySize?: { width: number; height: number };
+  media_json: Version['media_json'];
+};
 export const maxVideoBytes = 2 * 1024 ** 3;
 const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
 export function itemMediaKind(mime: string) {
@@ -52,6 +59,9 @@ async function inspect(
     mime: fmt === 'svg' ? 'image/svg+xml' : `image/${fmt}`,
     width: meta.width,
     height: meta.height,
+    ...(meta.autoOrient.width !== meta.width || meta.autoOrient.height !== meta.height
+      ? { displaySize: { width: meta.autoOrient.width, height: meta.autoOrient.height } }
+      : {}),
     media_json: ['gif', 'webp'].includes(fmt) && (meta.pages ?? 1) > 1 ? { frames: meta.pages! } : null,
   };
 }

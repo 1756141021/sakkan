@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CanvasEvent } from '@sakkan/shared';
 import { api, events } from '../src/api/client';
-import { cover, flushView, openWork, setCapture, useSpace, viewport } from '../src/api/workspace';
+import { applyItems, cover, flushView, openWork, setCapture, useSpace, viewport } from '../src/api/workspace';
 import { beginDraft, editDraft, resetComments, switchCommentWork, useComments } from '../src/comments/state';
 import { sendDraft } from '../src/comments/sendDraft';
-import { work } from '../src/api/fixtures';
+import { item, work } from '../src/api/fixtures';
 import type { Scene } from '../src/canvas/geometry';
 vi.mock('../src/api/client', () => ({ api: vi.fn(), events: vi.fn() }));
 vi.mock('../src/comments/capture', () => ({ captureSelections: async () => [] }));
@@ -133,6 +133,39 @@ it('applies reset snapshot then replays events received during fetch', async () 
   receive({ type: 'agent.updated', seq: 10, payload: { id: 'stale' } } as CanvasEvent);
   expect(useSpace.getState().scene?.agents.map((a) => a.id)).toEqual(['a', 'b']);
   expect(useSpace.getState().scene?.seq).toBe(11);
+});
+it('batches same-version changes without restoring cleared marks or reordering SSE events', async () => {
+  useSpace.setState({ scene: null });
+  const a = item(scene.work.id, 'a'),
+    b = item(scene.work.id, 'b');
+  const initial = { ...a, new_by: `agent:${b.id}` as const, new_at: a.updated_at };
+  vi.mocked(api).mockImplementation(
+    async (k) =>
+      (k === 'getWork' ? { ...scene, items: [initial, b].map((t) => ({ ...t, current_version: null })) } : []) as never,
+  );
+  const frames = new Map<number, FrameRequestCallback>();
+  let counter = 0;
+  vi.stubGlobal('document', { hidden: false });
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (frames.set(++counter, fn), counter));
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  await openWork(scene.work.id);
+  const receive = vi.mocked(events).mock.calls[0][2];
+  const dirty = useSpace.getState().dirty;
+  const moved = { ...initial, x: 10, rev: 1 };
+  receive({ type: 'item.updated', seq: 2, payload: moved });
+  receive({ type: 'item.updated', seq: 3, payload: { ...b, x: 20, rev: 1 } });
+  receive({ type: 'item.updated', seq: 4, payload: { ...moved, new_by: null, new_at: null } });
+  expect(frames.size).toBe(1);
+  expect(useSpace.getState().scene?.seq).toBe(1);
+  receive({ type: 'work.updated', seq: 5, payload: { ...scene.work, title: '後續事件' } });
+  expect(frames.size).toBe(0);
+  expect(useSpace.getState()).toMatchObject({
+    dirty: dirty + 1,
+    scene: { seq: 5, work: { title: '後續事件' }, items: [{ x: 10, new_by: null }, { x: 20 }] },
+  });
+  applyItems([moved]);
+  expect(useSpace.getState().scene?.items[0].new_by).toBeNull();
+  vi.unstubAllGlobals();
 });
 it('removes a deleted selection with a notice and does not post a text-only draft', async () => {
   compose('山稜');

@@ -32,13 +32,18 @@ export function singlePage(work: string, file: { path: string; sha: string; byte
     throw e;
   }
 }
+function fileIdentity(path: string) {
+  const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (stat?.isFile()) return stat.ino ? `${stat.dev}:${stat.ino}` : realpathSync.native(path);
+}
 type PageWriter = {
-  add: (name: string, src: string | Buffer) => Promise<void>;
+  add: (name: string, src: string | Buffer, options?: { mergeAliases: boolean }) => Promise<void>;
   directory: (name: string) => void;
 };
 export async function stagePageBundle(work: string, write: (writer: PageWriter) => Promise<void>) {
   const path = mkdtempSync(join(work, 'pagetmp')),
     entries = new Map<string, string>();
+  const copiedSources = new Map<string, string>();
   let bytes = 0;
   function destination(name: string) {
     if (
@@ -51,21 +56,30 @@ export async function stagePageBundle(work: string, write: (writer: PageWriter) 
   try {
     await write({
       directory: (name) => mkdirSync(destination(name), { recursive: true }),
-      async add(name, src) {
+      async add(name, src, options) {
+        const dest = destination(name);
+        const sourceId = options?.mergeAliases && typeof src === 'string' ? fileIdentity(src) : undefined;
+        if (sourceId) {
+          // Only merge when both lookups alias: a case-sensitive destination still needs both URL spellings.
+          const existing = fileIdentity(dest);
+          if (existing && copiedSources.get(existing) === sourceId) return;
+        }
         if (entries.size >= maxFiles) fail(413, '網頁檔案太多');
         const size = typeof src === 'string' ? lstatSync(src).size : src.byteLength;
         if (size > maxBytes - bytes) fail(413, '網頁太大');
-        const dest = destination(name);
         mkdirSync(dirname(dest), { recursive: true });
         const result = await stageFile(
           typeof src === 'string' ? createReadStream(src) : Readable.from([src]),
           dest,
           maxBytes - bytes,
         );
+        if (sourceId) copiedSources.set(fileIdentity(dest)!, sourceId);
         entries.set(name, result.sha);
         bytes += result.bytes;
       },
     });
+    if (!lstatSync(join(path, 'index.html'), { throwIfNoEntry: false })?.isFile())
+      fail(400, '網頁資料夾需要 index.html');
     return { path, bytes, sha: pageDigest(entries) };
   } catch (e) {
     rmSync(path, { recursive: true, force: true });

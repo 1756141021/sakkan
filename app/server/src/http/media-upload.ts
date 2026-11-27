@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { rest, multipartMediaFields, isMarkdownFile, markdownMime } from '@sakkan/shared';
-import { stageUpload, putFile, type Thumbnails, type MediaSource } from '../blobs/store.js';
+import { stageUpload, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { download } from '../blobs/download.js';
 import { maxVideoBytes } from '../blobs/media.js';
 import { placeItem } from '../db/canvas.js';
@@ -12,7 +12,7 @@ async function multipart(req: FastifyRequest, h: WorkHandle) {
   let staged: Awaited<ReturnType<typeof stageUpload>> | undefined;
   const data: Record<string, unknown> = {};
   try {
-    for await (const part of req.parts({ limits: { fileSize: maxVideoBytes + 1, files: 1, fields: 3, parts: 5 } })) {
+    for await (const part of req.parts({ limits: { fileSize: maxVideoBytes + 1, files: 1, fields: 5, parts: 7 } })) {
       if (part.type === 'file') {
         if (staged || !['file', 'bytes'].includes(part.fieldname)) fail(400, '上傳欄位無效');
         const markdown = isMarkdownFile(part.filename ?? '', part.mimetype);
@@ -20,8 +20,13 @@ async function multipart(req: FastifyRequest, h: WorkHandle) {
         if (part.file.truncated) fail(413, '媒體太大');
         data.mime = markdown ? markdownMime : part.mimetype;
         data.name = part.filename;
-      } else if (['kind', 'source_version_id', 'at_sec'].includes(part.fieldname) && !(part.fieldname in data)) {
-        data[part.fieldname] = part.fieldname === 'at_sec' && part.value !== '' ? Number(part.value) : part.value;
+      } else if (
+        ['kind', 'source_version_id', 'at_sec', 'x', 'y'].includes(part.fieldname) &&
+        !(part.fieldname in data)
+      ) {
+        const numeric = ['x', 'y', 'at_sec'].includes(part.fieldname);
+        data[part.fieldname] =
+          numeric && typeof part.value === 'string' && part.value.trim() ? Number(part.value) : part.value;
       } else fail(400, '上傳欄位無效');
     }
     data.kind ??= 'file';
@@ -75,18 +80,21 @@ export function mediaUpload(app: FastifyInstance, works: Catalog, thumbs: Thumbn
         const filename = source.filename;
         const name: ImageName =
           body.kind === 'clipboard' ? { kind: 'paste', clock: localClock() } : { kind: 'upload', original: filename };
-        const { file, meta } = await putFile(h, source satisfies MediaSource, name);
-        const result = placeItem(h, 'user', file, {
-          x: 0,
-          title: name.kind === 'paste' ? `貼上_${name.clock}` : filename,
-          sourceUrl: body.kind === 'url' ? body.url : undefined,
-          media_json: meta.media_json,
-          design: { width: meta.width, height: meta.height },
-          source_version_id: 'source_version_id' in body ? body.source_version_id : undefined,
-          at_sec: 'at_sec' in body ? body.at_sec : undefined,
+        return await withStagedFile(h, source, name, (publish) => {
+          const { file, meta } = publish();
+          const result = placeItem(h, 'user', file, {
+            x: body.kind === 'url' ? 0 : (body.x ?? 0),
+            y: body.kind === 'url' ? undefined : body.y,
+            title: name.kind === 'paste' ? `貼上_${name.clock}` : filename,
+            sourceUrl: body.kind === 'url' ? body.url : undefined,
+            media_json: meta.media_json,
+            design: meta.displaySize ?? meta,
+            source_version_id: 'source_version_id' in body ? body.source_version_id : undefined,
+            at_sec: 'at_sec' in body ? body.at_sec : undefined,
+          });
+          if (meta.mime.startsWith('image/')) thumbs.enqueue(h, file);
+          return contract.response.parse(result);
         });
-        if (meta.mime.startsWith('image/')) thumbs.enqueue(h, file);
-        return contract.response.parse(result);
       } finally {
         h.pending--;
       }

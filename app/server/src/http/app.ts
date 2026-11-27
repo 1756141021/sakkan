@@ -34,7 +34,6 @@ export async function createServer(
   const works = new Catalog(env),
     thumbs = new Thumbnails(env.thumbs);
   try {
-    for (const h of works.workHandles()) cancelOrphanPermissions(h);
     if (log) debugHttp(app, log);
     app.setErrorHandler((error: Error & { statusCode?: number; publicBody?: unknown }, _req, reply) => {
       const code = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
@@ -53,7 +52,8 @@ export async function createServer(
     routes(app, works, thumbs, options.reveal, !!log);
     if (log) {
       register(app, 'postDebugLog', ({ body }) => {
-        debugLog('網頁錯誤', `${body.source} ${body.message}`);
+        if (body.source === 'input') log.emit('網頁操作', body.message, true);
+        else debugLog('網頁錯誤', `${body.source} ${body.message}`);
         return { ok: true };
       });
     }
@@ -81,6 +81,9 @@ export async function createServer(
       loginPath,
       works,
       thumbs,
+      recoverOrphanPermissions() {
+        for (const h of works.workHandles()) cancelOrphanPermissions(h);
+      },
       recoverQueued: () => (log ? log.run(() => runner?.recover()) : runner?.recover()),
     };
   } catch (error) {

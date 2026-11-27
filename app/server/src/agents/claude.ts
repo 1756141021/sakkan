@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
+  forkSession,
   query,
   type EffortLevel,
   type ModelInfo,
@@ -24,12 +25,14 @@ import {
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
+  type AgentProcess,
   type AgentResult,
 } from './adapter.js';
 
 import { terminalCommand, terminalOption, claudeOccupied } from '../platform/terminal.js';
 import { claudePermission } from './claude-permission.js';
-import { changeModel, modelRequest } from './model-control.js';
+import { changeModel, ModelRollbackFailure, modelRequest } from './model-control.js';
+import { claudeTranscriptPosition, transcriptTail } from './claude-transcript.js';
 
 const efforts = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max']);
 function claudeEffort(effort: string | null) {
@@ -54,8 +57,11 @@ function claudeModels(models: ModelInfo[]): ModelCatalog['models'] {
     efforts: model.supportedEffortLevels ?? [],
   }));
 }
+function modelRow(models: ModelInfo[], model: string | null) {
+  return models.find((entry) => entry.value === model) ?? models.find((entry) => entry.resolvedModel === model);
+}
 function assertModel(models: ModelInfo[], model: string | null, effort: EffortLevel | null) {
-  const selected = models.find((entry) => entry.value === model);
+  const selected = modelRow(models, model);
   if (model && models.length && !selected) throw new AgentFailure('Claude Code 已不提供指定的模型');
   if (selected && effort && !selected.supportedEffortLevels?.includes(effort))
     throw new AgentFailure('這個模型不支援指定的思考強度');
@@ -86,10 +92,13 @@ function userMessage(input: AgentInput, uuid: ReturnType<typeof randomUUID>, ses
 }
 async function connectCanvas(stream: Query, ctx: AgentContext) {
   // Passing mcpServers to query() would serialize its credentials into --mcp-config argv.
-  await stream.initializationResult();
-  const result = await stream.setMcpServers({
-    [MCP_SERVER_NAME]: { type: 'http', url: ctx.mcp.url, headers: { Authorization: `Bearer ${ctx.mcp.token}` } },
-  });
+  await modelRequest(stream.initializationResult(), 'Claude Code 初始化逾時');
+  const result = await modelRequest(
+    stream.setMcpServers({
+      [MCP_SERVER_NAME]: { type: 'http', url: ctx.mcp.url, headers: { Authorization: `Bearer ${ctx.mcp.token}` } },
+    }),
+    'Claude Code 連接畫布工具逾時',
+  );
   if (result.errors[MCP_SERVER_NAME]) throw new AgentFailure('Claude Code 無法連接畫布工具');
 }
 function claudeTransport(cwd: string, path: string, options: Options, debugLabel: string) {
@@ -125,84 +134,163 @@ function claudeTransport(cwd: string, path: string, options: Options, debugLabel
     },
   };
 }
-function managedClaudeModels(stream: Query, ctx: AgentContext, initial: ModelChoice) {
+class FreshEffortRequired extends Error {}
+
+// A managed process can have session overrides. Query the user's effective
+// settings in the same cwd without an effort flag, a resumed session or a prompt.
+async function personalSettings(cwd: string, path: string, model: string | null) {
+  const probe = claudeTransport(cwd, path, { persistSession: false, ...(model && { model }) }, 'claude-code models');
+  try {
+    await modelRequest(probe.stream.initializationResult());
+    return await modelRequest(claudeCurrent(probe.stream));
+  } finally {
+    await probe.close();
+  }
+}
+function managedClaudeModels(stream: Query, ctx: AgentContext, initial: ModelChoice, path: string) {
   let active = initial;
+  let flaggedEffort = !!initial.effort;
   let freshDefault = !active.model && !active.effort && !ctx.nativeSessionId;
   let defaults: ModelCatalog['current'];
+  let refreshed: ModelInfo[] | undefined;
   const readDefault = () => modelRequest(claudeCurrent(stream)).catch(() => undefined);
-  const effortOrDefault = (model: string | null, effort: string | null) =>
-    claudeEffort(effort ?? (!model || model === defaults?.model ? (defaults?.effort ?? null) : null));
+  const effectiveEffort = async (choice: ModelChoice, models: ModelInfo[]) => {
+    if (choice.effort) return claudeEffort(choice.effort)!;
+    const current = await personalSettings(ctx.cwd, path, choice.model).catch(() => undefined);
+    const target = modelRow(models, choice.model);
+    if (
+      !current?.effort ||
+      !efforts.has(current.effort) ||
+      (choice.model && current.model !== choice.model && (!target || modelRow(models, current.model) !== target))
+    )
+      throw new FreshEffortRequired();
+    return claudeEffort(current.effort)!;
+  };
   return {
     async listModels(): Promise<ModelCatalog | undefined> {
-      if (!freshDefault && !defaults) return;
       // supportedModels() holds the original initialization result.
       await modelRequest(stream.initializationResult());
-      const refresh = await modelRequest(stream.reinitialize());
+      refreshed = (await modelRequest(stream.reinitialize())).models;
       if (freshDefault) defaults = await readDefault();
-      return { models: claudeModels(refresh.models), ...(defaults ? { current: defaults } : {}) };
+      else defaults ??= await personalSettings(ctx.cwd, path, null).catch(() => undefined);
+      return { models: claudeModels(refreshed), ...(defaults ? { current: defaults } : {}) };
     },
     async applyModel(choice: ModelChoice) {
       const effort = claudeEffort(choice.effort);
       const modelChanged = active.model !== choice.model;
       const effortChanged = active.effort !== choice.effort;
       if (!modelChanged && !effortChanged) return;
-      const models = await modelRequest(stream.supportedModels());
+      const models = refreshed ?? (await modelRequest(stream.supportedModels()));
       assertModel(models, choice.model, effort);
       if (freshDefault && !defaults) defaults = await readDefault();
-      const resets = (modelChanged && !choice.model) || (effortChanged && !effort);
-      if (resets && !defaults) defaults = await ctx.defaultModel?.().catch(() => undefined);
+      if (modelChanged && !choice.model && !defaults) defaults = await ctx.defaultModel?.().catch(() => undefined);
+      const setEffort = effortChanged || (modelChanged && (!!effort || flaggedEffort));
+      // If there is no confirmed value, leave the running process untouched until replacement.
+      const targetEffort = setEffort ? await effectiveEffort(choice, models) : undefined;
       freshDefault = false;
       await changeModel(
         async () => {
           if (modelChanged) await modelRequest(stream.setModel(choice.model ?? defaults?.model));
-          if (effortChanged || (modelChanged && effort))
-            await modelRequest(stream.applyFlagSettings({ effortLevel: effortOrDefault(choice.model, effort) }));
+          if (targetEffort) await modelRequest(stream.applyFlagSettings({ effortLevel: targetEffort }));
         },
         async () => {
           if (modelChanged) await modelRequest(stream.setModel(active.model ?? defaults?.model));
-          if (effortChanged || modelChanged)
-            await modelRequest(stream.applyFlagSettings({ effortLevel: effortOrDefault(active.model, active.effort) }));
+          if (setEffort)
+            await modelRequest(stream.applyFlagSettings({ effortLevel: await effectiveEffort(active, models) }));
         },
       );
+      if (targetEffort) flaggedEffort = true;
       active = choice;
     },
   };
 }
-async function openClaude(ctx: AgentContext, path: string) {
-  const initial = ctx.modelChoice ?? defaultModelChoice;
-  const startupEffort = claudeEffort(initial.effort);
-  const { stream, input, close } = claudeTransport(
-    ctx.cwd,
-    path,
-    {
-      ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
-      model: initial.model ?? undefined,
-      effort: startupEffort ?? undefined,
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
-      canUseTool: claudePermission(ctx.ask),
+async function forkClaude(ctx: AgentContext) {
+  const { nativeSessionId, nativePosition, cwd } = ctx;
+  if (!nativeSessionId) throw new AgentFailure('無法分岔：找不到原本的 Claude Code 對話');
+  let id: string;
+  try {
+    const fork = await forkSession(nativeSessionId, {
+      dir: cwd,
+      ...(nativePosition ? { upToMessageId: nativePosition } : {}),
+    });
+    id = fork.sessionId;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : '';
+    if (/^Message .* not found in session /.test(detail))
+      throw new AgentFailure('無法分岔：在原本的 Claude Code 對話裡找不到複製時的位置');
+    if (/^Session .* not found/.test(detail)) throw new AgentFailure('無法分岔：找不到原本的 Claude Code 對話檔');
+    throw new AgentFailure('無法分岔 Claude Code 對話，請確認原本的對話檔可以讀取');
+  }
+  // Saving the new ID clears the source checkpoint: forkSession remaps message UUIDs.
+  ctx.onSessionId(id);
+  return id;
+}
+function workerOptions(ctx: AgentContext, rememberTranscript: (file: string) => void): Options {
+  const choice = ctx.modelChoice ?? defaultModelChoice;
+  return {
+    ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
+    hooks: {
+      SessionStart: [
+        {
+          hooks: [
+            async (event) => {
+              rememberTranscript(event.transcript_path);
+              return {};
+            },
+          ],
+        },
+      ],
     },
-    ctx.debugLabel ?? 'claude-code',
-  );
+    ...(choice.model && { model: choice.model }),
+    ...(choice.effort && { effort: claudeEffort(choice.effort)! }),
+    systemPrompt: { type: 'preset', preset: 'claude_code' },
+    canUseTool: claudePermission(ctx.ask),
+  };
+}
+type ClaudeResult = Extract<SDKMessage, { type: 'result' }>;
+function turnResult(event: ClaudeResult): AgentResult {
+  if (event.subtype === 'success' && !event.is_error) return { ok: true, text: event.result };
+  return {
+    ok: false,
+    text: '',
+    error: publicError(event.subtype === 'success' ? event.result : event.errors.join(' ')),
+  };
+}
+async function openWorker(ctx: AgentContext, path: string) {
+  const initial = ctx.modelChoice ?? defaultModelChoice;
+  let transcript: string | undefined;
+  let lastMessage: string | null = null;
+  const options = workerOptions(ctx, (file) => {
+    transcript = file;
+  });
+  const { stream, input, close } = claudeTransport(ctx.cwd, path, options, ctx.debugLabel ?? 'claude-code');
   let id = ctx.nativeSessionId;
   let turn: { uuid: string; finish(r: AgentResult): void } | undefined;
   let stopped = false;
+  const checkpoint = async (id: string) => {
+    if (!ctx.onNativePosition) return;
+    const tail =
+      (transcript && (await transcriptTail(transcript, id).catch(() => undefined))) ||
+      (await claudeTranscriptPosition(ctx.cwd, id));
+    ctx.onNativePosition(id, tail?.position ?? lastMessage);
+  };
   const events = (async () => {
     try {
       for await (const event of stream) {
-        if (event.type === 'system' && event.subtype === 'init' && event.session_id !== id) {
+        if (event.type === 'system' && event.subtype === 'init' && event.session_id && event.session_id !== id) {
           id = event.session_id;
           ctx.onSessionId(id);
         }
+        if (
+          (event.type === 'assistant' || event.type === 'user') &&
+          !event.parent_tool_use_id &&
+          event.session_id === id &&
+          event.uuid
+        )
+          lastMessage = event.uuid;
         if (turn && event.type === 'result' && matches(event, turn.uuid)) {
-          turn.finish(
-            event.subtype === 'success' && !event.is_error
-              ? { ok: true, text: event.result }
-              : {
-                  ok: false,
-                  text: '',
-                  error: publicError(event.subtype === 'success' ? event.result : event.errors.join(' ')),
-                },
-          );
+          if (id) await checkpoint(id);
+          turn.finish(turnResult(event));
           turn = undefined;
         }
       }
@@ -215,28 +303,36 @@ async function openClaude(ctx: AgentContext, path: string) {
     }
   })();
   let connected = false;
+  let closing: Promise<void> | undefined;
+  const shutdown = () => (closing ??= close().then(() => events));
   if (initial.model || initial.effort) {
     try {
       const models = await modelRequest(stream.supportedModels());
-      assertModel(models, initial.model, startupEffort);
+      assertModel(models, initial.model, options.effort ?? null);
     } catch (error) {
-      await close();
-      await events;
+      await shutdown();
       throw error;
     }
   }
   return {
-    ...managedClaudeModels(stream, ctx, initial),
+    ...managedClaudeModels(stream, ctx, initial, path),
     get nativeSessionId() {
       return id;
     },
     async run(prompt: AgentInput): Promise<AgentResult> {
+      if (stopped || closing) throw new AgentFailure('Claude Code 程序已結束');
       if (!connected) {
-        await connectCanvas(stream, ctx);
-        connected = true;
+        try {
+          await connectCanvas(stream, ctx);
+          connected = true;
+        } catch (error) {
+          await shutdown();
+          throw error;
+        }
       }
       if (stopped) throw new AgentFailure('Claude Code 程序已結束');
       if (turn) throw Error('Claude session busy');
+      lastMessage = null;
       const uuid = randomUUID();
       const message = userMessage(prompt, uuid, id ?? '');
       return new Promise((resolve) => {
@@ -249,15 +345,64 @@ async function openClaude(ctx: AgentContext, path: string) {
     },
     async close() {
       ctx.onExit();
-      await close();
-      await events;
+      await shutdown();
     },
   };
 }
-function matches(event: Extract<SDKMessage, { type: 'result' }>, uuid: string) {
-  if (event.origin?.kind === 'task-notification') return false;
-  if (event.user_message_uuids?.length) return event.user_message_uuids.includes(uuid);
-  return !event.user_message_uuid || event.user_message_uuid === uuid;
+// Only one writer owns a transcript. Retire it before resuming the same session,
+// without cancelling the runner's permission scope for the replacement worker.
+async function openClaude(ctx: AgentContext, path: string): Promise<AgentProcess> {
+  let generation = 0;
+  let closed = false;
+  const start = (nativeSessionId: string | null, modelChoice?: ModelChoice) => {
+    const token = ++generation;
+    return openWorker(
+      {
+        ...ctx,
+        nativeSessionId,
+        modelChoice,
+        onExit: () => {
+          if (token === generation) ctx.onExit();
+        },
+      },
+      path,
+    );
+  };
+  let worker = await start(ctx.nativeSessionId, ctx.modelChoice);
+  return {
+    get nativeSessionId() {
+      return worker.nativeSessionId;
+    },
+    listModels: () => worker.listModels(),
+    async applyModel(choice) {
+      try {
+        await worker.applyModel(choice);
+      } catch (error) {
+        if (!(error instanceof FreshEffortRequired)) throw error;
+        const id = worker.nativeSessionId;
+        generation++;
+        try {
+          await worker.close();
+          if (closed) throw new Error();
+          worker = await start(id, choice);
+          if (closed) await worker.close();
+        } catch {
+          throw new ModelRollbackFailure('Claude Code 無法以個人思考強度重新啟動');
+        }
+      }
+    },
+    run: (prompt) => worker.run(prompt),
+    interrupt: () => worker.interrupt(),
+    close() {
+      closed = true;
+      return worker.close();
+    },
+  };
+}
+function matches(event: ClaudeResult, uuid: string) {
+  // The worker can fold our queued message into any kind of turn, including a
+  // notification. Only a consumed UUID, not arrival order or origin, identifies it.
+  return event.user_message_uuids?.includes(uuid) ?? event.user_message_uuid === uuid;
 }
 export function claudeAdapter(
   executable = () => {
@@ -270,7 +415,8 @@ export function claudeAdapter(
       terminalCommand(
         ref,
         (id, file, q) =>
-          `claude ${ref.fresh ? '--session-id' : '--resume'} ${id} --mcp-config ${file('mcp.json')} --settings ${file('settings.json')}` +
+          `claude ${ref.fresh ? '--session-id' : '--resume'} ${id}` +
+          ` --mcp-config ${file('mcp.json')} --settings ${file('settings.json')}` +
           terminalOption('--model', ref.model, q) +
           terminalOption('--effort', ref.effort, q),
         os,
@@ -288,8 +434,12 @@ export function claudeAdapter(
     terminalOccupied: async (ref) => claudeOccupied(ref.nativeSessionId, own),
     kind: 'claude-code',
     idleMs: 600_000,
+    async prepareTerminalFork(ctx) {
+      await forkClaude(ctx);
+    },
     async open(ctx) {
-      return openClaude(ctx, executable());
+      const nativeSessionId = ctx.forkPending ? await forkClaude(ctx) : ctx.nativeSessionId;
+      return openClaude({ ...ctx, nativeSessionId }, executable());
     },
   };
 }

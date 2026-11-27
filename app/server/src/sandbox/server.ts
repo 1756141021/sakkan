@@ -36,7 +36,7 @@ export function createSandbox(
     '/p/:work_id/:version_id/*',
     async (req, reply) => {
       const { work_id, version_id, '*': asset } = req.params;
-      const { root, path, domains } = pageFile(works.get(work_id), version_id, asset);
+      const { root, path, domains } = works.readKnown(work_id, (h) => pageFile(h, version_id, asset));
       if (domains.length) reply.header('Content-Security-Policy', contentPolicy(origins, domains));
       if (/\.html?$/i.test(path)) {
         const html = await readFile(path, 'utf8');

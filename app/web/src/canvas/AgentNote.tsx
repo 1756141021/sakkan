@@ -1,21 +1,20 @@
 import { useEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Circle, Line, Text } from 'react-konva';
-import type { Agent } from '@sakkan/shared';
+import { AGENT_COLORS, AGENT_INFO, type Agent } from '@sakkan/shared';
 import { NoteMarkdown, type NotePictureProps } from './NoteMarkdown';
 import { screenPoint, localPoint } from './pen/geometry';
 import { initialView, type Point } from './geometry';
-import { AGENT_COLORS } from '@sakkan/shared';
 import { actorAgent } from '../api/agentView';
 import { connector } from '../comments/model';
 import { token } from '../ui/components';
 import type { Tile } from './geometry';
 export function AgentNote({ t, agent, ...picture }: { t: Tile; agent: Agent } & NotePictureProps) {
-  const color = AGENT_COLORS[agent.kind],
+  const info = AGENT_INFO[agent.kind],
     font = token('font-family');
   return (
     <>
-      <Circle listening={false} x={19} y={15} radius={9} fill={color} />
+      <Circle listening={false} x={19} y={15} radius={9} fill={info.color} />
       <Text
         listening={false}
         x={10}
@@ -24,8 +23,8 @@ export function AgentNote({ t, agent, ...picture }: { t: Tile; agent: Agent } & 
         height={18}
         align="center"
         verticalAlign="middle"
-        text={agent.kind === 'pi' ? 'π' : 'C'}
-        fill={token('send-ink')}
+        text={info.avatar}
+        fill={'avatarStyle' in info ? info.avatarStyle.color : token('send-ink')}
         fontFamily={font}
         fontSize={12}
       />

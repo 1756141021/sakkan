@@ -25,7 +25,7 @@ export function replay(h: WorkHandle, after: number) {
   const seq = latest(h);
   if (seq - after > 1000 || after > seq) return [eventSchema.parse({ type: 'snapshot.reset', seq, payload: {} })];
   return h.db
-    .prepare('SELECT * FROM events WHERE seq>? ORDER BY seq')
+    .prepare("SELECT * FROM events WHERE seq>? AND type<>'agent.status' ORDER BY seq")
     .all(after)
     .map((row) => {
       const payload = JSON.parse(String(row.payload_json));

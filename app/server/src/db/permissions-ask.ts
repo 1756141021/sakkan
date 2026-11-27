@@ -7,6 +7,103 @@ import { threadSummaries } from './discussion.js';
 import { decode, insert, now, update } from './records.js';
 
 const nextId = monotonicFactory();
+const hidden = '[已遮蔽]';
+const secretName = /key|token|secret|pass|auth/i;
+export const isSecretQueryName = (decodedName: string) =>
+  /token|key|secret|sig|auth|password|credential|x-amz-/i.test(decodedName);
+// A quoted value may contain whitespace or escapes; also cover a truncated closing quote.
+const value = String.raw`(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|(?:\\.|[^\\\s"';&|])+)`;
+const assignment = new RegExp(
+  String.raw`(?<![\w?&.-])((?=[\w-]*(?:key|token|secret|pass|auth))[a-z_][\w-]*\s*=\s*)${value}`,
+  'gi',
+);
+const flagName = String.raw`--[\w-]*(?:pass(?:word|wd)?|token|api[-_]?key|secret|credential|auth)[\w-]*`;
+const flag = new RegExp(String.raw`(${flagName}(?:\s*=\s*|\s+))${value}`, 'gi');
+const standaloneFlag = new RegExp(`^(?:${flagName}|Bearer|Authorization:?)$`, 'i');
+// Keep the rest of a shell command when the header has an outer quote. For
+// unfamiliar authentication schemes without that boundary, hide the whole line.
+const quotedHeader = /(["'])(\b(?:proxy-)?authorization[ \t]*[:=：][ \t]*)(?:\\.|(?!\1)[^\\\r\n])*(?:\1|$)/gi;
+const authorization = new RegExp(
+  String.raw`(\b(?:proxy-)?authorization\b["']?(?:[ \t]*[:=：][ \t]*|[ \t]+))(?:\[已遮蔽\]|(?:bearer|basic)[ \t]+${value}|[^\r\n]+)`,
+  'gi',
+);
+const bearer = new RegExp(String.raw`(\bbearer[ \t]+)${value}`, 'gi');
+
+function maskOpaque(word: string) {
+  const chars = word.replace(/=+$/, '');
+  const mixed = /[a-z]/.test(chars) && /[A-Z]/.test(chars);
+  const alphabet = new Set(chars).size;
+  if (
+    /^[\da-f]{32,}$/i.test(chars) ||
+    /^\d{32,}$/.test(chars) ||
+    ((mixed || (/\d/.test(chars) && /[a-z]/i.test(chars)) || /[+/]/.test(chars)) && alphabet >= 10) ||
+    (!/[-_/]/.test(chars) && alphabet >= 16)
+  )
+    return hidden;
+  return word;
+}
+function maskText(text: string) {
+  return (
+    text
+      .replace(/(\b[a-z][\w+.-]*:\/\/)[^\s/?#"'@]*:[^\s/?#"']*@/gi, `$1${hidden}@`)
+      .replace(/([?&])([^\s?&#="']+)=([^\s&#"']*)/g, (match, sep, name: string) => {
+        let key = name;
+        try {
+          key = decodeURIComponent(key);
+        } catch {
+          /* Unescaped query text. */
+        }
+        return isSecretQueryName(key) ? `${sep}${name}=${hidden}` : match;
+      })
+      .replace(quotedHeader, `$1$2${hidden}$1`)
+      .replace(authorization, `$1${hidden}`)
+      .replace(bearer, `$1${hidden}`)
+      .replace(flag, `$1${hidden}`)
+      .replace(assignment, `$1${hidden}`)
+      // Tool display parameters can also be passed one per line as `name：value`.
+      .replace(/^(\s*([\w-]+)[：:][ \t]*)[^\r\n]+/gim, (match, prefix, name) =>
+        secretName.test(name) || /credential/i.test(name) ? `${prefix}${hidden}` : match,
+      )
+      // Named values must be handled first: a long environment variable or flag
+      // name could itself look opaque. Preserve ordinary URL/path components.
+      .replace(/(?<![\w/])[a-z\d+/]{30,}={1,2}(?![\w/=])|(?<![\w/])[a-z\d/]+\+[a-z\d+/]+/gi, (word) =>
+        word.length >= 32 ? maskOpaque(word) : word,
+      )
+      .replace(/[a-z\d+_-]{32,}/gi, maskOpaque)
+  );
+}
+function maskJson(value: unknown): unknown {
+  if (typeof value === 'string') return maskText(value);
+  if (Array.isArray(value))
+    return value.map((v, i) =>
+      i && typeof value[i - 1] === 'string' && standaloneFlag.test(value[i - 1]) ? hidden : maskJson(v),
+    );
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [
+      maskText(key),
+      secretName.test(key) || /credential/i.test(key) ? hidden : maskJson(v),
+    ]),
+  );
+}
+
+// All four adapters persist and broadcast permissions through this boundary. Adapters
+// that shorten a display string must also call this BEFORE shortening it.
+export function redactPermissionText(text: string): string {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      // Serialize the sanitized structure, even if the parsed value looks safe:
+      // JSON.parse discards earlier duplicate keys that can still contain secrets in text.
+      return JSON.stringify(maskJson(JSON.parse(text)));
+    } catch {
+      // For clipped JSON (including partial quoted/escaped values) there is no
+      // reliable boundary at which to stop redacting a field. Omit the detail.
+      if (/^\s*(?:\{\s*"|\[\s*[\[{"])/.test(text)) return hidden;
+    }
+  }
+  return maskText(text);
+}
 function publish(
   h: WorkHandle,
   send: Notify,
@@ -35,13 +132,17 @@ export function createPermission(
   request: AskRequest,
   afterCommit: (id: string) => void,
 ) {
+  // IDs are returned verbatim to the provider. Require adapters with sensitive
+  // wire IDs to map them to local choice IDs, rather than persisting or merging them.
+  if ([...request.options.map((o) => o.id), request.default_option].some((id) => id && redactPermissionText(id) !== id))
+    fail(400, '權限選項識別碼不適合保存');
   const row = permissionRequestSchema.parse({
     id: nextId(),
     session_id: sessionId,
     kind: request.kind,
-    title: request.title,
-    detail: request.detail,
-    options_json: request.options,
+    title: redactPermissionText(request.title),
+    detail: redactPermissionText(request.detail),
+    options_json: request.options.map(({ id, role, label }) => ({ id, role, label: redactPermissionText(label) })),
     default_option: request.default_option ?? null,
     status: 'pending',
     choice: null,

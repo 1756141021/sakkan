@@ -29,6 +29,9 @@
   border: 1.5px solid var(--warn);
   border-radius: var(--radius-pop);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   gap: 12px;
   pointer-events: auto;
   animation: pop var(--panel-time) ease-out;
@@ -83,21 +86,28 @@
   -webkit-line-clamp: 4;
 }
 .permission-options {
+  flex-wrap: wrap;
   gap: 8px;
 }
 .permission-options.vertical {
   align-items: stretch;
-  flex-direction: column;
+  flex-flow: column nowrap;
+  min-height: 36px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .permission-option {
   min-height: 36px;
   justify-content: center;
   gap: 6px;
   flex: 1;
+  min-width: fit-content;
   padding: 0 12px;
   border-radius: var(--radius-pill);
   font-size: 14px;
-  white-space: nowrap;
+}
+.permission-options.vertical .permission-option {
+  flex: none;
 }
 .permission-option.allow,
 .permission-option.choice {
@@ -115,6 +125,10 @@
 .permission-option:focus-visible {
   outline: 2px solid var(--text-strong);
   outline-offset: 2px;
+}
+.permission-options.vertical .permission-option:focus-visible {
+  /* Keep the focus ring inside the scrollport at its first and last rows. */
+  outline-offset: -3px;
 }
 .permission-error {
   color: var(--danger);

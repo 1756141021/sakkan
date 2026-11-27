@@ -3,10 +3,10 @@ import { CallToolRequestSchema, type CallToolResult, type RequestId } from '@mod
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { currentDebugLog, debugLog } from '../debug-log.js';
 import { z } from 'zod';
-import { itemSchema, messageSchema, type Actor } from '@sakkan/shared';
+import { itemSchema, labelSchema, type Actor } from '@sakkan/shared';
 
 export const id = itemSchema.shape.id;
-export const label = messageSchema.options[0].shape.text;
+export const label = labelSchema;
 export const text = (value: unknown) => ({
   type: 'text' as const,
   text: typeof value === 'string' ? value : JSON.stringify(value),
@@ -48,19 +48,30 @@ function observeCalls(transport: Transport, subject: string) {
   };
 }
 
-export function toolsFor(server: McpServer, agentId: string, subject: string) {
+export function toolsFor(
+  server: McpServer,
+  agentId: string,
+  subject: string,
+  requestSignal?: (id: RequestId) => AbortSignal,
+) {
   function tool<S extends z.ZodRawShape>(
     name: string,
     description: string,
     shape: S,
-    run: (input: z.output<z.ZodObject<S>>, actor: Actor) => CallToolResult | Promise<CallToolResult>,
+    run: (
+      input: z.output<z.ZodObject<S>>,
+      actor: Actor,
+      signal: AbortSignal,
+    ) => CallToolResult | Promise<CallToolResult>,
   ) {
     const schema = z.strictObject({ ...shape, author });
-    server.registerTool<never, z.ZodType>(name, { description, inputSchema: schema }, (args) => {
+    server.registerTool<never, z.ZodType>(name, { description, inputSchema: schema }, (args, extra) => {
       // The SDK validated args against the strict merged schema above.
       const { author: by, ...input } = args as { author?: string } & Record<string, unknown>;
       const actor: Actor = by ? `subagent:${agentId}:${by}` : `agent:${agentId}`;
-      return run(input as z.output<z.ZodObject<S>>, actor);
+      const signal = requestSignal ? AbortSignal.any([extra.signal, requestSignal(extra.requestId)]) : extra.signal;
+      signal.throwIfAborted();
+      return run(input as z.output<z.ZodObject<S>>, actor, signal);
     });
   }
   return Object.assign(tool, {

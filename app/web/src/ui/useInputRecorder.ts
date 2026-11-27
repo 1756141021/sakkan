@@ -1,7 +1,18 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { InputBinding } from '@sakkan/shared';
-import type { MouseBinding } from '../input/actions';
-import { clickSequence, doubleClickTime, mouseButton, readModifiers, trackPointer } from '../input/match';
+import type { KeyBinding, MouseBinding } from '../input/actions';
+import { inputDebugEnabled } from '../debugReport';
+import { traceKey } from '../input/trace';
+import {
+  assignedKey,
+  canonicalMouse,
+  clickSequence,
+  doubleClickTime,
+  keyBinding,
+  mouseButton,
+  readModifiers,
+  trackPointer,
+} from '../input/match';
 
 function pointerRecorder(emit: (binding: InputBinding) => void) {
   const sequence = clickSequence();
@@ -14,13 +25,20 @@ function pointerRecorder(emit: (binding: InputBinding) => void) {
   return {
     down(e: PointerEvent, hold: string | undefined, box: HTMLDivElement) {
       const button = mouseButton(e.button);
-      if (!button || press) return;
+      if (!button || press) return false;
       press = {
         id: e.pointerId,
-        binding: { type: 'mouse', button, gesture: 'click', ...readModifiers(e), ...(hold ? { hold } : {}) },
+        binding: canonicalMouse({
+          type: 'mouse',
+          button,
+          gesture: 'click',
+          ...readModifiers(e),
+          ...(hold ? { hold } : {}),
+        }),
         track: trackPointer(e),
       };
       box.setPointerCapture(e.pointerId);
+      return true;
     },
     move(e: PointerEvent) {
       press?.track.move(e);
@@ -70,10 +88,14 @@ type Listen = <K extends keyof WindowEventMap>(type: K, handle: (e: WindowEventM
 function bindRecordingKeys(listen: Listen, options: () => RecorderOptions, resetPointer: () => void) {
   const held = new Set<string>();
   const captured = new Set<string>();
+  let pending: KeyBinding | undefined;
+  const discardKey = () => {
+    pending = undefined;
+  };
 
   // Capture before the document shortcuts and canvas, even if focus has moved away from the box.
   listen('keydown', (e) => {
-    const { area, box, cancel, emit } = options();
+    const { area, box, cancel } = options();
     if (!cancel && !(e.repeat && captured.has(e.code))) {
       captured.delete(e.code);
       if (e.code && !e.isComposing && !modifierKeys.test(e.code) && !e.repeat) held.add(e.code);
@@ -94,27 +116,47 @@ function bindRecordingKeys(listen: Listen, options: () => RecorderOptions, reset
       return;
     }
     consume(e);
+    if (inputDebugEnabled) {
+      const id = assignedKey(e) ?? assignedKey(e, { fixed: true });
+      if (id)
+        traceKey(
+          id,
+          e,
+        )?.(
+          e.isComposing
+            ? '正在使用輸入法選字'
+            : id === 'escape' && !e.repeat && cancel
+              ? undefined
+              : '正在錄製按法，沒有執行畫布操作',
+        );
+    }
     if (e.code) captured.add(e.code);
     if (e.repeat || e.isComposing) return;
     if (e.key === 'Escape') cancel?.();
     else if (box.current && e.code && !modifierKeys.test(e.code)) {
       held.add(e.code);
       resetPointer();
-      emit({ type: 'key', key: e.code, ...readModifiers(e) });
+      pending = keyBinding(e); // Snapshot modifiers now; a mouse press may still use this key as its hold.
     }
   });
   listen('keyup', (e) => {
     held.delete(e.code);
-    const { box, cancel } = options();
+    const { box, cancel, emit } = options();
     if (captured.delete(e.code) || box.current) consume(e);
     else if (cancel) e.stopImmediatePropagation();
+    if (pending && pending.key === e.code) {
+      const binding = pending;
+      discardKey();
+      if (box.current && cancel && !e.isComposing) emit(binding);
+    }
   });
   listen('blur', (e) => {
     if (e.target !== window) return;
     held.clear();
     captured.clear();
+    discardKey();
   });
-  return () => [...held].at(-1);
+  return { heldKey: () => [...held].at(-1), discardKey };
 }
 
 export function bindInputRecorder(options: () => RecorderOptions) {
@@ -124,7 +166,11 @@ export function bindInputRecorder(options: () => RecorderOptions) {
   const controller = new AbortController();
   const listen: Listen = (type, handle) =>
     window.addEventListener(type, handle, { signal: controller.signal, capture: true, passive: false });
-  const heldKey = bindRecordingKeys(listen, options, pointer.reset);
+  const { heldKey, discardKey } = bindRecordingKeys(listen, options, pointer.reset);
+  const reset = () => {
+    discardKey();
+    pointer.reset();
+  };
   listen('pointerdown', (e) => {
     const { box, area, cancel, close } = options();
     suppressClick = false;
@@ -134,8 +180,9 @@ export function bindInputRecorder(options: () => RecorderOptions) {
     consume(e);
     suppressClick = true;
     presses.add(e.pointerId);
-    if (inside && box.current) pointer.down(e, heldKey(), box.current);
-    else close();
+    if (inside && box.current) {
+      if (pointer.down(e, heldKey(), box.current)) discardKey();
+    } else close();
   });
   listen('pointermove', (e) => {
     if (!presses.has(e.pointerId)) return;
@@ -159,7 +206,7 @@ export function bindInputRecorder(options: () => RecorderOptions) {
     if (!cancel) return;
     if (contains(box.current, e)) {
       consume(e);
-      pointer.reset();
+      reset();
       emit({ type: 'wheel', ...readModifiers(e) });
     } else if (!contains(area.current, e)) consume(e);
   });
@@ -170,10 +217,10 @@ export function bindInputRecorder(options: () => RecorderOptions) {
     pointer.reset();
   });
   return {
-    reset: pointer.reset,
+    reset,
     dispose() {
       controller.abort();
-      pointer.reset();
+      reset();
     },
   };
 }

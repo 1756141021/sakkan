@@ -12,6 +12,7 @@ export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefin
 
 export function snapshotBrowser(browser: Browser, settle = () => delay(1000)): SnapshotBrowser {
   return {
+    isConnected: () => browser.isConnected(),
     close: () => browser.close(),
     async capture(url, viewport, onMeasure) {
       // scrollHeight includes the viewport; start below the minimum card height to measure short documents too.

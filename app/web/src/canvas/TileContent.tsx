@@ -13,6 +13,20 @@ function Overlay({ url, img, t, opacity }: { url: string; img?: HTMLImageElement
     <KImage listening={false} image={img ?? preview} width={t.w} height={t.h} cornerRadius={10} opacity={opacity} />
   );
 }
+export function tileCaption(t: Tile, font: string, soft: string) {
+  return {
+    name: 'caption',
+    listening: false,
+    y: t.h + 8,
+    text: titleOf(t) + (t.current_version ? `  ·  v${t.current_version.num}` : ''),
+    fontSize: 13,
+    fontFamily: font,
+    fill: soft,
+    width: Math.max(t.w, 50),
+    ellipsis: true,
+    wrap: 'none',
+  } as const;
+}
 export function TileContent({
   t,
   picture,
@@ -41,7 +55,6 @@ export function TileContent({
   soft: string;
   captionOffset: number;
 } & NotePictureProps) {
-  const v = t.current_version;
   return (
     <>
       {picture}
@@ -61,19 +74,7 @@ export function TileContent({
       ) : (
         <>
           {t.kind === 'note' && <NoteMarkdown t={t} {...notePicture} />}
-          <Text
-            name="caption"
-            listening={false}
-            y={t.h + 8}
-            offsetY={-captionOffset}
-            text={titleOf(t) + (v ? `  ·  v${v.num}` : '')}
-            fontSize={13}
-            fontFamily={font}
-            fill={soft}
-            width={Math.max(t.w, 50)}
-            ellipsis
-            wrap="none"
-          />
+          <Text {...tileCaption(t, font, soft)} offsetY={-captionOffset} />
         </>
       )}
     </>

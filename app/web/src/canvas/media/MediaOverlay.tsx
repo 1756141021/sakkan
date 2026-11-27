@@ -1,7 +1,9 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { sandboxOrigin } from '@sakkan/shared';
 import { useStore } from 'zustand';
+import { observeInput, traceKey } from '../../input/trace';
 import { run, select } from '../../api/workspace';
 import { IconButton } from '../../ui/components';
 import { bounds, screenRect } from '../../comments/model';
@@ -127,7 +129,8 @@ function LivePage({
       if (e.key !== 'Escape' || e.isComposing) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      run(close);
+      const result = traceKey('escape', e);
+      run(async () => observeInput(close, result));
     };
     window.addEventListener('message', receive);
     window.addEventListener('keydown', escape, true);
@@ -170,29 +173,37 @@ export function MediaOverlay({
   selected: string | null;
   session: MediaSession;
 }) {
-  const { videos, page, positions } = useStore(session.state);
+  const { videos, page, positions } = useStore(
+    session.state,
+    useShallow((s) => ({
+      videos: s.videos,
+      page: s.page,
+      positions: s.videos.size || s.page ? s.positions : undefined,
+    })),
+  );
   const live = page && tiles.find((t) => mediaKey(t) === page.key);
   useEffect(() => {
     if (page && !live) session.state.setState({ page: null });
   }, [live, page, session]);
   return (
     <div className="media-overlay" data-media-overlay>
-      {tiles.map((t) => {
-        const key = mediaKey(t),
-          transport = videos.get(key);
-        return (
-          transport &&
-          (transport.playing || selected === t.id) && (
-            <Timeline key={key} t={t} transport={transport} position={positions.get(t.id) ?? t} view={view} />
-          )
-        );
-      })}
+      {videos.size > 0 &&
+        tiles.map((t) => {
+          const key = mediaKey(t),
+            transport = videos.get(key);
+          return (
+            transport &&
+            (transport.playing || selected === t.id) && (
+              <Timeline key={key} t={t} transport={transport} position={positions?.get(t.id) ?? t} view={view} />
+            )
+          );
+        })}
       {live && (
         <LivePage
           key={page.key}
           id={id}
           t={live}
-          position={positions.get(live.id) ?? live}
+          position={positions?.get(live.id) ?? live}
           view={view}
           session={session}
         />

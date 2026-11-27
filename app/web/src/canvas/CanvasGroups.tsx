@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { useStore, type StoreApi } from 'zustand';
 import { Group as GroupIcon, LayoutGrid, Trash2, Ungroup } from 'lucide-react';
 import { Layer, Rect } from 'react-konva';
 import { run, select, selectedIds, toggleSelected, useSpace } from '../api/workspace';
@@ -6,7 +7,8 @@ import { groupMarks } from '../comments/groupMarks';
 import { screen, screenRect, type Rect as Box, type Size } from '../comments/model';
 import { beginDraft, useComments } from '../comments/state';
 import { isAdditive, isComment } from '../input/actions';
-import { bindingHint, matchPointer, trackPointer } from '../input/match';
+import { observeInput, traceInput, traceKey } from '../input/trace';
+import { bindingHint, pointerBinding, trackPointer } from '../input/match';
 import { useInputs } from '../input/store';
 import { IconButton, Pill, token } from '../ui/components';
 import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupName, ungroup } from './groupActions';
@@ -38,7 +40,8 @@ export function CanvasGroupFrames({ groups, view, ids, target }: Groups & { targ
     );
   });
 }
-export function Marquee({ area, view }: { area: Box | null; view: View }) {
+export function Marquee({ state, view }: { state: StoreApi<Box | null>; view: View }) {
+  const area = useStore(state);
   if (!area) return null;
   const { x, y, w, h } = screenRect(area, view);
   return (
@@ -104,6 +107,10 @@ function GroupNameInput({ group, work }: { group: Tile; work: string }) {
         if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
         e.preventDefault();
         e.stopPropagation();
+        traceKey(
+          e.key === 'Escape' ? 'escape' : 'send',
+          e.nativeEvent,
+        )?.(e.key === 'Enter' ? '這個鍵用來確認組名' : undefined);
         finishGroupName(work, group, e.key === 'Enter' ? e.currentTarget.value : undefined);
       }}
     />
@@ -115,7 +122,8 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
     tile: Tile;
     at: Point;
     tracking: ReturnType<typeof trackPointer>;
-    action: ReturnType<typeof matchPointer>;
+    action: ReturnType<typeof pointerBinding>;
+    attempted?: boolean;
     primary: boolean;
     dragging: boolean;
     keepPanel: boolean;
@@ -134,7 +142,8 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
     if (!p.dragging) {
       closeMedia();
       if (!selectedIds().includes(g.id)) select(g.id);
-      p.dragging = movement.begin(p.tile, { kind: 'groupName', refreshSnap: update });
+      p.dragging = movement.begin(p.tile, { kind: 'groupName', refreshSnap: update }, e.nativeEvent, p.attempted);
+      p.attempted = true;
     }
     if (p.dragging) update(e.nativeEvent);
   }
@@ -145,18 +154,31 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
     if (p.dragging) return movement.end(g.id);
     if (p.tracking.release(e) !== 'click') return;
     const at = point(e.nativeEvent);
-    if (p.action === 'toggleSelection') toggleSelected(g.id, at);
-    else if (p.action === 'delete') run(() => deleteSelection(scene, [realGroup()]));
-    else if (isComment(p.action)) {
+    const result = traceInput(p.action),
+      action = p.action?.id ?? null;
+    if (action === 'toggleSelection') {
+      const reason = toggleSelected(g.id, at);
+      result?.(reason);
+    } else if (action === 'delete') run(async () => observeInput(() => deleteSelection(scene, [realGroup()]), result));
+    else if (isComment(action)) {
       const live = useSpace.getState().scene;
-      if (live?.work.id !== work) return;
+      if (live?.work.id !== work) return result?.('已切換作品');
       const group = realGroup(),
         marks = groupMarks(group, live.items);
       const { sending } = useComments.getState();
-      if (sending) return;
+      if (sending) return result?.('留言正在送出');
       closeMedia();
       select(g.id, at);
-      beginDraft(live, world(at, useSpace.getState().view), marks, isAdditive(p.action), undefined, at, p.keepPanel);
+      const reason = beginDraft(
+        live,
+        world(at, useSpace.getState().view),
+        marks,
+        isAdditive(action),
+        undefined,
+        at,
+        p.keepPanel,
+      );
+      result?.(reason);
     } else if (p.primary) {
       closeMedia();
       select(g.id, at);
@@ -169,7 +191,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
   return {
     onPointerDown(e: PointerEvent<HTMLButtonElement>) {
       if (!e.isPrimary || press.current) return;
-      const action = matchPointer(e, 'item', 'click');
+      const action = pointerBinding(e, 'item', 'click');
       const primary = e.button === 0 && !action;
       if (!primary && !action) return;
       press.current = {

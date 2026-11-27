@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { useImageDrop } from '../src/canvas/useImageDrop';
-import { upload, useSpace } from '../src/api/workspace';
+import { uploadFile } from '../src/api/client';
 
 const effects = vi.hoisted(() => ({ clean: undefined as (() => void) | undefined }));
 vi.mock('react', async (importOriginal) => ({
@@ -9,9 +9,9 @@ vi.mock('react', async (importOriginal) => ({
     effects.clean = fn();
   },
 }));
+vi.mock('../src/api/client', () => ({ uploadFile: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../src/api/workspace', () => ({
   run: (fn: () => Promise<unknown>) => void fn(),
-  upload: vi.fn().mockResolvedValue(undefined),
   useSpace: { getState: () => ({ view: { x: 20, y: -10, scale: 2 } }) },
 }));
 afterEach(() => {
@@ -41,11 +41,11 @@ it.for([
     expect(drop.preventDefault).toHaveBeenCalledOnce();
   }
   const point = isPaste ? { x: 60, y: 130 } : { x: 40, y: 80 };
-  expect(upload).toHaveBeenCalledExactlyOnceWith(
+  expect(uploadFile).toHaveBeenCalledExactlyOnceWith(
     'work',
     expect.objectContaining({ name, type: 'text/markdown' }),
-    point,
     isPaste,
+    point,
   );
-  expect(await vi.mocked(upload).mock.calls[0][1].text()).toBe(content);
+  expect(await vi.mocked(uploadFile).mock.calls[0][1].text()).toBe(content);
 });

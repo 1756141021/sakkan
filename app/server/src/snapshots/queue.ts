@@ -4,6 +4,7 @@ import { setMarkdownHeight } from './markdown-height.js';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 
 export interface SnapshotBrowser {
+  isConnected?(): boolean;
   capture(
     url: string,
     viewport: { width: number; height: number },
@@ -31,13 +32,22 @@ export class SnapshotQueue {
 
   start() {
     if (this.stopped || this.unsubscribe) return;
-    this.unsubscribe = this.works.subscribe((h, event) => {
+    const unsubscribeVersion = this.works.subscribe((h, event) => {
       if (event.type === 'version.created' && event.payload.mime === 'text/html') this.enqueue(h, event.payload.id);
     });
-    for (const h of this.works.workHandles()) {
-      for (const row of h.db.prepare("SELECT id FROM versions WHERE mime='text/html' AND poster_sha IS NULL").iterate())
-        this.enqueue(h, String(row.id));
-    }
+    const scanned = new WeakSet<WorkHandle>();
+    const scan = (h: WorkHandle) => {
+      if (scanned.has(h)) return;
+      const missing = h.db.prepare("SELECT id FROM versions WHERE mime='text/html' AND poster_sha IS NULL").all();
+      scanned.add(h);
+      for (const row of missing) this.enqueue(h, String(row.id));
+    };
+    const unsubscribeOpened = this.works.subscribeOpened(scan);
+    this.unsubscribe = () => {
+      unsubscribeVersion();
+      unsubscribeOpened();
+    };
+    for (const row of this.works.workHandles()) scan(row);
   }
 
   async drain() {
@@ -96,26 +106,40 @@ export class SnapshotQueue {
       .prepare("SELECT width,height,media_json FROM versions WHERE id=? AND mime='text/html' AND poster_sha IS NULL")
       .get(version);
     if (!row) return;
-    this.browser ??= await this.launch();
-    if (!this.browser) {
-      if (!this.stopped) this.log('找不到可用的 Chrome、Edge 或 SAKKAN_CHROME，已停用網頁預覽圖拍攝');
-      this.stop();
-      return;
-    }
-    if (this.stopped) return;
     const url = pageUrl(this.origin, work, version);
     const viewport = {
       width: Math.min(Number(row.width ?? 1280), 2048),
       height: Math.min(Number(row.height ?? 800), 2048),
     };
     const meta = row.media_json ? JSON.parse(String(row.media_json)) : null;
-    const bytes =
+    const measure =
       isMarkdown(meta) && meta.auto_height
-        ? await this.browser.capture(url, viewport, (height) => {
+        ? (height: number) => {
             if (!this.stopped) setMarkdownHeight(h, version, height);
-          })
-        : await this.browser.capture(url, viewport);
-    if (!this.stopped) await setPoster(h, version, bytes);
+          }
+        : undefined;
+    const bytes = measure ? await this.shoot(url, viewport, measure) : await this.shoot(url, viewport);
+    if (bytes && !this.stopped) await setPoster(h, version, bytes);
+  }
+
+  private async shoot(...args: Parameters<SnapshotBrowser['capture']>) {
+    for (let attempt = 0; attempt < 2 && !this.stopped; attempt++) {
+      const browser = (this.browser ??= await this.launch());
+      if (!browser) {
+        if (!this.stopped) this.log('找不到可用的 Chrome、Edge 或 SAKKAN_CHROME，已停用網頁預覽圖拍攝');
+        this.stop();
+        return;
+      }
+      if (this.stopped) return;
+      try {
+        return await browser.capture(...args);
+      } catch (error) {
+        // A broken page is not a broken browser. Only replace a disconnected browser and retry this page once.
+        if (this.stopped || browser.isConnected?.() !== false) throw error;
+        await this.closeBrowser();
+        if (attempt === 1) throw error;
+      }
+    }
   }
 
   private async closeBrowser() {

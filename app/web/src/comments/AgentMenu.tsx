@@ -1,14 +1,19 @@
 import { useRef, type KeyboardEvent, type ReactNode, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
+import { AGENT_INFO, AGENT_KINDS, DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
 import type { Scene, Point } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
-import { agentNames, agentSessions, type Target } from './model';
+import { agentSessions, type Target } from './model';
 import { useAgentMenu } from './useAgentMenu';
 export function Avatar({ kind = 'user' }: { kind?: Agent['kind'] | 'user' }) {
+  const info = kind === 'user' ? undefined : AGENT_INFO[kind];
   return (
-    <span aria-hidden="true" className={`comment-avatar av-${kind}`}>
-      {kind === 'user' ? '妹' : kind === 'pi' ? 'π' : 'C'}
+    <span
+      aria-hidden="true"
+      className={`comment-avatar av-${kind}`}
+      style={info && 'avatarStyle' in info ? info.avatarStyle : undefined}
+    >
+      {info?.avatar ?? '妹'}
     </span>
   );
 }
@@ -67,10 +72,10 @@ function SubMenu({ branch, scene, target, context, left, busy, add, choose, crea
   return (
     <div className={'glass agent-sub ' + (left ? 'to-left' : '')}>
       {branch === 'add' ? (
-        (Object.keys(agentNames) as Agent['kind'][]).map((k) => (
+        AGENT_KINDS.map((k) => (
           <button key={k} disabled={busy} onClick={() => add(k)}>
             <Avatar kind={k} />
-            {agentNames[k]}
+            {AGENT_INFO[k].name}
           </button>
         ))
       ) : (

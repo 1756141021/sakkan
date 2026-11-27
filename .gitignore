@@ -28,3 +28,6 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# local launchers for this machine (working folder is the parent folder for now)
+/Start-Sakkan*.cmd

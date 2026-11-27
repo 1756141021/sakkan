@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { itemToWorld, type Thread } from '@sakkan/shared';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { selectionMedia } from '../db/selection-media.js';
-import { threadDetail } from '../db/discussion.js';
+import { messageAnchor, threadDetail } from '../db/discussion.js';
 import { getItem } from '../db/records.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { AgentInput } from './adapter.js';
@@ -29,7 +29,7 @@ export async function turnInput(
     thread,
     messages: [{ message, selections }],
   } = threadDetail(h, threadId, messageId);
-  const position = commentPosition(h, thread);
+  const position = commentPosition(h, messageAnchor(h, thread, message.id));
   const images: AgentInput['images'] = [];
   const context = [];
   for (const selection of selections) {

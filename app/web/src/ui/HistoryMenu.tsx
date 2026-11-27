@@ -3,7 +3,7 @@ import { Eye, EyeOff, History } from 'lucide-react';
 import type { HistoryStep } from '@sakkan/shared';
 import { api } from '../api/client';
 import { actorAgent, historyTitle, toggleNotes, useAgentView } from '../api/agentView';
-import { historyAction, run, select, useSpace } from '../api/workspace';
+import { historyAction, run, selectedIds, selectMany, useSpace } from '../api/workspace';
 import { Avatar } from '../comments/AgentMenu';
 import { usePanTo } from '../canvas/usePanTo';
 import { screenPoint } from '../canvas/pen/geometry';
@@ -13,32 +13,58 @@ import { useMenu } from './useMenu';
 const pageSize = 50;
 function useHistoryPages(id: string) {
   const [rows, setRows] = useState<HistoryStep[]>([]),
-    [pages, setPages] = useState(1),
-    [more, setMore] = useState(false);
+    [status, setStatus] = useState<'loading' | 'more' | 'retry' | 'end'>('loading');
   const conflict = useAgentView((s) => s.conflict),
     revision = useAgentView((s) => s.historyRevision);
-  const panel = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null),
+    loadedPages = useRef(1),
+    nextPage = useRef<(() => void) | null>(null);
   useEffect(() => {
-    let live = true;
-    setMore(false);
-    run(async () => {
-      const list: HistoryStep[] = [];
-      let page: HistoryStep[];
-      do {
-        page = await api('listHistory', { params: { id }, query: { before: list.at(-1)?.id, limit: pageSize } });
-        if (!live) return;
-        list.push(...page);
-      } while (
-        page.length === pageSize &&
-        (list.length < pages * pageSize || (conflict?.work === id && !list.some((r) => r.id === conflict.step)))
-      );
-      setRows(list);
-      setMore(page.length === pageSize);
-    });
+    // A history update refreshes the already displayed pages. Ordinary paging and
+    // retries continue from the last successful page of this refresh.
+    const keepPages = loadedPages.current;
+    let list: HistoryStep[] = [],
+      pageCount = 0,
+      live = true,
+      busy = false,
+      more = true;
+    async function load() {
+      if (busy || !more) return;
+      busy = true;
+      setStatus('loading');
+      try {
+        do {
+          const page = await api('listHistory', {
+            params: { id },
+            query: { before: list.at(-1)?.id, limit: pageSize },
+          });
+          if (!live) return;
+          list = list.concat(page);
+          pageCount++;
+          more = page.length === pageSize;
+        } while (
+          more &&
+          (pageCount < keepPages || (conflict?.work === id && !list.some((r) => r.id === conflict.step)))
+        );
+        setRows(list);
+        loadedPages.current = pageCount;
+        setStatus(more ? 'more' : 'end');
+      } catch (error) {
+        if (live) {
+          setStatus('retry');
+          throw error;
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    nextPage.current = () => run(load);
+    nextPage.current();
     return () => {
       live = false;
+      nextPage.current = null;
     };
-  }, [id, pages, revision, conflict]);
+  }, [id, revision, conflict]);
   useEffect(() => {
     if (conflict?.work !== id) return;
     const row = panel.current?.querySelector<HTMLElement>(`[data-step="${conflict.step}"]`);
@@ -53,19 +79,12 @@ function useHistoryPages(id: string) {
         ],
         650,
       );
-    setPages(Math.max(1, Math.ceil(rows.length / pageSize)));
     useAgentView.setState({ conflict: null });
   }, [id, conflict, rows]);
-  function loadMore() {
-    if (more) {
-      setMore(false);
-      setPages(Math.ceil(rows.length / pageSize) + 1);
-    }
-  }
-  return { rows, panel, loadMore };
+  return { rows, panel, status, loadMore: () => nextPage.current?.() };
 }
 function HistoryPanel({ id }: { id: string }) {
-  const { rows, panel, loadMore } = useHistoryPages(id),
+  const { rows, panel, status, loadMore } = useHistoryPages(id),
     scene = useSpace((s) => s.scene)!,
     { pan } = usePanTo();
   function jump(step: HistoryStep) {
@@ -111,7 +130,12 @@ function HistoryPanel({ id }: { id: string }) {
             </div>
           );
         })}
-        {!rows.length && <small>還沒有歷史紀錄</small>}
+        {!rows.length && status === 'end' && <small>還沒有歷史紀錄</small>}
+        {status !== 'end' && (
+          <button type="button" className="link" disabled={status === 'loading'} onClick={loadMore}>
+            {status === 'retry' ? '重試載入更多' : '載入更多'}
+          </button>
+        )}
       </div>
     </Panel>
   );
@@ -134,15 +158,17 @@ export function AgentControls({ id }: { id: string }) {
         aria-pressed={!hidden}
         onClick={() => {
           toggleNotes(id);
-          const { scene, selected } = useSpace.getState();
-          const t = scene?.items.find((t) => t.id === selected);
-          if (
-            useAgentView.getState().hiddenWork === id &&
-            t &&
-            t.owner !== 'user' &&
-            (t.kind === 'note' || t.kind === 'stroke')
-          )
-            select(null);
+          if (useAgentView.getState().hiddenWork !== id) return;
+          const { scene } = useSpace.getState();
+          const ids = selectedIds();
+          if (!ids.length || scene?.work.id !== id) return;
+          const hiddenIds = new Set(
+            scene.items
+              .filter((t) => t.owner !== 'user' && (t.kind === 'note' || t.kind === 'stroke'))
+              .map((t) => t.id),
+          );
+          const visible = ids.filter((id) => !hiddenIds.has(id));
+          if (visible.length !== ids.length) selectMany(visible);
         }}
       >
         {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -158,7 +184,7 @@ export function AgentControls({ id }: { id: string }) {
         >
           <History size={14} />
         </button>
-        {menu.open && <HistoryPanel id={id} />}
+        {menu.open && <HistoryPanel key={id} id={id} />}
       </div>
     </>
   );

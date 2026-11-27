@@ -11,8 +11,28 @@ export const IMAGE_BACKGROUND = {
   blur: { min: 0, max: 24, initial: 0 },
 } as const;
 export const PERMISSIONS = ['view', 'edit', 'full'] as const;
-export const AGENT_KINDS = ['claude-code', 'pi'] as const;
-export const AGENT_COLORS = { 'claude-code': '#f5c27a', pi: '#9be0c0' } as const;
+export const AGENT_INFO = {
+  'claude-code': { name: 'Claude Code', avatar: 'C', color: '#f5c27a', canHandoff: true },
+  pi: { name: 'pi', avatar: 'π', color: '#9be0c0', canHandoff: true },
+  codex: {
+    name: 'Codex',
+    avatar: 'Cx',
+    color: '#9fb8f5',
+    canHandoff: false,
+    avatarStyle: { background: 'linear-gradient(140deg,#dbe6ff,#8eaef5)', color: '#0f2147' },
+  },
+  agy: {
+    name: 'agy',
+    avatar: 'A',
+    color: '#c9a4ff',
+    canHandoff: false,
+    avatarStyle: { background: 'linear-gradient(140deg,#ecdcff,#b28cf2)', color: '#2a1450' },
+  },
+} as const;
+export const AGENT_KINDS = Object.keys(AGENT_INFO) as (keyof typeof AGENT_INFO)[];
+export const AGENT_COLORS = Object.fromEntries(AGENT_KINDS.map((kind) => [kind, AGENT_INFO[kind].color])) as {
+  [Kind in keyof typeof AGENT_INFO]: (typeof AGENT_INFO)[Kind]['color'];
+};
 export const WRITER_MODES = ['idle', 'managed', 'attached'] as const;
 export const ITEM_KINDS = ['image', 'video', 'note', 'html', 'stroke', 'group'] as const;
 export const RELATIONS = ['edit_from', 'frame_from', 'composite_part', 'style_ref'] as const;

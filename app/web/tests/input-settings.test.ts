@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { InputBinding } from '@sakkan/shared';
-import { api } from '../src/api/client';
+import { api, saveInputOverrides } from '../src/api/client';
 import { loadSettings } from '../src/api/agentView';
 import { bindingHint } from '../src/input/match';
 import { loadInputs, useInputs } from '../src/input/store';
@@ -20,7 +20,7 @@ afterEach(() => {
   loadInputs();
 });
 
-it('loads settings once, ignores unknown actions at runtime, and preserves them in subsequent PATCH requests', async () => {
+it('loads settings once, ignores unknown actions at runtime and leaves them out of subsequent PATCH requests', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({ new_mark: 'click', inputs: { future: [future] } }));
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('navigator', { platform: 'Win32' });
@@ -33,18 +33,22 @@ it('loads settings once, ignores unknown actions at runtime, and preserves them 
     unsubscribe = useInputs.subscribe(notifications);
   try {
     fetch.mockResolvedValueOnce(json({ new_mark: 'click', inputs }));
-    await api('patchSettings', { body: { inputs: { duplicate: [newBinding] } } });
+    await saveInputOverrides({ duplicate: [newBinding] });
     expect(fetch).toHaveBeenLastCalledWith(
       '/api/settings',
       expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ inputs: { future: [future], duplicate: [newBinding] } }),
+        body: JSON.stringify({ inputs: { duplicate: [newBinding] } }),
       }),
     );
     expect(notifications).toHaveBeenCalledOnce();
     expect(bindingHint('duplicate', useInputs.getState().bindings)).toBe('Ctrl+J');
     fetch.mockResolvedValueOnce(json({ new_mark: 'click', inputs: { future: [future] } }));
-    await api('patchSettings', { body: { inputs: {} } });
+    await saveInputOverrides({});
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/settings',
+      expect.objectContaining({ body: JSON.stringify({ inputs: { duplicate: null } }) }),
+    );
     expect(useInputs.getState().inputs).toEqual({ future: [future] });
     expect(bindingHint('duplicate', useInputs.getState().bindings)).toBe('Ctrl+D');
   } finally {

@@ -1,5 +1,6 @@
 import { bounds, type Item } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
+import { fail } from '../works/paths.js';
 import { archiveStamp, getItem } from './records.js';
 
 export const groupGap = 24;
@@ -81,6 +82,8 @@ export class GroupFrames {
       const items = liveChildren(this.h, id);
       if (!items.length) {
         if (archiveEmpty && this.pending.get(id)) {
+          // Still inside the edit transaction: reject the last removal, including a nested cascade.
+          if (group.locked) fail(423, '群組已鎖定，請先解鎖');
           archiveEmpty(group, archiveStamp(this.h.db));
           if (group.parent_id) this.touch(group.parent_id, true);
         }

@@ -13,7 +13,7 @@ const nextVersion = { ...f.version, id: f.lineage.source_version_id, num: 2 };
 const badId = { params: { id: '1' } };
 const bytes = new Uint8Array([137, 80, 78, 71]);
 const { created_at, updated_at, work_id, archived_at, ...summary } = f.item;
-const { id, item_id, num, created_by, created_at: versionTime, ...versionInput } = f.version;
+const { id, item_id, num, poster_sha, created_by, created_at: versionTime, ...versionInput } = f.version;
 const selectionInput = {
   images: [{ item_id: f.item.id, version_id: f.version.id }],
   kind: 'area' as const,
@@ -49,7 +49,7 @@ const examples: Examples = {
   reapply: [{ params: { ...params, history_id: f.id } }, byId, { applied: true, seq: 2 }, {}],
   health: [{}, { extra: 1 }, { ok: true }, { ok: false }],
   postDebugLog: [
-    { body: { source: 'notice', message: '網頁失敗' } },
+    { body: { source: 'input', message: 'Ctrl+G 分組：完成\nCtrl+K：沒有對應的操作' } },
     { body: { source: 'extra', message: '網頁失敗' } },
     { ok: true },
     { ok: false },
@@ -133,6 +133,7 @@ const examples: Examples = {
     bytes,
     new Uint8Array(),
   ],
+  retryMessage: [{ params: { ...params, message_id: f.message.id } }, byId, f.message, {}],
   createMessage: [
     { params, body: messageBody },
     { params, body: { ...messageBody, selections: [{ ...selectionInput, screenshot: 'xxx' }] } },
@@ -279,6 +280,7 @@ it('accepts clipboard images and remote HTTP(S) uploads', () => {
 });
 it('returns the latest item on revision conflict', () => {
   const conflict = rest.patchItem.errors[409];
-  expect(conflict.parse({ latest: f.item }).latest.rev).toBe(f.item.rev);
+  expect(conflict.parse({ latest: f.item })).toEqual({ latest: f.item });
+  expect(conflict.parse({ reason: '請先還原物件' })).toEqual({ reason: '請先還原物件' });
   expect(conflict.safeParse({ latest: null }).success).toBe(false);
 });

@@ -3,7 +3,7 @@ import { api } from '../src/api/client';
 import { toggleSnap } from '../src/api/snapSettings';
 import { loadSnapSettings, useSnapSettings } from '../src/api/snapState';
 import { useSpace } from '../src/api/workspace';
-import { actions, snapPaused, type Platform } from '../src/input/actions';
+import { actions, snapPaused } from '../src/input/actions';
 import { bindingHint, matchKey } from '../src/input/match';
 import { resolveBindings } from '../src/input/store';
 
@@ -15,7 +15,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('reads both switches and sends a complete pair for each change, even with two changes pending', async () => {
+it('reads both switches and sends only the changed field, even with two changes pending', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({ new_mark: 'click', snap: { guides: false, grid: true } }));
   vi.stubGlobal('fetch', fetch);
   expect(useSnapSettings.getState()).toEqual({ guides: true, grid: false });
@@ -25,8 +25,8 @@ it('reads both switches and sends a complete pair for each change, even with two
   fetch.mockResolvedValueOnce(json({ new_mark: 'click', snap: { guides: true, grid: false } }));
   await Promise.all([toggleSnap('guides'), toggleSnap('grid')]);
   expect(fetch.mock.calls.slice(1).map(([, options]) => JSON.parse(options.body))).toEqual([
-    { snap: { guides: true, grid: true } },
-    { snap: { guides: true, grid: false } },
+    { snap: { guides: true } },
+    { snap: { grid: false } },
   ]);
   expect(useSnapSettings.getState()).toEqual({ guides: true, grid: false });
 });
@@ -45,11 +45,12 @@ it.each([
       { bindings, platform },
     ),
   ).toBe('toggleGridSnap');
-  const fetch = vi
-    .fn()
+  const fetch = vi.fn().mockResolvedValueOnce(json({ new_mark: 'click' }));
+  vi.stubGlobal('fetch', fetch);
+  await api('getSettings', {});
+  fetch
     .mockResolvedValueOnce(json({ new_mark: 'click', snap: { guides: true, grid: true } }))
     .mockResolvedValueOnce(json({ new_mark: 'click', snap: { guides: true, grid: false } }));
-  vi.stubGlobal('fetch', fetch);
   await toggleSnap('grid', true);
   expect(useSpace.getState().notice?.text).toBe('點格吸附：開');
   await toggleSnap('grid', true);
@@ -61,9 +62,9 @@ it('uses the fixed drag modifier: Ctrl on Windows, Cmd on macOS, even when combi
   for (const [platform, key, other] of [
     ['other', 'ctrlKey', 'metaKey'],
     ['mac', 'metaKey', 'ctrlKey'],
-  ] as [Platform, string, string][]) {
-    const press = { [key]: true, shiftKey: true },
-      wrong = { [other]: true };
+  ] as const) {
+    const press = { ctrlKey: key === 'ctrlKey', metaKey: key === 'metaKey', shiftKey: true },
+      wrong = { ctrlKey: other === 'ctrlKey', metaKey: other === 'metaKey' };
     expect(snapPaused(press, platform)).toBe(true);
     expect(snapPaused(wrong, platform)).toBe(false);
     expect(snapPaused({}, platform)).toBe(false);

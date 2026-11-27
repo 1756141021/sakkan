@@ -1,11 +1,16 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { directPath, fail, inside, programRoot } from './paths.js';
 import { migrateStorage, settingsName, worksName } from './storage-migration.js';
 
 function canonical(path: string): string {
-  if (existsSync(path)) return realpathSync.native(path);
-  return join(canonical(dirname(path)), basename(path));
+  let ancestor = path;
+  while (!existsSync(ancestor)) {
+    const parent = dirname(ancestor);
+    if (parent === ancestor) fail(400, '找不到環境資料夾的磁碟根目錄，請檢查 --env 或 SAKKAN_ENV');
+    ancestor = parent;
+  }
+  return join(realpathSync.native(ancestor), relative(ancestor, path));
 }
 
 export function resolveEnvDir(args = process.argv.slice(2), env = process.env) {

@@ -1,11 +1,14 @@
 import type Konva from 'konva';
 import type { PointerEvent as UiPointer } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { createStore } from 'zustand/vanilla';
 import { enclosedItems } from './groupGeometry';
 import { remove, run, select, selectedIds, selectMany, toggleSelected, viewport, useSpace } from '../api/workspace';
 import { beginDraft, useComments } from '../comments/state';
 import { bounds, box, splitArea, type Rect } from '../comments/model';
 import { isAdditive, isArea, isComment, isPan, type ActionId } from '../input/actions';
+import { inputDebugEnabled, reportWheel } from '../debugReport';
+import { dragTrace, inputName, observeInput, traceInput, traceMouse, traceKey, type DragTrace } from '../input/trace';
 import {
   areaHoldTime,
   clickSequence,
@@ -14,6 +17,7 @@ import {
   matchWheel,
   mouseButton,
   pointerBinding,
+  readModifiers,
   trackPointer,
   type Location,
 } from '../input/match';
@@ -28,6 +32,7 @@ type Gesture = {
   keepPanel: boolean;
   timer?: ReturnType<typeof setTimeout>;
   drawing: boolean;
+  trace?: DragTrace;
 };
 function useContextGesture(tiles: Tile[]) {
   const gesture = useRef<Gesture | null>(null);
@@ -40,6 +45,7 @@ function useContextGesture(tiles: Tile[]) {
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && gesture.current) {
+        gesture.current.trace?.end('操作已取消');
         e.preventDefault();
         cancel();
       }
@@ -53,13 +59,14 @@ function useContextGesture(tiles: Tile[]) {
     };
   }, []);
   const draw = (g: Gesture) => {
+    if (!g.drawing) g.trace?.start();
     g.drawing = true;
     useComments.setState({ drawing: box(g.start, world(g.at, useSpace.getState().view)) });
   };
   return {
-    down(at: Point, hit: Konva.Shape | null, waitsForArea: boolean) {
+    down(at: Point, hit: Konva.Shape | null, waitsForArea: boolean, trace?: DragTrace) {
       cancel();
-      if (useComments.getState().sending) return;
+      if (useComments.getState().sending) return '留言正在送出';
       const ink = hit?.findAncestor('.annotation', true),
         inkRect = ink?.getClientRect(),
         view = useSpace.getState().view;
@@ -76,6 +83,7 @@ function useContextGesture(tiles: Tile[]) {
         tile: (ink ?? hit?.findAncestor('.tile', true))?.id(),
         keepPanel: !useComments.getState().hidden,
         drawing: false,
+        trace,
       };
       if (waitsForArea) g.timer = setTimeout(() => draw(g), areaHoldTime);
       gesture.current = g;
@@ -86,12 +94,14 @@ function useContextGesture(tiles: Tile[]) {
       g.at = at;
       if (dragged || g.drawing) draw(g);
     },
-    take(at: Point, action: ActionId | null) {
+    take(at: Point, action: ActionId | null, blocked?: string) {
       const g = gesture.current;
       cancel();
       return () => {
         const { scene, view } = useSpace.getState();
-        if (!g || !scene || !isComment(action)) return;
+        if (!isComment(action)) return;
+        if (!g) return blocked ?? '選取已取消';
+        if (!scene) return '沒有開啟作品';
         const r = box(g.start, world(at, view)),
           t = scene.items.find((t) => t.id === g.tile),
           drawing = isArea(action);
@@ -100,7 +110,7 @@ function useContextGesture(tiles: Tile[]) {
           r.h = Math.max(1 / view.scale, r.h);
         }
         select(!drawing && t ? t.id : null, at);
-        beginDraft(
+        return beginDraft(
           scene,
           g.start,
           drawing
@@ -122,7 +132,10 @@ function useContextGesture(tiles: Tile[]) {
 type Press = {
   pointerId: number;
   track: ReturnType<typeof trackPointer>;
-  click: ActionId | null;
+  blockedMove?: () => void;
+  contextBlocked?: string;
+  click: ReturnType<typeof pointerBinding>;
+  dragTrace?: DragTrace;
   double: ReturnType<typeof pointerBinding>;
   place: Location;
   area: ActionId | null;
@@ -141,7 +154,7 @@ export function useCanvasPointer(
   groups: Tile[] = [],
 ) {
   const comment = useContextGesture(tiles);
-  const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [marquee] = useState(() => createStore<Rect | null>(() => null));
   const press = useRef<Press | null>(null);
   const sequence = useRef(clickSequence());
   const timer = useRef<{ handle: ReturnType<typeof setTimeout>; fire: () => void } | null>(null);
@@ -157,7 +170,8 @@ export function useCanvasPointer(
     if (timer.current) clearTimeout(timer.current.handle);
     timer.current = null;
     sequence.current.clear();
-    if (press.current?.marquee) setMarquee(null);
+    press.current?.dragTrace?.end('操作已取消');
+    if (press.current?.marquee) marquee.setState(null);
     press.current = null;
     surface.end(pointerId);
     comment.cancel();
@@ -167,7 +181,10 @@ export function useCanvasPointer(
     // A press without capture can end outside the surface. Its release must not block the next press.
     const releaseOutside = (e: PointerEvent) => cancel(e.pointerId);
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && press.current?.marquee) cancel();
+      if (e.key === 'Escape' && press.current?.marquee) {
+        cancel();
+        traceKey('escape', e)?.();
+      }
     };
     document.addEventListener('keydown', escape, true);
     window.addEventListener('blur', blur);
@@ -200,17 +217,20 @@ export function useCanvasPointer(
         const binding = pointerBinding(e, place, gesture);
         return hold && binding?.binding.hold !== hold ? null : binding;
       },
-      click = bindingFor('click')?.id ?? null,
+      clickMatch = bindingFor('click'),
+      click = clickMatch?.id ?? null,
       double = bindingFor('double'),
       area = drag && isArea(drag.id) ? drag.id : null,
       marquee = drag?.id === 'marquee' ? world(at, useSpace.getState().view) : undefined,
       context = !!area || isComment(click);
     const button = mouseButton(e.button);
     const deferSelect = button === 'left' && !!tile && useSpace.getState().multi.includes(tile);
+    const tracing = inputDebugEnabled ? dragTrace(traceInput(drag)) : undefined;
     press.current = {
       pointerId: e.pointerId,
       track: trackPointer(e),
-      click,
+      click: clickMatch,
+      dragTrace: tracing,
       double,
       place,
       item: click === 'toggleSelection' || deferSelect ? tile : target,
@@ -220,8 +240,15 @@ export function useCanvasPointer(
       marquee,
       closeMedia: !hold && (!!fixedOutsideClick(e) || isComment(click)),
     };
-    if (context) comment.down(at, hit, !!area);
-    if (pan) surface.start(e, hold);
+    if (inputDebugEnabled && !drag && !handle && button === 'left' && !context && click !== 'toggleSelection' && tile) {
+      const blocked = hit?.findAncestor('.tile', true)?.getAttr?.('dragBlock');
+      if (blocked) {
+        const report = traceMouse('moveItem', 'drag', e);
+        press.current.blockedMove = () => report?.(blocked);
+      }
+    }
+    if (context) press.current.contextBlocked = comment.down(at, hit, !!area, tracing);
+    if (pan) surface.start(e, hold, tracing);
     // Gestures that own the pointer cannot also arm Konva's fixed item drag.
     if (pan || area || marquee || click === 'toggleSelection') {
       e.preventDefault();
@@ -249,11 +276,16 @@ export function useCanvasPointer(
   function move(e: UiPointer) {
     const p = press.current;
     const dragged = p?.pointerId === e.pointerId && p.track.move(e);
+    if (dragged && p?.blockedMove) {
+      p.blockedMove();
+      p.blockedMove = undefined;
+    }
     if (dragged && p?.marquee) {
-      setMarquee(box(p.marquee, world(pointerPoint(e), useSpace.getState().view)));
+      p.dragTrace?.start();
+      marquee.setState(box(p.marquee, world(pointerPoint(e), useSpace.getState().view)));
       return true;
     }
-    if (surface.move(e, dragged) || (p?.pointerId === e.pointerId && (p.area || isComment(p.click)))) {
+    if (surface.move(e, dragged) || (p?.pointerId === e.pointerId && (p.area || isComment(p.click?.id ?? null)))) {
       comment.move(pointerPoint(e), !!p?.area && dragged);
       return true;
     }
@@ -266,12 +298,14 @@ export function useCanvasPointer(
     const result = p.track.release(e, !!p.area),
       at = pointerPoint(e);
     if (p.marquee) {
-      setMarquee(null);
+      marquee.setState(null);
       const { scene, view } = useSpace.getState();
+      if (result === 'drag') p.dragTrace?.start();
       if (result === 'drag' && scene) {
         closeMedia();
         selectMany(enclosedItems(box(p.marquee, world(at, view)), [...tiles, ...groups], scene.items), at);
       } else if (result === 'click') select(null);
+      p.dragTrace?.end(scene ? undefined : '沒有開啟作品');
       sequence.current.clear();
       return;
     }
@@ -279,23 +313,38 @@ export function useCanvasPointer(
       flushClick();
       sequence.current.clear();
       surface.move(e, !p.area);
-      comment.take(at, p.area)();
+      if (p.area) p.dragTrace?.start();
+      p.blockedMove?.();
+      const reason = comment.take(at, p.area, p.contextBlocked)();
+      if (p.area) p.dragTrace?.end(reason);
     } else if (result === 'click') {
       if (p.closeMedia) closeMedia();
       if (p.clearBlank) select(null, at);
-      const finishComment = comment.take(at, p.click);
+      const click = p.click?.id ?? null;
+      const finishComment = comment.take(at, click, p.contextBlocked);
       const fire = () => {
-        if (p.click === 'toggleSelection' && p.item) toggleSelected(p.item, at);
-        else if (p.click === 'delete' && p.item) run(() => remove(id, p.item!));
-        else if (p.deferSelect && p.item && selectedIds().includes(p.item)) select(p.item, at);
-        finishComment();
+        const done = traceInput(p.click);
+        if (click === 'toggleSelection') {
+          const reason = p.item ? toggleSelected(p.item, at) : '找不到這個物件';
+          done?.(reason);
+        } else if (click === 'delete') {
+          if (p.item) run(async () => observeInput(() => remove(id, p.item!), done));
+          else done?.('找不到這個物件');
+        } else {
+          if (p.deferSelect && p.item && selectedIds().includes(p.item)) select(p.item, at);
+          const reason = finishComment();
+          done?.(reason);
+        }
       };
       if (p.double) {
         if (sequence.current.click(p.double.binding, p.place, e) === 'double') {
           if (timer.current) clearTimeout(timer.current.handle);
           timer.current = null;
           comment.cancel();
-          if (p.double.id === 'threadList') showThreads(at);
+          if (p.double.id === 'threadList') {
+            showThreads(at);
+            traceInput(p.double)?.();
+          }
         } else if (p.click) {
           flushClick();
           timer.current = { handle: setTimeout(flushClick, doubleClickTime), fire };
@@ -322,11 +371,46 @@ export function wheelView(
   if (action === 'scrollHorizontal') return { ...view, x: view.x - (deltaX || deltaY) };
   return null;
 }
-export function wheel(e: Konva.KonvaEventObject<WheelEvent>) {
-  // Keep browser scrolling/zooming off the canvas, even when the wheel has no binding.
-  e.evt.preventDefault();
-  const p = e.target.getStage()?.getPointerPosition();
-  if (!p) return;
-  const view = wheelView(matchWheel(e.evt), p, useSpace.getState().view, e.evt);
-  if (view) viewport(view);
+export function bindCanvasWheel(stage: Konva.Stage) {
+  const content = stage.getContent();
+  const handle = (event: WheelEvent) => {
+    // View operations only need the pointer position. Skip Konva's hit-canvas readback,
+    // which otherwise flushes pending Canvas2D drawing before every wheel event.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    stage.setPointersPositions(event);
+    const p = stage.getPointerPosition();
+    if (!p && !inputDebugEnabled) return;
+    const action = matchWheel(event);
+    const before = useSpace.getState().view;
+    const view = p && wheelView(action, p, before, event);
+    if (view) viewport(view);
+    if (inputDebugEnabled && action) {
+      const amount = action === 'scrollHorizontal' ? event.deltaX || event.deltaY : event.deltaY;
+      const direction = !amount
+        ? '沒有位移'
+        : action === 'scrollHorizontal'
+          ? amount < 0
+            ? '向左'
+            : '向右'
+          : amount < 0
+            ? '向上'
+            : '向下';
+      const result = !p
+        ? '找不到游標位置'
+        : !useSpace.getState().scene
+          ? '沒有開啟作品'
+          : !amount
+            ? '沒有位移'
+            : action === 'wheelZoom' && view?.scale === before.scale
+              ? '已達縮放界限'
+              : '完成';
+      reportWheel(
+        inputName({ id: action, binding: { type: 'wheel', ...readModifiers(event) } }),
+        `${result}（${direction}）`,
+      );
+    }
+  };
+  content.addEventListener('wheel', handle, { capture: true, passive: false });
+  return () => content.removeEventListener('wheel', handle, true);
 }

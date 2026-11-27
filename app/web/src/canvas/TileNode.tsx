@@ -1,16 +1,19 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Konva from 'konva';
 import { Group, Rect } from 'react-konva';
-import { MediaPicture } from './media/MediaPicture';
-import { mediaKey, useMediaSession } from './media/session';
+import { MediaPicture, RasterCard, tileBackdrop } from './media/MediaPicture';
+import { isRaster, mediaKey, tileMedia, useMediaSession } from './media/session';
 import { MediaControls, MediaFlash } from './media/MediaControls';
 import { patch, run, useSpace } from '../api/workspace';
 import { token } from '../ui/components';
 import { opacityOf, resolution, world, type Tile } from './geometry';
+import type { Quality } from './layerAssets';
+import { inputDebugEnabled } from '../debugReport';
+import { dragTrace, observeInput, traceMouse, type DragTrace } from '../input/trace';
 import { clickDistance } from '../input/match';
 import type { CanvasMovement } from './useCanvasMovement';
 import type { CanvasSnap } from './useCanvasSnap';
-import { Selection } from './Selection';
+import { Selection, SelectionOutline } from './Selection';
 import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
 import type { NotePictureProps } from './NoteMarkdown';
@@ -36,17 +39,25 @@ function previewResize(s: Konva.Rect, g: Konva.Group) {
     else child.scale(s.scale());
   }
 }
-function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group) {
+export function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group, trace?: DragTrace) {
   const w = Math.max(8, s.width() * s.scaleX()),
     h = Math.max(8, s.height() * s.scaleY());
   s.size({ width: w, height: h });
   g.getChildren().forEach((c) => c.scale({ x: 1, y: 1 }));
-  run(() => patch(id, t.id, { x: g.x(), y: g.y(), w, h, rev: t.rev }));
+  run(async () =>
+    observeInput(async () => {
+      const x = g.x(),
+        y = g.y();
+      await patch(id, t.id, { x, y, w, h, rev: t.rev });
+      if (trace && w === t.w && h === t.h && x === t.x && y === t.y) return '大小沒有改變';
+    }, trace?.end),
+  );
 }
 interface TileProps {
   t: Tile;
   id: string;
   scale: number;
+  quality?: Quality;
   selected: boolean;
   outlined?: boolean;
   movement?: CanvasMovement;
@@ -57,6 +68,8 @@ interface TileProps {
   operating?: (id: string | null) => void;
   snap?: CanvasSnap;
   captureImage?: CanvasImageSource | null;
+  activePage?: boolean;
+  flash?: boolean;
   mediaVisible?: boolean;
   animateMedia?: boolean;
   layers?: ImageLayer[];
@@ -70,9 +83,12 @@ export const TileNode = memo(function TileNode({
   id,
   scale,
   selected,
+  quality = resolution(t.w, scale, devicePixelRatio, selected),
   outlined,
   movement,
   captureImage,
+  activePage = false,
+  flash = false,
   mediaVisible = false,
   animateMedia = false,
   captureLayers,
@@ -90,18 +106,15 @@ export const TileNode = memo(function TileNode({
   captureNote,
   measure,
 }: TileProps & NotePictureProps) {
+  const resizeTrace = useRef<DragTrace>(undefined);
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
     [palette] = useState(colors);
-  const quality = resolution(t.w, scale, devicePixelRatio, selected);
   const session = useMediaSession();
   const key = mediaKey(t);
-  const active = useSyncExternalStore(
-    session?.state.subscribe ?? noSubscribe,
-    () => session?.state.getState().page?.key === key,
-  );
-  const timeline = useSyncExternalStore(session?.state.subscribe ?? noSubscribe, () => {
-    const video = session?.state.getState().videos.get(key);
+  const videoState = tileMedia(t) === 'video' ? session?.state : undefined;
+  const timeline = useSyncExternalStore(videoState?.subscribe ?? noSubscribe, () => {
+    const video = videoState?.getState().videos.get(key);
     return !!video && (video.playing || selected);
   });
   function syncPosition() {
@@ -123,6 +136,27 @@ export const TileNode = memo(function TileNode({
   }, [captureImage, session, t.id, t.rev, t.x, t.y, t.w, t.h, t.rotation]);
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
+  const opacity = opacityOf(t);
+  const cached =
+    captureImage === undefined &&
+    Math.max(t.w, t.h) * scale * devicePixelRatio <= 128 &&
+    !selected &&
+    opacity === 1 &&
+    !strokes?.length &&
+    !layers?.length &&
+    t.kind === 'image' &&
+    t.current_version &&
+    isRaster(t);
+  const dragBlock =
+    !movement || captureImage !== undefined
+      ? '這個物件目前不能移動'
+      : t.locked
+        ? '選中的物件被鎖住'
+        : inking
+          ? '正在使用畫筆'
+          : activePage
+            ? '正在操作網頁或文件卡'
+            : undefined;
   return (
     <>
       <Group
@@ -132,8 +166,9 @@ export const TileNode = memo(function TileNode({
         x={t.x}
         y={t.y}
         rotation={t.rotation}
-        opacity={opacityOf(t)}
-        draggable={!!movement && !t.locked && !inking && !active && captureImage === undefined}
+        opacity={opacity}
+        draggable={!dragBlock}
+        dragBlock={dragBlock}
         dragDistance={clickDistance}
         dragBoundFunc={
           movement &&
@@ -146,7 +181,7 @@ export const TileNode = memo(function TileNode({
         onDragMove={syncPosition}
         onDragStart={(e) => {
           e.cancelBubble = true;
-          if (!movement?.begin(t)) e.target.stopDrag();
+          if (!movement?.begin(t, undefined, e.evt)) e.target.stopDrag();
         }}
         onDragEnd={(e) => {
           e.cancelBubble = true;
@@ -159,41 +194,51 @@ export const TileNode = memo(function TileNode({
       >
         <Rect
           ref={shape}
-          width={t.w}
-          height={t.h}
-          fill={noteColor ? noteColor + '21' : palette.placeholder}
-          stroke={noteColor ? noteColor + '73' : undefined}
-          strokeWidth={1}
-          cornerRadius={10}
-          shadowColor={palette.shadow}
-          shadowBlur={50}
-          shadowOffsetY={18}
-          shadowOpacity={noteColor ? 0 : 0.5}
-          onTransformStart={() => operating?.(t.id)}
+          {...tileBackdrop(t, palette.placeholder, palette.shadow, noteColor || undefined)}
+          // RasterCard already includes the shadow. Konva still paints it at opacity zero.
+          shadowEnabled={!cached}
+          opacity={cached ? 0 : 1}
+          onTransformStart={(e) => {
+            if (inputDebugEnabled)
+              resizeTrace.current = dragTrace(
+                traceMouse('resizeItem', 'drag', e.evt instanceof MouseEvent ? e.evt : undefined),
+              );
+            resizeTrace.current?.start();
+            operating?.(t.id);
+          }}
           onTransform={() => {
             previewResize(shape.current!, group.current!);
             syncPosition();
           }}
           onTransformEnd={() => {
             operating?.(null);
-            finishResize(id, t, shape.current!, group.current!);
+            finishResize(id, t, shape.current!, group.current!, resizeTrace.current);
+            resizeTrace.current = undefined;
           }}
         />
-        <TileContent
-          t={t}
-          picture={
-            <MediaPicture {...{ id, t, quality, scale, captureImage }} visible={mediaVisible} animated={animateMedia} />
-          }
-          {...{ id, layers, captureLayers, quality }}
-          strokes={strokes}
-          draft={draft}
-          noteAgent={noteAgent || undefined}
-          {...{ density, captureNote, measure }}
-          font={palette.font}
-          soft={palette.soft}
-          captionOffset={timeline ? 40 / scale : 0}
-        />
-        {session && captureImage === undefined && <MediaFlash t={t} scale={scale} session={session} />}
+        {cached ? (
+          <RasterCard {...{ id, t, quality, scale }} {...palette} />
+        ) : (
+          <TileContent
+            t={t}
+            picture={
+              <MediaPicture
+                {...{ id, t, quality, scale, captureImage }}
+                visible={mediaVisible}
+                animated={animateMedia}
+              />
+            }
+            {...{ id, layers, captureLayers, quality }}
+            strokes={strokes}
+            draft={draft}
+            noteAgent={noteAgent || undefined}
+            {...{ density, captureNote, measure }}
+            font={palette.font}
+            soft={palette.soft}
+            captionOffset={timeline ? 40 / scale : 0}
+          />
+        )}
+        {flash && <MediaFlash t={t} />}
         {badges?.length ? (
           <AgentBadge
             id={id}
@@ -205,16 +250,17 @@ export const TileNode = memo(function TileNode({
             scale={scale}
           />
         ) : null}
+        {outlined && !selected && !activePage && opacity === 1 && <SelectionOutline t={t} accent={palette.accent} />}
       </Group>
       {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
-      {(selected || outlined) && !active && (
+      {(selected || (outlined && opacity !== 1)) && !activePage && (
         <Selection
           shape={shape}
           t={t}
           scale={scale}
           accent={palette.accent}
           white={palette.white}
-          snap={snap}
+          snap={selected ? snap : undefined}
           handles={selected}
         />
       )}

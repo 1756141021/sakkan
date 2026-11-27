@@ -48,6 +48,23 @@ export const versionSchema = z.strictObject({
 });
 export type Version = z.infer<typeof versionSchema>;
 
+// Old version rows can have unknown HTML dimensions. Only require a design size on writes.
+export function hasVersionDesignSize({ mime, width, height }: Pick<Version, 'mime' | 'width' | 'height'>) {
+  return (
+    mime !== 'text/html' ||
+    (width !== null &&
+      Number.isSafeInteger(width) &&
+      width > 0 &&
+      height !== null &&
+      Number.isSafeInteger(height) &&
+      height > 0)
+  );
+}
+export const newVersionSchema = versionSchema
+  .omit({ id: true, item_id: true, num: true, created_by: true, created_at: true, poster_sha: true })
+  .extend({ copy_from_version_id: id.optional() })
+  .refine(hasVersionDesignSize, '網頁版本需要正整數的設計寬高');
+
 export const lineageSchema = z.strictObject({
   child_version_id: id,
   source_version_id: id,

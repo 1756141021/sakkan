@@ -110,8 +110,10 @@ test('migrates handoff files on the first scan after a legacy work is added', as
   mkdirSync(join(work, '.parallel'));
   writeFileSync(join(work, '.parallel', 'handoff.json'), '{}');
   const { createServer } = await import('../src/http/app.js');
-  const { app } = await createServer(f.env, { adapters: false });
+  const { app, recoverOrphanPermissions } = await createServer(f.env, { adapters: false });
   try {
+    expect(existsSync(join(work, '.parallel'))).toBe(true);
+    recoverOrphanPermissions();
     expect(existsSync(join(work, '.sakkan', 'handoff.json'))).toBe(true);
     expect(existsSync(join(work, '.parallel'))).toBe(false);
   } finally {

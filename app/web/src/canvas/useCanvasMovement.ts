@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { dragTrace, observeInput, traceMouse, type DragTrace } from '../input/trace';
+import type { MouseInput } from '../input/match';
 import { patch, run, useSpace } from '../api/workspace';
 import { moveSelection } from './groupActions';
 import { dropTarget, itemTree, outerFrame, selectionRoots } from './groupGeometry';
@@ -6,6 +8,7 @@ import { type Point, type Tile } from './geometry';
 import type { CanvasSnap } from './useCanvasSnap';
 
 type Drag = {
+  trace?: DragTrace;
   driver: Tile;
   roots: Tile[];
   translated: Tile[];
@@ -24,6 +27,7 @@ export function useCanvasMovement(work: string, snap: CanvasSnap, operating: (id
   const [movement] = useState(() => {
     function cancel(id?: string) {
       if (id && current.current?.driver.id !== id) return;
+      current.current?.trace?.end('操作已取消');
       current.current = undefined;
       snap.end(id);
       setPositions(empty);
@@ -31,10 +35,21 @@ export function useCanvasMovement(work: string, snap: CanvasSnap, operating: (id
       operating(null);
     }
     return {
-      begin(driver: Tile, handle?: { kind: 'groupName'; refreshSnap: (e: MouseEvent) => void }) {
+      begin(
+        driver: Tile,
+        handle?: { kind: 'groupName'; refreshSnap: (e: MouseEvent) => void },
+        event?: Partial<MouseInput>,
+        triedReporting?: boolean,
+      ) {
         const { scene, multi } = useSpace.getState();
-        if (scene?.work.id !== work || current.current || (driver.kind === 'group') !== (handle?.kind === 'groupName'))
+        const result = triedReporting ? undefined : traceMouse('moveItem', 'drag', event);
+        const blocked = (reason: string) => {
+          result?.(reason);
           return false;
+        };
+        if (scene?.work.id !== work) return blocked('已切換作品');
+        if (current.current) return blocked('另一個拖動還在進行');
+        if ((driver.kind === 'group') !== (handle?.kind === 'groupName')) return blocked('必須拖組名才能移動群組');
         const tree = itemTree(scene.items);
         // Group outlines also cover descendants, but only explicitly multi-selected items move as a batch.
         const batch = multi.includes(driver.id) ? selectionRoots(scene.items, multi) : [];
@@ -45,8 +60,11 @@ export function useCanvasMovement(work: string, snap: CanvasSnap, operating: (id
             ? tree.descendants(t, (r) => r.kind !== 'stroke').filter((r) => r.kind !== 'stroke')
             : []),
         ]);
-        if (translated.some((t) => t.locked)) return false;
+        if (translated.some((t) => t.locked)) return blocked('選取中有被鎖住的物件');
+        const trace = dragTrace(triedReporting ? traceMouse('moveItem', 'drag', event) : result);
+        trace?.start();
         current.current = {
+          trace,
           driver,
           roots,
           translated,
@@ -99,28 +117,31 @@ export function useCanvasMovement(work: string, snap: CanvasSnap, operating: (id
         setTarget(null);
         operating(null);
         if (at.x === driver.x && at.y === driver.y) {
+          drag.trace?.end('位置沒有改變');
           setPositions(empty);
           return;
         }
         const preview = drag.preview.size ? drag.preview : new Map([[id, at]]);
         setPositions(preview);
-        run(async () => {
-          try {
-            if (roots.length > 1) {
-              await moveSelection(
-                work,
-                roots.map((t) => ({ item_id: t.id, rev: t.rev, ...preview.get(t.id)! })),
-              );
-            } else
-              await patch(work, id, {
-                ...at,
-                rev: driver.rev,
-                ...(target !== driver.parent_id && { parent_id: target }),
-              });
-          } finally {
-            setPositions((p) => (p === preview ? empty : p));
-          }
-        });
+        run(async () =>
+          observeInput(async () => {
+            try {
+              if (roots.length > 1) {
+                await moveSelection(
+                  work,
+                  roots.map((t) => ({ item_id: t.id, rev: t.rev, ...preview.get(t.id)! })),
+                );
+              } else
+                await patch(work, id, {
+                  ...at,
+                  rev: driver.rev,
+                  ...(target !== driver.parent_id && { parent_id: target }),
+                });
+            } finally {
+              setPositions((p) => (p === preview ? empty : p));
+            }
+          }, drag.trace?.end),
+        );
       },
       cancel,
     };

@@ -1,10 +1,22 @@
 import { SquareTerminal } from 'lucide-react';
+import { AGENT_INFO, type Agent } from '@sakkan/shared';
 import { api } from '../api/client';
 import { run, showCommand, toast } from '../api/workspace';
 import { useState } from 'react';
 
-export function Handoff({ work, session, busy }: { work: string; session: string; busy: boolean }) {
+export function Handoff({
+  work,
+  session,
+  busy,
+  kind,
+}: {
+  work: string;
+  session: string;
+  busy: boolean;
+  kind: Agent['kind'];
+}) {
   const [pending, setPending] = useState(false);
+  if (!AGENT_INFO[kind].canHandoff) return null;
   const label = busy ? '做完這一則再交' : '交給終端';
   async function handoff() {
     setPending(true);

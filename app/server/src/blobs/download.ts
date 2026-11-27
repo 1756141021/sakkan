@@ -6,6 +6,7 @@ import { posix } from 'node:path';
 import { fail } from '../works/paths.js';
 
 export const maxBytes = 64 * 1024 * 1024;
+const downloadTimeout = 15_000;
 const local = new BlockList();
 for (const [network, prefix] of [
   ['0.0.0.0', 8],
@@ -44,16 +45,19 @@ export async function download(
   )
     fail(400, '只接受公開網路的圖片網址');
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
-    const req = (url.protocol === 'https:' ? https : http)(
-      url,
-      {
-        agent: false,
-        family: ip.family,
-        lookup: (_name, _opts, cb) => cb(null, ip.address, ip.family),
-        signal: AbortSignal.timeout(15000),
-      },
-      resolve,
-    );
+    const req = (url.protocol === 'https:' ? https : http)(url, {
+      agent: false,
+      family: ip.family,
+      lookup: (_name, _opts, cb) => cb(null, ip.address, ip.family),
+    });
+    const deadline = setTimeout(() => req.destroy(new Error('圖片下載逾時')), downloadTimeout).unref();
+    req.once('response', (res) => {
+      clearTimeout(deadline);
+      // The socket resets its idle timer on traffic; do not consume or buffer the body here.
+      res.setTimeout(downloadTimeout, () => res.destroy(new Error('圖片下載逾時')));
+      resolve(res);
+    });
+    req.once('close', () => clearTimeout(deadline));
     req.on('error', reject).end();
   }).catch(() => fail(400, '圖片下載失敗'));
   if ([301, 302, 303, 307, 308].includes(response.statusCode!) && response.headers.location) {

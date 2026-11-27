@@ -27,12 +27,15 @@ export const threadSummarySchema = threadSchema.extend({
     text: z.string().refine((s) => Array.from(s).length <= MESSAGE_PREVIEW_LENGTH),
     created_at: timestamp,
   }),
-  state: z.enum(['waiting', 'working', 'asking', 'replied', 'skipped']),
+  state: z.enum(['waiting', 'working', 'asking', 'replied', 'resolved', 'skipped']),
   working_since: timestamp.nullable(),
 });
 export type ThreadSummary = z.infer<typeof threadSummarySchema>;
 
-const messageFields = { id, thread_id: id, author: label.nullable(), text: label, created_at: timestamp };
+export { label as labelSchema };
+// A body may start with Markdown indentation and end with significant newlines.
+export const messageTextSchema = z.string().refine((s) => s.trim().length > 0, '正文不能空白');
+const messageFields = { id, thread_id: id, author: label.nullable(), text: messageTextSchema, created_at: timestamp };
 export const messageStatus = z.enum(MESSAGE_STATUSES);
 export const messageSchema = z.discriminatedUnion('role', [
   z.strictObject({

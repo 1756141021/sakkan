@@ -1,4 +1,6 @@
+// Mock 只用來展示畫面；交易、去重、權限／鎖定、交接和截圖失敗等行為以正式伺服器測試驗收。
 import {
+  mergeSettings,
   titleOf,
   intersection,
   imageBackground,
@@ -179,7 +181,8 @@ export function asset(key: string, p: Record<string, string | number>) {
 }
 export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> {
   if (key === 'getSettings') return settings;
-  if (key === 'patchSettings') return (settings = { ...settings, ...rest.patchSettings.request.parse(input).body });
+  if (key === 'patchSettings')
+    return (settings = mergeSettings(settings, rest.patchSettings.request.parse(input).body));
   if (key === 'listWorks')
     return works.filter((w) => Boolean(w.archived_at) === Boolean(rest.listWorks.request.parse(input).query?.archived));
   if (key === 'createWork') {
@@ -381,9 +384,17 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
       break;
     }
     case 'createVersion': {
-      const b = rest.createVersion.request.parse(input).body;
+      const { copy_from_version_id, ...b } = rest.createVersion.request.parse(input).body;
       const vs = versions.get(t!.id) ?? [];
-      const v = { ...version(t!, b.blob_sha), ...b, num: vs.length + 1 };
+      const source =
+        copy_from_version_id &&
+        [...versions.values()]
+          .flat()
+          .find(
+            (v) => v.id === copy_from_version_id && v.blob_sha === b.blob_sha && items.get(v.item_id)?.work_id === id,
+          );
+      if (copy_from_version_id && !source) throw Error('複製來源版本與原檔不符');
+      const v = { ...version(t!, b.blob_sha), ...b, num: vs.length + 1, poster_sha: source ? source.poster_sha : null };
       versions.set(t!.id, [...vs, v]);
       t!.current_version_id = v.id;
       t!.rev++;
@@ -398,6 +409,8 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
         ? { sha: await mediaDigest(body.bytes), width: 800, height: 1000 }
         : await storeImage(body.bytes, body.mime);
       const n = item(id, 'a' + items.size.toString(36).padStart(8, '0'));
+      n.x = body.x ?? n.x;
+      n.y = body.y ?? n.y;
       const v = version(n, sha, markdown ? 'text/html' : body.mime);
       if (markdown) {
         n.kind = 'html';

@@ -7,7 +7,7 @@ import { useArrangePreview } from './useArrangePreview';
 import { useCanvasMovement } from './useCanvasMovement';
 import { itemTree } from './groupGeometry';
 import { useAgentView } from '../api/agentView';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import type { NoteMeasure, NoteMeasurements } from './noteLayout';
 import { MediaContext, MediaSession } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';
@@ -23,7 +23,7 @@ import { arrangeDrawing, type Drawing } from './pen/drawing';
 import { usePenGesture } from './pen/usePenGesture';
 import { textBox } from './pen/textStyle';
 import { naturalSize, screenPoint } from './pen/geometry';
-import { useCanvasPointer, wheel } from './pointer';
+import { useCanvasPointer, bindCanvasWheel } from './pointer';
 import { isPanHeld } from './shortcuts';
 import { label } from '../input/match';
 import { useInputs } from '../input/store';
@@ -77,43 +77,55 @@ function TextInput({ pen, t, view }: { pen: Pen; t?: Tile; view: View }) {
 function Overlays({
   scene,
   drawing,
+  pen,
   t,
-  view,
   size,
 }: {
   scene: Scene;
   drawing: Drawing;
+  pen: Pen;
   t?: Tile;
-  view: View;
   size: Size;
 }) {
+  const view = useSpace((s) => s.view);
   const tiles = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   return (
     <>
+      <TextInput pen={pen} t={t} view={view} />
       <Bubbles scene={scene} view={view} size={size} tiles={tiles} />
       <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
+      <PermissionAlert scene={scene} view={view} size={size} />
     </>
   );
 }
-function Surface({ scene }: { scene: Scene }) {
-  const setting = useBackgroundDraft((s) =>
-    s.draft?.id === scene.work.id ? s.draft.setting : scene.work.background_json,
+function AtView({ children }: { children: (view: View) => ReactNode }) {
+  return children(useSpace((s) => s.view));
+}
+type ArtworkProps = Omit<ComponentProps<typeof CanvasTiles>, 'view'> & {
+  groups: Tile[];
+  target: string | null;
+  marquee: ComponentProps<typeof Marquee>['state'];
+};
+function Artwork({ groups, target, marquee, ...tiles }: ArtworkProps) {
+  // Subscribe inside the Konva root so viewport updates don't reconcile the Stage and Surface.
+  const view = useSpace((s) => s.view);
+  return (
+    <>
+      <Layer>
+        <CanvasGroupFrames groups={groups} view={view} ids={tiles.outlines} target={target} />
+        <CanvasTiles {...tiles} view={view} />
+      </Layer>
+      <SnapGuides marks={tiles.snap.marks} view={view} />
+      <Marquee state={marquee} view={view} />
+    </>
   );
-  const view = useSpace((s) => s.view),
-    selected = useSpace((s) => s.selected),
-    multi = useSpace((s) => s.multi),
-    fading = useSpace((s) => s.fading);
-  const id = scene.work.id,
-    tile = scene.items.find((t) => t.id === selected && t.kind !== 'group'),
-    surface = useSurface(id);
-  const panHeld = useInputs(isPanHeld),
-    commentBinding = useInputs((s) => s.bindings.comment[0]);
-  const { show } = usePen(),
-    pen = usePenGesture(id, tile),
-    { size, stage } = surface;
-  const showNotes = useAgentView((s) => s.hiddenWork !== id),
-    [operating, setOperating] = useState<string | string[] | null>(null);
-  usePresence(id, scene.items, operating, pen.drawingId);
+}
+function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string | string[] | null) => void) {
+  const id = scene.work.id;
+  const selected = useSpace((s) => s.selected),
+    multi = useSpace((s) => s.multi);
+  const { show } = usePen();
+  const showNotes = useAgentView((s) => s.hiddenWork !== id);
   const [preview, setPreview] = useState<{ id: string; opacity: number } | null>(null);
   const [noteMeasurements, setNoteMeasurements] = useState<NoteMeasurements>(() => new Map());
   const measureNote = useCallback<NoteMeasure>((id, key, height) => {
@@ -142,7 +154,11 @@ function Surface({ scene }: { scene: Scene }) {
   const arranged = useArrangePreview(id);
   const position = (t: Tile) => (positions.has(t.id) ? { ...t, ...positions.get(t.id)! } : (arranged?.(t) ?? t));
   const hasPreview = positions.size > 0 || !!arranged;
-  const rendered = hasPreview ? { ...drawing, tiles: drawing.tiles.map(position) } : drawing;
+  const rendered = useMemo(() => {
+    if (!hasPreview) return drawing;
+    const tiles = drawing.tiles.map(position);
+    return tiles.some((t, i) => t !== drawing.tiles[i]) ? { ...drawing, tiles } : drawing;
+  }, [drawing, positions, arranged]);
   const tree = useMemo(() => itemTree(scene.items), [scene.items]);
   const ids = useMemo(() => {
     const select = selected ? [selected] : multi;
@@ -154,9 +170,30 @@ function Surface({ scene }: { scene: Scene }) {
     return outlines;
   }, [tree, selected, multi]);
   const groups = hasPreview ? drawing.groups.map(position) : drawing.groups;
+  const selection = multi.flatMap((id) => {
+    const item = tree.index.get(id);
+    return item ? [position(item)] : [];
+  });
+  return { drawing, rendered, groups, ids, selection, selected, target, snap, movement, measureNote, setPreview };
+}
+function Surface({ scene }: { scene: Scene }) {
+  const id = scene.work.id,
+    surface = useSurface(id),
+    { size, stage } = surface;
+  const [operating, setOperating] = useState<string | string[] | null>(null);
+  const { drawing, rendered, groups, ids, selection, selected, target, snap, movement, measureNote, setPreview } =
+    useSurfaceDrawing(scene, size, setOperating);
+  const tile = scene.items.find((t) => t.id === selected && t.kind !== 'group'),
+    pen = usePenGesture(id, tile);
+  usePresence(id, scene.items, operating, pen.drawingId, rendered.tiles, groups, size);
+  const setting = useBackgroundDraft((s) => (s.draft?.id === id ? s.draft.setting : scene.work.background_json));
+  const panHeld = useInputs(isPanHeld),
+    commentBinding = useInputs((s) => s.bindings.comment[0]);
+  const fading = useSpace((s) => s.fading);
   const list = useThreadList();
   const [media] = useState(() => new MediaSession());
-  const closeMedia = () => media.closePage();
+  useEffect(() => (stage.current ? bindCanvasWheel(stage.current) : undefined), [stage]);
+  const closeMedia = useCallback(() => media.closePage(), [media]);
   const pointer = useCanvasPointer(id, drawing.tiles, surface, list.show, closeMedia, drawing.groups);
   return (
     <MediaContext.Provider value={media}>
@@ -193,32 +230,27 @@ function Surface({ scene }: { scene: Scene }) {
         }}
         onDrop={surface.drop}
       >
-        <DotGrid view={view} setting={setting} />
-        <Stage {...size} ref={stage} onWheel={wheel}>
-          <Layer>
-            <CanvasGroupFrames {...{ groups, view, ids, target }} />
-            <CanvasTiles
-              {...{ id, view, size, selected, snap, movement, measureNote }}
-              drawing={rendered}
-              outlines={ids}
-              operating={setOperating}
-              draft={pen.draft}
-              inking={!!pen.active}
-            />
-          </Layer>
-          <SnapGuides marks={snap.marks} view={view} />
-          <Marquee area={pointer.marquee} view={view} />
+        <AtView>{(view) => <DotGrid view={view} setting={setting} />}</AtView>
+        <Stage {...size} ref={stage}>
+          <Artwork
+            {...{ id, size, selected, snap, movement, measureNote, groups, target }}
+            marquee={pointer.marquee}
+            drawing={rendered}
+            outlines={ids}
+            operating={setOperating}
+            draft={pen.draft}
+            inking={!!pen.active}
+          />
         </Stage>
-        <GroupNames groups={groups} {...{ scene, view, size, movement, closeMedia, ids }} />
-        <SelectionToolbar
-          scene={scene}
-          view={view}
-          items={multi.flatMap((id) => {
-            const item = tree.index.get(id);
-            return item ? [position(item)] : [];
-          })}
-        />
-        <MediaOverlay {...{ id, view, selected }} tiles={rendered.tiles} session={media} />
+        <AtView>
+          {(view) => (
+            <>
+              <GroupNames groups={groups} {...{ scene, view, size, movement, closeMedia, ids }} />
+              <SelectionToolbar scene={scene} view={view} items={selection} />
+              <MediaOverlay {...{ id, view, selected }} tiles={rendered.tiles} session={media} />
+            </>
+          )}
+        </AtView>
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>
           把圖片拖進來{commentBinding && `，或${label(commentBinding)}跟 agent 說話`}
         </span>
@@ -231,9 +263,7 @@ function Surface({ scene }: { scene: Scene }) {
         size={size}
         preview={setPreview}
       />
-      <TextInput pen={pen} t={tile} view={view} />
-      <Overlays scene={scene} drawing={rendered} t={tile} view={view} size={size} />
-      <PermissionAlert scene={scene} view={view} size={size} />
+      <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />
     </MediaContext.Provider>
   );
 }

@@ -1,16 +1,20 @@
 import { z } from 'zod';
 import { THUMB_SIZES } from '../constants.js';
 import { id, label, sha } from '../schemas/common.js';
-import { itemSchema, versionSchema } from '../schemas/item.js';
+import { isMarkdownFile } from '../media.js';
+import { itemSchema, newVersionSchema, versionSchema } from '../schemas/item.js';
 import { workSchema } from '../schemas/work.js';
 import { endpoint, idRequest, itemPath, itemRequest, okResponse } from './base.js';
 
-const bytes = z.instanceof(Uint8Array).refine((b) => b.byteLength > 0);
+const binary = z.instanceof(Uint8Array);
+const bytes = binary.refine((b) => b.byteLength > 0);
 // Binary requests are validated after multipart decoding; Buffer extends Uint8Array.
 const file = z.strictObject({
   kind: z.literal('file'),
-  bytes,
+  bytes: binary,
   mime: label,
+  x: itemSchema.shape.x.optional(),
+  y: itemSchema.shape.y.optional(),
   name: label,
   source_version_id: id.optional(),
   at_sec: z.number().nonnegative().optional(),
@@ -23,13 +27,16 @@ export const multipartMediaFields = z.discriminatedUnion('kind', [
   file.omit({ bytes: true }),
   clipboard.omit({ bytes: true }),
 ]);
-const upload = z.discriminatedUnion('kind', [
-  file,
-  clipboard,
-  z.strictObject({ kind: z.literal('url'), url: z.httpUrl() }),
-]);
+const upload = z
+  .discriminatedUnion('kind', [file, clipboard, z.strictObject({ kind: z.literal('url'), url: z.httpUrl() })])
+  .refine(
+    (body) =>
+      body.kind === 'url' ||
+      body.bytes.byteLength > 0 ||
+      isMarkdownFile(body.kind === 'file' ? body.name : '', body.mime),
+    '上傳內容不能為空',
+  );
 const mediaResult = z.strictObject({ item: itemSchema, version: versionSchema });
-const newVersion = versionSchema.omit({ id: true, item_id: true, num: true, created_by: true, created_at: true });
 const versionsPath = `${itemPath}/versions` as const;
 const versionList = z
   .array(versionSchema)
@@ -40,7 +47,8 @@ const versionList = z
 const thumbSize = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]).pipe(z.literal(THUMB_SIZES));
 const blobParams = idRequest.shape.params.extend({ sha });
 export const mediaEndpoints = {
-  downloadItem: endpoint('GET', `${itemPath}/download`, itemRequest, bytes),
+  // Content type is determined by the stored version; an empty Markdown original is a valid download.
+  downloadItem: endpoint('GET', `${itemPath}/download`, itemRequest, binary),
   revealItem: endpoint('POST', `${itemPath}/reveal`, itemRequest, okResponse),
   upload: endpoint('POST', '/api/works/:id/upload', idRequest.extend({ body: upload }), mediaResult),
   putPoster: endpoint(
@@ -50,7 +58,7 @@ export const mediaEndpoints = {
     versionSchema,
   ),
   listVersions: endpoint('GET', versionsPath, itemRequest, versionList),
-  createVersion: endpoint('POST', versionsPath, itemRequest.extend({ body: newVersion }), versionSchema),
+  createVersion: endpoint('POST', versionsPath, itemRequest.extend({ body: newVersionSchema }), versionSchema),
   putBackground: endpoint('PUT', '/api/works/:id/background', idRequest.extend({ body: bytes }), workSchema),
   putCover: endpoint('PUT', '/api/works/:id/cover', idRequest.extend({ body: bytes }), okResponse),
   getCover: endpoint('GET', '/api/works/:id/cover', idRequest, bytes),

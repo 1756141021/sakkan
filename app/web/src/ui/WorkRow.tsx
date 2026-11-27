@@ -1,3 +1,4 @@
+import { traceKey } from '../input/trace';
 import { useEffect, useRef, type MouseEvent } from 'react';
 import type { WorkSummary } from '@sakkan/shared';
 import { gridStyle } from './gridStyle';
@@ -41,7 +42,10 @@ export function NameInput({ name, finish }: { name: string; finish: (name: strin
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) end(e.currentTarget.value);
-        if (e.key === 'Escape') end(null);
+        if (e.key === 'Escape') {
+          end(null);
+          traceKey('escape', e.nativeEvent)?.();
+        }
       }}
     />
   );

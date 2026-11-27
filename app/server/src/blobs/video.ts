@@ -37,10 +37,31 @@ function boxDuration(data: Buffer, offset: number) {
   }
   return 0;
 }
+function trackDimensions(read: Read, start: number, end: number) {
+  // Both tkhd versions end with a 3x3 transform followed by two 16.16 dimensions.
+  const length = Math.min(end - start, 44);
+  if (length < 8) return;
+  const tail = read(end - length, length);
+  if (tail.length !== length) invalid();
+  const w = tail.readUInt32BE(length - 8) / 65536,
+    h = tail.readUInt32BE(length - 4) / 65536;
+  const width = Math.round(w),
+    height = Math.round(h);
+  if (!width || !height) return;
+  if (length === 44) {
+    // The linear part of the affine matrix maps the track's axes. Translation moves the
+    // picture without changing its extent; quarter turns swap the pixel axes.
+    const magnitude = (offset: number) => Math.abs(tail.readInt32BE(offset) / 65536);
+    const dw = Math.round(magnitude(0) * w + magnitude(12) * h);
+    const dh = Math.round(magnitude(4) * w + magnitude(16) * h);
+    if (dw > 0 && dh > 0 && (dw !== width || dh !== height))
+      return { width, height, displaySize: { width: dw, height: dh } };
+  }
+  return { width, height };
+}
 export function mp4Metadata(read: Read, size: number) {
-  let width = 0,
-    height = 0,
-    scale = 0,
+  let dimensions: ReturnType<typeof trackDimensions>;
+  let scale = 0,
     duration = 0;
   let fragments: { start: number; end: number } | undefined;
   for (const box of boxes(read, 0, size))
@@ -55,29 +76,23 @@ export function mp4Metadata(read: Read, size: number) {
           }
         }
         if (b.type === 'mvex') fragments = b;
-        if (!width && b.type === 'trak')
+        if (!dimensions && b.type === 'trak')
           for (const track of boxes(read, b.start, b.end))
-            if (track.type === 'tkhd' && track.end - track.start >= 8) {
-              const dims = read(track.end - 8, 8);
-              const w = dims.readUInt32BE() / 65536,
-                h = dims.readUInt32BE(4) / 65536;
-              if (w && h) {
-                width = Math.round(w);
-                height = Math.round(h);
-                break;
-              }
+            if (track.type === 'tkhd') {
+              dimensions = trackDimensions(read, track.start, track.end);
+              if (dimensions) break;
             }
       }
       break;
     }
-  if (!width || !height) invalid();
+  if (!dimensions) invalid();
   if (!duration && scale && fragments)
     for (const entry of boxes(read, fragments.start, fragments.end))
       if (entry.type === 'mehd') {
         duration = boxDuration(read(entry.start, Math.min(12, entry.end - entry.start)), 4);
         break;
       }
-  return { mime: 'video/mp4', width, height, media_json: { duration_sec: durationOrUnknown(duration / scale) } };
+  return { mime: 'video/mp4', ...dimensions, media_json: { duration_sec: durationOrUnknown(duration / scale) } };
 }
 function vint(data: Buffer, p: number, id = false) {
   let marker = 128,

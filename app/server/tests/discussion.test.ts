@@ -5,7 +5,9 @@ import { ulid } from 'ulid';
 import { rest, type CanvasEvent } from '@sakkan/shared';
 import { test, host } from './fixture.js';
 import { replay } from '../src/db/events.js';
-import { conversation } from './discussion-fixture.js';
+import { conversation, screenshot } from './discussion-fixture.js';
+import { agentReply } from '../src/db/discussion.js';
+import { claimMessages } from '../src/db/feedback.js';
 import { dropThreadAnchors } from './migration-fixture.js';
 
 test('merges a session into one thread, moves its anchor and keeps the first title', async ({ f }) => {
@@ -53,6 +55,55 @@ test('merges a session into one thread, moves its anchor and keeps the first tit
     archived_items: [],
     permissions: [],
   });
+});
+
+test('D16: a manual retry reuses the original text, selections and anchor, once per interrupted input', async ({
+  f,
+}) => {
+  const { id, agent, body } = await conversation(f);
+  const h = f.works.get(id),
+    actor = `agent:${agent.id}` as const;
+  const text = '  原來的縮排\n\n';
+  const original = await f.success(
+    'createMessage',
+    { id },
+    {
+      ...body,
+      text,
+      selections: [
+        { kind: 'area', world_rect_json: { x: 4, y: 8, w: 3, h: 2 }, images: [], screenshot: await screenshot() },
+      ],
+    },
+  );
+  const params = { id, message_id: original.message.id };
+  const threadParams = { id, thread_id: original.thread.id };
+  expect((await f.call('retryMessage', params)).statusCode).toBe(409);
+  claimMessages(h, actor, [params.message_id]);
+  agentReply(h, `subagent:${agent.id}:Sakkan`, original.thread.id, '這一輪中斷', { interrupted: params.message_id });
+  const changed = await f.success('patchThread', threadParams, { anchor_x: 999, anchor_y: 888 });
+  expect((await f.success('getThread', threadParams)).messages[0]).toMatchObject({
+    can_retry: true,
+    message: { status: 'claimed' },
+  });
+  const [retry, repeated] = await Promise.all([f.success('retryMessage', params), f.success('retryMessage', params)]);
+  expect(retry).toEqual(repeated);
+  expect(retry).toMatchObject({ role: 'user', text, status: 'queued', claimed_at: null });
+  expect(retry.id).not.toBe(params.message_id);
+  h.close();
+  const detail = await f.success('getThread', threadParams);
+  expect(detail.thread).toMatchObject({ anchor_x: changed.anchor_x, anchor_y: changed.anchor_y });
+  expect(detail.messages).toHaveLength(3);
+  expect(detail.messages[0]).not.toHaveProperty('can_retry');
+  expect(detail.messages[0].message.status).toBe('claimed');
+  expect(detail.messages[2].selections).toEqual(
+    original.selections.map((s) => ({ ...s, id: expect.any(String), message_id: retry.id })),
+  );
+  const anchor = (m: string) =>
+    h.db
+      .prepare('SELECT anchor_x,anchor_y,anchor_item_id,anchor_u,anchor_v FROM message_anchors WHERE message_id=?')
+      .get(m);
+  expect(anchor(retry.id)).toEqual(anchor(original.message.id));
+  expect(anchor(retry.id)).toMatchObject({ anchor_x: body.anchor_x, anchor_y: body.anchor_y });
 });
 
 test('migrates existing claims and their replayed events with null timestamps', async ({ f }) => {
@@ -152,6 +203,6 @@ test('waiting, working and replied snapshots; agent bearer only, ordinary routes
   expect(detail.thread.unread).toBe(true);
   expect(detail.messages[1]).toEqual({ message, selections: [] });
   expect((await f.success('listWorks'))[0].unread_count).toBe(1);
-  expect((await f.success('patchThread', params, { unread: false })).unread).toBe(false);
+  expect((await f.success('patchThread', params, { unread: false, seen_reply_id: message.id })).unread).toBe(false);
   expect((await f.success('listWorks'))[0].unread_count).toBe(0);
 });

@@ -9,12 +9,9 @@ export const titleOf = (t: Pick<Item, 'kind' | 'data_json'>) =>
 
 type Rect = Selection['world_rect_json'];
 type ImageRect = Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>;
-const corners = (w: number, h: number) => [
-  [0, 0],
-  [w, 0],
-  [w, h],
-  [0, h],
-];
+function corners<T>(w: number, h: number, project: (x: number, y: number) => T): [T, T, T, T] {
+  return [project(0, 0), project(w, 0), project(w, h), project(0, h)];
+}
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
 function extent(points: number[][]): Rect {
@@ -46,7 +43,7 @@ export function itemToWorld(image: ImageRect, point: { u: number; v: number }) {
   return { x: image.x + c * x - s * y, y: image.y + s * x + c * y };
 }
 function worldCorners(image: ImageRect) {
-  return corners(1, 1).map(([u, v]) => {
+  return corners(1, 1, (u, v) => {
     const { x, y } = itemToWorld(image, { u, v });
     return [x, y];
   });
@@ -77,7 +74,9 @@ export function intersection(image: ImageRect, area: Rect) {
     const { u, v } = worldToItem(image, { x, y })!;
     return [u, v];
   };
-  const local = corners(area.w, area.h).map(([dx, dy]) => normalize([area.x + dx, area.y + dy]));
+  // Keep the four screenshot corners (even outside the card). The clipped AABB is for media crops only.
+  const areaCorners = corners(area.w, area.h, (dx, dy) => worldToItem(image, { x: area.x + dx, y: area.y + dy })!);
+  const local = areaCorners.map(({ u, v }) => [u, v]);
   const left = Math.min(...local.map(([x]) => x)),
     right = Math.max(...local.map(([x]) => x));
   const top = Math.min(...local.map(([, y]) => y)),
@@ -100,6 +99,7 @@ export function intersection(image: ImageRect, area: Rect) {
   if (whole)
     return {
       outer,
+      areaCorners,
       world: outer,
       whole,
       clipped: { x: 0, y: 0, w: 1, h: 1 },
@@ -107,9 +107,9 @@ export function intersection(image: ImageRect, area: Rect) {
     };
   if (contained) {
     const norm = extent(local.map((p) => p.map(clamp)));
-    return { outer, world: area, whole, norm, clipped: norm };
+    return { outer, areaCorners, world: area, whole, norm, clipped: norm };
   }
-  let polygon = world;
+  let polygon: number[][] = world;
   for (const [axis, edge, sign] of [
     [0, area.x, 1],
     [0, area.x + area.w, -1],
@@ -121,5 +121,5 @@ export function intersection(image: ImageRect, area: Rect) {
   const clipped = extent(polygon.map((p) => normalize(p).map(clamp))),
     region = extent(polygon);
   if (region.w <= 0 || region.h <= 0 || clipped.w <= 0 || clipped.h <= 0) return null;
-  return { outer, world: region, whole, norm: null, clipped };
+  return { outer, areaCorners, world: region, whole, norm: null, clipped };
 }

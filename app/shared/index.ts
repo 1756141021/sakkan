@@ -15,4 +15,5 @@ export * from './schemas/history.js';
 export * from './schemas/inputs.js';
 export * from './events.js';
 export { multipartMediaFields } from './rest/media.js';
+export { mergeSettings } from './rest/canvas.js';
 export * from './rest/index.js';

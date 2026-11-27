@@ -24,7 +24,7 @@ export function setMarkdownHeight(h: WorkHandle, id: string, height: number) {
     notify({ type: 'version.updated', payload: { ...version, height } });
     const item = getItem(db, h.id, version.item_id);
     const ratio = item.h / item.w;
-    if (!item.archived_at && item.current_version_id === id && Math.abs(ratio / (previous / width) - 1) <= 1e-6) {
+    if (item.current_version_id === id && Math.abs(ratio / (previous / width) - 1) <= 1e-6) {
       const frames = new GroupFrames(h);
       apply(h, item, { h: (height * item.w) / width }, notify, frames);
       frames.refresh((group, changes) => apply(h, group, changes, notify));

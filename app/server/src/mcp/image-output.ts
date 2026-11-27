@@ -56,6 +56,7 @@ export async function viewImage(
   const file = fileRecord(h, String(row.blob_sha));
   const meta = row.media_json ? JSON.parse(String(row.media_json)) : null,
     kind = mediaKind(item, { mime: file.mime, media_json: meta });
+  const annotate = annotations ? item.id : undefined;
   const caption = {
     item_id: itemId,
     version: row.num,
@@ -66,13 +67,10 @@ export async function viewImage(
   if (kind === 'video' || kind === 'html' || kind === 'markdown')
     return {
       content: row.poster_sha
-        ? [text(caption), await imageContent(h, fileRecord(h, String(row.poster_sha)), maxSize, region)]
+        ? [text(caption), await imageContent(h, fileRecord(h, String(row.poster_sha)), maxSize, region, annotate)]
         : [text({ ...caption, note: '尚無預覽圖' })],
     };
   return {
-    content: [
-      text(caption),
-      await imageContent(h, file, maxSize, region, annotations ? item.id : undefined, String(row.id), kind === 'svg'),
-    ],
+    content: [text(caption), await imageContent(h, file, maxSize, region, annotate, String(row.id), kind === 'svg')],
   };
 }

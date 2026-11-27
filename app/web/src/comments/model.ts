@@ -16,7 +16,6 @@ export type Size = { width: number; height: number };
 export const remainingText = (current: string, sent: string) =>
   current.startsWith(sent) ? current.slice(sent.length) : current;
 export const deletedMark = (m: Mark, items: Tile[]) => !!m.item_id && !items.some((t) => t.id === m.item_id);
-export const agentNames = { 'claude-code': 'Claude Code', pi: 'pi' };
 export const screen = (p: Point, v: View) => ({ x: v.x + p.x * v.scale, y: v.y + p.y * v.scale });
 export const screenRect = (r: Rect, v: View): Rect => ({ ...screen(r, v), w: r.w * v.scale, h: r.h * v.scale });
 export function box(a: Point, b: Point): Rect {

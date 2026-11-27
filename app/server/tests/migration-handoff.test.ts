@@ -2,8 +2,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, vi } from 'vitest';
-import { AGENT_KINDS } from '@sakkan/shared';
+import { AGENT_INFO, AGENT_KINDS } from '@sakkan/shared';
 import { adapters } from '../src/agents/registry.js';
+import * as hooks from '../src/agents/hook-client.js';
 import registerSakkan from '../src/agents/pi-extension.js';
 import type { BridgeConfig } from '../src/agents/terminal-files.js';
 import { createServer } from '../src/http/app.js';
@@ -12,7 +13,7 @@ import { programRoot } from '../src/works/paths.js';
 import { conversation, uploadImage } from './discussion-fixture.js';
 import { test, host } from './fixture.js';
 
-for (const kind of AGENT_KINDS) {
+for (const kind of AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
   test(`regenerates terminal handoff files for ${kind} after migrating a legacy work`, async ({ f }) => {
     const { id, agent, session } = await conversation(f, kind);
     const image = await uploadImage(f, id, 'reference.png');
@@ -54,7 +55,7 @@ for (const kind of AGENT_KINDS) {
       });
       expect(response.statusCode).toBe(200);
       const { command } = response.json();
-      const directory = join(env.platform, 'agents', agent.id);
+      const directory = join(env.platform, 'agents', agent.id, id);
       const tokenPath = join(env.platform, 'token');
       expect(command).toContain(directory);
       expect(command).not.toMatch(/ParallelWorks|\.parallel/);
@@ -81,8 +82,28 @@ for (const kind of AGENT_KINDS) {
         const config: BridgeConfig = JSON.parse(source.match(/sakkan\(pi, (\{.*\})\)/)![1]);
         expect(config).toMatchObject({ tokenPath, work: id, agent: agent.id });
         const calls: { name: string; url: string }[] = [];
-        registerSakkan({ registerMcpServer: (name, server) => calls.push({ name, url: server.url }) }, config);
-        expect(calls).toEqual([{ name: 'sakkan', url: expect.stringContaining(`/works/${id}/agents/${agent.id}`) }]);
+        type Handler = Parameters<NonNullable<Parameters<typeof registerSakkan>[0]['on']>>[1];
+        const handlers = new Map<string, Handler>();
+        const post = vi.spyOn(hooks, 'postHook').mockResolvedValue({});
+        try {
+          registerSakkan(
+            {
+              registerMcpServer: (name, server) => calls.push({ name, url: server.url }),
+              on: (name, fn) => {
+                handlers.set(name, fn);
+              },
+            },
+            config,
+          );
+          const ctx = {
+            sessionManager: { getSessionId: () => session.id, getSessionFile: () => undefined, getBranch: () => [] },
+          };
+          await handlers.get('session_start')!({}, ctx);
+          expect(calls).toEqual([{ name: 'sakkan', url: expect.stringContaining(`/works/${id}/agents/${agent.id}`) }]);
+          await handlers.get('session_shutdown')!({}, ctx);
+        } finally {
+          post.mockRestore();
+        }
       }
     } finally {
       await app.close();

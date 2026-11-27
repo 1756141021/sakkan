@@ -1,20 +1,31 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ThreadSummary } from '@sakkan/shared';
-import { run, select } from '../api/workspace';
+import { run, select, useSpace } from '../api/workspace';
 import type { Point } from '../canvas/geometry';
 import { usePanTo } from '../canvas/usePanTo';
 import { revealThread } from './collapse';
-import { viewThread } from './state';
+import { nextThreadSelection, viewThread } from './state';
 export function useThreadList() {
   const [at, setAt] = useState<Point | null>(null),
     { pan, cancel } = usePanTo();
+  const owned = useRef<(() => boolean) | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (owned.current?.()) nextThreadSelection();
+    },
+    [],
+  );
   function choose(t: ThreadSummary) {
+    const selected = nextThreadSelection(cancel);
+    owned.current = selected;
+    const current = () => selected() && useSpace.getState().scene?.work.id === t.work_id;
     setAt(null);
     run(async () => {
       const bubble = await revealThread(t);
-      if (!bubble) return;
+      if (!bubble || !current()) return;
       const r = bubble.getBoundingClientRect();
       pan({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, () => {
+        if (!current()) return;
         select(null);
         viewThread(t.id);
       });
@@ -23,7 +34,7 @@ export function useThreadList() {
   return {
     at,
     show: (at: Point) => {
-      cancel();
+      nextThreadSelection();
       setAt(at);
     },
     choose,

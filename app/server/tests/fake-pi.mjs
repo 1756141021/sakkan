@@ -1,4 +1,22 @@
+import { writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+
+const args = process.argv.slice(2);
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+let native = flag('--session') ?? flag('--session-id') ?? 'example.jsonl';
+let entries = [];
+let leaf = null;
+const calls = [];
 const send = (data) => process.stdout.write(JSON.stringify(data) + '\r\n');
+const reportLeaf = () => {
+  if (args.includes('--fixture-transcripts')) writeFileSync(native, JSON.stringify({ type: 'session', leaf }) + '\n');
+  send({
+    type: 'extension_ui_request',
+    method: 'setStatus',
+    statusKey: 'sakkan.nativePosition',
+    statusText: JSON.stringify({ session: native, leafId: leaf }),
+  });
+};
 const response = (id, command, data) => send({ type: 'response', id, command, success: true, data });
 let tail = '';
 let prompt;
@@ -22,8 +40,33 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
   tail = lines.pop();
   for (const line of lines) {
     const cmd = JSON.parse(line);
-    if (cmd.type === 'get_state')
-      response(cmd.id, cmd.type, { sessionFile: 'example.jsonl', model, thinkingLevel: effort });
+    calls.push({
+      type: cmd.type,
+      ...(cmd.since && { since: cmd.since }),
+      ...(cmd.entryId && { entryId: cmd.entryId }),
+    });
+    if (cmd.type === 'get_state') response(cmd.id, cmd.type, { sessionFile: native, model, thinkingLevel: effort });
+    if (cmd.type === 'get_entries') {
+      if (cmd.since === 'missing')
+        send({ type: 'response', id: cmd.id, success: false, error: 'Entry not found: missing' });
+      else if (cmd.since === 'tip') response(cmd.id, cmd.type, { entries: [], leafId: cmd.since });
+      else if (cmd.since)
+        response(cmd.id, cmd.type, {
+          leafId: 'new-answer',
+          entries: [
+            { id: 'other-branch', parentId: cmd.since, type: 'message', message: { role: 'user' } },
+            { id: 'new-prompt', parentId: cmd.since, type: 'message', message: { role: 'user' } },
+            { id: 'new-answer', parentId: 'new-prompt', type: 'message', message: { role: 'assistant' } },
+          ],
+        });
+      else response(cmd.id, cmd.type, { entries, leafId: leaf });
+    }
+    if (cmd.type === 'fork' || cmd.type === 'clone') {
+      native = `${randomUUID()}.jsonl`;
+      leaf = cmd.type === 'fork' ? 'forked-leaf' : 'cloned-leaf';
+      reportLeaf();
+      response(cmd.id, cmd.type, { cancelled: false });
+    }
     if (cmd.type === 'get_available_models') response(cmd.id, cmd.type, { models });
     if (cmd.type === 'set_model') {
       changes.push(cmd.type);
@@ -68,10 +111,15 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       send({ type: 'auto_retry_start' });
       setTimeout(() => {
         send({ type: 'auto_retry_end', success: true });
+        const position = randomUUID();
+        entries.push({ type: 'message', id: position, parentId: leaf, message: { role: 'assistant' } });
+        leaf = position;
+        reportLeaf();
         message(
           JSON.stringify({
+            ...(cmd.message.includes('copy-fixture') && { position, calls }),
             images: cmd.images,
-            args: process.argv.slice(2),
+            args,
             text: cmd.message,
             model: `${model.provider}/${model.id}`,
             effort,

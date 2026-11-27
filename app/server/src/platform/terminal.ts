@@ -23,8 +23,8 @@ export function terminalCommand(
   const q = (s: string) => quote(s, win);
   const file = (name: string) => q((win ? win32 : posix).join(ref.directory, name));
   if (!ref.nativeSessionId) throw Error('缺少對話 ID');
-  const cd = win ? 'Set-Location -LiteralPath' : 'cd';
-  return `${cd} ${q(ref.cwd)} && ${args(q(ref.nativeSessionId), file, q)}`;
+  const command = args(q(ref.nativeSessionId), file, q);
+  return win ? `Set-Location -LiteralPath ${q(ref.cwd)}; if ($?) { ${command} }` : `cd ${q(ref.cwd)} && ${command}`;
 }
 export function terminalOption(flag: string, value: string | null | undefined, q: (value: string) => string) {
   return value ? ` ${flag} ${q(value)}` : '';

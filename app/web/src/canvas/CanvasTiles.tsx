@@ -1,7 +1,8 @@
+import { memo, useRef, type ComponentProps, type ReactElement } from 'react';
 import { Group } from 'react-konva';
 import { intersection, type StrokeData } from '@sakkan/shared';
 import type { Drawing } from './pen/drawing';
-import { visible, type View } from './geometry';
+import { resolution, visible, type View } from './geometry';
 import { NoteLinks } from './AgentNote';
 import { animationSlots } from './media/animated';
 import { mediaKey, tileMedia, useMediaSession } from './media/session';
@@ -26,10 +27,21 @@ interface Props {
   inking: boolean;
   measureNote: NoteMeasure;
 }
-export function CanvasTiles(props: Props) {
+export const CanvasTiles = memo(function CanvasTiles(props: Props) {
   const session = useMediaSession();
   return session && <Tiles {...props} session={session} />;
+});
+type TileProps = ComponentProps<typeof TileNode>;
+type TileElement = { props: TileProps; element: ReactElement };
+
+function sameProps(a: TileProps, b: TileProps) {
+  for (const key in b) {
+    const field = key as keyof TileProps;
+    if (a[field] !== b[field]) return false;
+  }
+  return true;
 }
+
 function Tiles({
   id,
   view,
@@ -47,6 +59,7 @@ function Tiles({
 }: Props & { session: NonNullable<ReturnType<typeof useMediaSession>> }) {
   const density = useNoteDensity(view.scale);
   const page = useStore(session.state, (s) => s.page?.key);
+  const flash = useStore(session.state, (s) => s.flash);
   const onscreen = (t: (typeof drawing.tiles)[number]) => visible(t, view, size.width, size.height, 0);
   const animated = new Set(
     animationSlots(
@@ -65,40 +78,56 @@ function Tiles({
     w: size.width / view.scale,
     h: size.height / view.scale,
   };
+  const dpr = devicePixelRatio;
+  const rasterScale = 2 ** Math.ceil(Math.log2(view.scale * 4)) / 4;
+  const previous = useRef(new Map<string, TileElement>());
+  const elements = new Map<string, TileElement>();
+  const children = [];
+  const margin = view.scale <= 0.25 ? 220 : 50;
+  for (const t of drawing.tiles) {
+    const activePage = !!page && page === mediaKey(t);
+    if (!activePage && !visible(t, view, size.width, size.height, margin)) continue;
+    const focused = t.id === selected;
+    const badges = drawing.badges.get(t.id);
+    const kind = tileMedia(t);
+    // Only screen-sized controls and live media need the exact zoom on every wheel tick.
+    // Ordinary pictures change when their raster size bucket or thumbnail URL changes.
+    const scale = focused || badges || kind !== 'image' ? view.scale : rasterScale;
+    const props: TileProps = {
+      t,
+      id,
+      scale,
+      quality: resolution(t.w, view.scale, dpr, focused),
+      density: t.kind === 'note' ? density : undefined,
+      measure: t.kind === 'note' ? measureNote : undefined,
+      selected: focused,
+      outlined: outlines.has(t.id),
+      movement,
+      agents: drawing.agents,
+      operating,
+      snap,
+      badges,
+      activePage,
+      flash: flash === t.id,
+      mediaVisible: kind !== 'image' && onscreen(t),
+      animateMedia: animated.has(t.id),
+      selectedMark: badges?.some((m) => m.id === selected),
+      onScreen: !!badges && !!intersection(t, rect),
+      strokes: drawing.strokes.get(t.id),
+      layers: drawing.stacks.get(t.id),
+      draft: focused && inking ? draft : undefined,
+      inking: focused && inking,
+    };
+    const old = previous.current.get(t.id);
+    const next = old && sameProps(old.props, props) ? old : { props, element: <TileNode key={t.id} {...props} /> };
+    elements.set(t.id, next);
+    children.push(next.element);
+  }
+  previous.current = elements;
   return (
     <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
       <NoteLinks tiles={drawing.tiles} agents={drawing.agents} />
-      {drawing.tiles
-        .filter((t) => page === mediaKey(t) || visible(t, view, size.width, size.height))
-        .map((t) => {
-          const focused = t.id === selected,
-            badges = drawing.badges.get(t.id);
-          return (
-            <TileNode
-              key={t.id}
-              t={t}
-              id={id}
-              scale={view.scale}
-              density={t.kind === 'note' ? density : undefined}
-              measure={t.kind === 'note' ? measureNote : undefined}
-              selected={focused}
-              outlined={outlines.has(t.id)}
-              movement={movement}
-              agents={drawing.agents}
-              operating={operating}
-              snap={snap}
-              badges={badges}
-              mediaVisible={onscreen(t)}
-              animateMedia={animated.has(t.id)}
-              selectedMark={badges?.some((m) => m.id === selected)}
-              onScreen={!!badges && !!intersection(t, rect)}
-              strokes={drawing.strokes.get(t.id)}
-              layers={drawing.stacks.get(t.id)}
-              draft={focused && inking ? draft : undefined}
-              inking={focused && inking}
-            />
-          );
-        })}
+      {children}
     </Group>
   );
 }

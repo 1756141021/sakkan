@@ -18,7 +18,13 @@ export class ModelCache {
     const entry: Entry = {
       expires: Infinity,
       pending: Promise.resolve()
-        .then(async () => (await live?.()) ?? adapter.listModels({ cwd: dirname(h.root) }))
+        .then(async () => {
+          const active = await live?.();
+          if (active?.current) return active;
+          const independent = await adapter.listModels({ cwd: dirname(h.root) });
+          // A resumed session may know its model options but not the user's default.
+          return active ? { ...active, current: independent.current } : independent;
+        })
         .then((data) => {
           const catalog = modelCatalogSchema.parse(data);
           entry.expires = Date.now() + ttl;

@@ -19,7 +19,7 @@ export function moveSelection(id: string, items: RequestOf<'moveItems'>['body'][
 }
 export async function deleteSelection(scene: Scene, items = selectionRoots(scene.items, selectedIds())) {
   if (items.length === 1) return remove(scene.work.id, items[0].id);
-  if (!items.length) return;
+  if (!items.length) return '沒有選中東西';
   await commitBatch(
     api('archiveItems', {
       params: { id: scene.work.id },
@@ -30,14 +30,14 @@ export async function deleteSelection(scene: Scene, items = selectionRoots(scene
 }
 export async function createSelectionGroup() {
   const { scene } = useSpace.getState();
-  if (!scene) return;
+  if (!scene) return '沒有開啟作品';
   const ids = selectionRoots(scene.items, selectedIds())
     .filter((t) => t.kind !== 'stroke')
     .map((t) => t.id);
-  if (ids.length < 2) return;
+  if (ids.length < 2) return '沒有選中兩個以上';
   const id = scene.work.id;
   const group = await api('createGroup', { params: { id }, body: { item_ids: ids } });
-  if (useSpace.getState().scene?.work.id !== id) return;
+  if (useSpace.getState().scene?.work.id !== id) return '已切換作品';
   applyItems([group]);
   select(group.id);
   useSpace.setState({ groupEdit: group.id });

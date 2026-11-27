@@ -89,6 +89,8 @@ it('records physical keys and modifiers, ignoring modifier-only strokes and key 
       true,
     );
     r.dispatch('keydown', { code: 'Slash', repeat: true, ctrlKey: true, shiftKey: true });
+    expect(r.emit).not.toHaveBeenCalled();
+    r.dispatch('keyup', { code: 'Slash' });
     expect(r.emit).toHaveBeenCalledExactlyOnceWith(key('Slash', { ctrl: true, shift: true }));
     expect(r.canvas).not.toHaveBeenCalled();
   } finally {

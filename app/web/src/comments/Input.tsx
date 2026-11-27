@@ -1,19 +1,22 @@
 import { useLayoutEffect, useRef } from 'react';
+import { run } from '../api/workspace';
+import { assignedKey } from '../input/match';
+import { traceKey, observeInput, type InputAction } from '../input/trace';
 import { ArrowUp } from 'lucide-react';
 export function CommentInput({
   value,
   onChange,
   onSend,
   placeholder,
-  disabled,
+  disabledReason,
   hint,
   focusKey,
 }: {
   value: string;
   onChange: (text: string) => void;
-  onSend: () => void;
+  onSend: InputAction;
   placeholder: string;
-  disabled: boolean;
+  disabledReason?: string;
   hint?: string;
   focusKey?: unknown;
 }) {
@@ -37,15 +40,28 @@ export function CommentInput({
         aria-label={placeholder}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-            e.preventDefault();
-            if (!disabled && value.trim()) onSend();
+          const event = e.nativeEvent;
+          if (e.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+          const action = assignedKey(event, { fixed: true });
+          if (action !== 'send' && action !== 'newline') return;
+          const result = traceKey(action, event);
+          if (action === 'newline') {
+            result?.();
+            return;
           }
+          e.preventDefault();
+          if (disabledReason || !value.trim()) result?.(disabledReason || '留言是空的');
+          else run(async () => observeInput(onSend, result));
         }}
       />
       <div className="comment-footer">
         <small>{hint}</small>
-        <button className="comment-send" aria-label="送出留言" disabled={disabled || !value.trim()} onClick={onSend}>
+        <button
+          className="comment-send"
+          aria-label="送出留言"
+          disabled={!!disabledReason || !value.trim()}
+          onClick={() => run(async () => onSend())}
+        >
           <ArrowUp size={17} />
         </button>
       </div>

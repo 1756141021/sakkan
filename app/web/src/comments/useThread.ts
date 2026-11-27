@@ -23,8 +23,21 @@ export function useThread(t: ThreadSummary) {
     };
   }, [id, thread_id, revision, t.unread]);
   useEffect(() => {
-    if (t.unread && detail?.thread.id === thread_id && detail.thread.unread && loaded.current === revision)
-      run(() => api('patchThread', { params: { id, thread_id }, body: { unread: false } }));
+    if (
+      !t.unread ||
+      detail?.thread.work_id !== id ||
+      detail.thread.id !== thread_id ||
+      !detail.thread.unread ||
+      loaded.current !== revision
+    )
+      return;
+    // A later user message is not a reply; acknowledge the last agent reply in the rendered detail.
+    for (let i = detail.messages.length - 1; i >= 0; i--) {
+      const { message } = detail.messages[i];
+      if (message.role !== 'agent') continue;
+      run(() => api('patchThread', { params: { id, thread_id }, body: { unread: false, seen_reply_id: message.id } }));
+      break;
+    }
   }, [detail, revision, id, thread_id, t.unread]);
   return detail;
 }

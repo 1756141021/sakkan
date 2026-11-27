@@ -1,7 +1,32 @@
 import { conversation } from './discussion-fixture.js';
 import { dropThreadAnchors } from './migration-fixture.js';
 import type { TestEnv } from './fixture.js';
-import type { Version } from '@sakkan/shared';
+import type { CanvasEvent, Version } from '@sakkan/shared';
+import { onTestFinished } from 'vitest';
+import type { WorkHandle } from '../src/works/catalog.js';
+
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+// Subscribe before the action that emits the event. Vitest supplies the only deadline.
+export function nextWorkEvent<T>(h: WorkHandle, select: (event: CanvasEvent) => T | undefined) {
+  const next = deferred<T>();
+  const unsubscribe = h.observe((event) => {
+    const value = select(event);
+    if (value === undefined) return;
+    unsubscribe();
+    next.resolve(value);
+  });
+  onTestFinished(() => {
+    unsubscribe();
+  });
+  return next.promise;
+}
 export async function scene(f: TestEnv) {
   const context = await conversation(f),
     { id, agent } = context;
@@ -15,7 +40,7 @@ export async function scene(f: TestEnv) {
   };
 }
 export function versionFields(v: Version) {
-  const { id, item_id, created_by, created_at, num, ...fields } = v;
+  const { id, item_id, created_by, created_at, num, poster_sha, ...fields } = v;
   return { ...fields, parent_version_id: id };
 }
 export const dropAgentColumns = `${dropThreadAnchors} DROP TABLE permission_requests;

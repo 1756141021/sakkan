@@ -3,7 +3,7 @@ import { watchNewMark } from '../src/canvas/watchNewMark';
 import { item, uid, work } from '../src/api/fixtures';
 import { select } from '../src/api/workspace';
 import { beginDraft, editDraft, escapeComments, finishDraft, resetComments, useComments } from '../src/comments/state';
-import { reportPresence, operatingIds } from '../src/canvas/usePresence';
+import { reportPresence, operatingIds, visiblePresence } from '../src/canvas/usePresence';
 import { historyTitle, openAgentView, toggleNotes, useAgentView } from '../src/api/agentView';
 const seen = vi.fn();
 afterEach(() => {
@@ -12,6 +12,24 @@ afterEach(() => {
   seen.mockClear();
   resetComments();
   select(null);
+});
+it('077: samples the viewport after pan/zoom even when the viewer is not operating a tile', () => {
+  vi.useFakeTimers();
+  const send = vi.fn(async () => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', send);
+  const id = uid(),
+    near = { ...item(id, 'near'), x: 10, y: 5, w: 10, h: 10, rotation: 0 },
+    distant = { ...near, id: uid(), x: 2010 };
+  let view = { x: 0, y: 0, scale: 1 };
+  const stop = reportPresence(id, [], () => visiblePresence([near, distant], [], view, { width: 200, height: 100 }));
+  const body = () => JSON.parse((send.mock.lastCall as unknown as [string, RequestInit])[1].body as string);
+  expect(body()).toEqual({ item_ids: [], visible_item_ids: [near.id], viewport: { x: 0, y: 0, w: 200, h: 100 } });
+  view = { x: -4000, y: 0, scale: 2 };
+  vi.advanceTimersByTime(2000);
+  expect(body()).toEqual({ item_ids: [], visible_item_ids: [distant.id], viewport: { x: 2000, y: 0, w: 100, h: 50 } });
+  stop?.();
+  vi.advanceTimersByTime(2000);
+  expect(send).toHaveBeenCalledTimes(2);
 });
 it('click mode clears only selected items; switching mode cancels the dwell', () => {
   vi.useFakeTimers();

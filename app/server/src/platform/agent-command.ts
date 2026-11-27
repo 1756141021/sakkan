@@ -13,8 +13,12 @@ function executable(path: string) {
   }
 }
 // Resolve npm's declared bin instead of feeding arguments through cmd.exe.
-function npmBin(shim: string, name: 'claude' | 'pi') {
-  const pkg = name === 'pi' ? '@earendil-works/pi-coding-agent' : '@anthropic-ai/claude-code';
+const npmPackages = new Map([
+  ['claude', '@anthropic-ai/claude-code'],
+  ['pi', '@earendil-works/pi-coding-agent'],
+  ['codex', '@openai/codex'],
+]);
+function npmBin(shim: string, name: string, pkg: string) {
   const root = join(dirname(shim), 'node_modules', pkg);
   try {
     const { bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -24,7 +28,7 @@ function npmBin(shim: string, name: 'claude' | 'pi') {
     /* Non-npm shims are not executed. */
   }
 }
-export function agentCommand(name: 'claude' | 'pi', searchPath = process.env.PATH ?? ''): Command {
+export function agentCommand(name: string, searchPath = process.env.PATH ?? ''): Command {
   const windows = process.platform === 'win32';
   const dirs = [
     ...searchPath
@@ -32,12 +36,14 @@ export function agentCommand(name: 'claude' | 'pi', searchPath = process.env.PAT
       .map((d) => d.replace(/^"(.*)"$/, '$1'))
       .filter(isAbsolute),
     join(homedir(), '.local', 'bin'),
+    ...(windows && name === 'agy' && process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'agy', 'bin')] : []),
   ];
+  const pkg = npmPackages.get(name);
   for (const dir of dirs)
-    for (const suffix of windows ? ['.exe', '.cmd'] : ['']) {
+    for (const suffix of windows ? (pkg ? ['.exe', '.cmd'] : ['.exe']) : ['']) {
       const path = join(dir, name + suffix);
       if (!executable(path)) continue;
-      const entry = suffix === '.cmd' ? npmBin(path, name) : path;
+      const entry = suffix === '.cmd' && pkg ? npmBin(path, name, pkg) : path;
       if (!entry) continue;
       return /\.[cm]?js$/i.test(extname(entry))
         ? { command: process.execPath, args: [entry] }

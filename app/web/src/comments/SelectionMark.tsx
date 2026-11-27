@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { itemToWorld, type Selection } from '@sakkan/shared';
 import type { Tile, View } from '../canvas/geometry';
 import { useTilePosition, type TilePosition } from '../canvas/media/session';
-import { screenRect, type Rect } from './model';
+import { screen, screenRect, type Rect } from './model';
 
 export function MarkBox({
   n,
@@ -57,7 +57,28 @@ export function SelectionMark({
   const norm = selection.norm_rect_json;
   let rect = selection.world_rect_json,
     rotation: number | undefined;
-  if (position && selection.kind === 'element') {
+  if (position && selection.kind === 'area' && selection.context_json?.area_corners) {
+    const points = selection.context_json.area_corners.map((p) => screen(itemToWorld(position, p), view));
+    const origin = points[0];
+    return (
+      <div
+        className="comment-mark history-mark"
+        style={{ left: origin.x, top: origin.y, width: 0, height: 0, border: 0 }}
+      >
+        <svg aria-hidden="true" width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+          <polygon
+            points={points.map((p) => `${p.x - origin.x},${p.y - origin.y}`).join(' ')}
+            fill="var(--accent-fill)"
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+            strokeDasharray="4.5 4.5"
+          />
+        </svg>
+        <b>#{n}</b>
+      </div>
+    );
+  }
+  if (position && selection.kind === 'element' && !selection.context_json?.stroke && tile?.kind !== 'stroke') {
     rect = { x: position.x, y: position.y, w: position.w, h: position.h };
     rotation = position.rotation;
   } else if (position && norm && selection.kind === 'area') {

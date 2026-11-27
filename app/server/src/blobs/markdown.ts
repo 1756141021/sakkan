@@ -97,7 +97,7 @@ export async function stageMarkdown(
   const bundle = await stagePageBundle(work, async (writer) => {
     await writer.add('index.html', Buffer.from(html));
     await writer.add(markdownSource, source);
-    for (const [name, path] of images) await writer.add(name, path);
+    for (const [name, path] of images) await writer.add(name, path, { mergeAliases: true });
   });
   return { bundle, domains: [...domains] };
 }

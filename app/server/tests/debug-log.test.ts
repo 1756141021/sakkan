@@ -1,4 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { AsyncResource } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +11,9 @@ import type { InjectOptions } from 'fastify';
 import { rest, type RequestOf } from '@sakkan/shared';
 import { chromium } from 'playwright-core';
 import { DebugLog } from '../src/debug-log.js';
-import { claudeAdapter } from '../src/agents/claude.js';
+import { adapters } from '../src/agents/registry.js';
+import { claudePermission } from '../src/agents/claude-permission.js';
+import type { AgentAdapter } from '../src/agents/adapter.js';
 import { launchLocalChrome } from '../src/platform/chrome.js';
 import { createServer } from '../src/http/app.js';
 import { startup } from '../src/startup.js';
@@ -17,12 +21,41 @@ import { environment } from '../src/works/environment.js';
 import { piAdapter } from '../src/agents/pi.js';
 import { openBrowser } from '../src/platform/open-browser.js';
 import { agentMcpPath } from '../src/mcp/route.js';
+import { threadDetail } from '../src/db/discussion.js';
 import { host } from './fixture.js';
 import { png } from './discussion-fixture.js';
+import { nextWorkEvent } from './agent-fixture.js';
 import { ulid } from 'ulid';
 
 const fakePi = fileURLToPath(new URL('./fake-pi.mjs', import.meta.url));
-const fakeClaude = fileURLToPath(new URL('./fake-claude.mjs', import.meta.url));
+const fakeClaude: AgentAdapter = {
+  ...adapters['claude-code'],
+  async open(ctx) {
+    const nativeSessionId = ctx.nativeSessionId ?? randomUUID();
+    ctx.onSessionId(nativeSessionId);
+    return {
+      nativeSessionId,
+      async run() {
+        const result = await claudePermission(ctx.ask)(
+          'Write',
+          {},
+          {
+            signal: new AbortController().signal,
+            requestId: 'fake-request',
+            toolUseID: 'fake-tool',
+          },
+        );
+        if (!result) throw new Error('Expected a Claude permission decision');
+        return { ok: true, text: result.behavior };
+      },
+      async applyModel() {},
+      async interrupt() {},
+      async close() {
+        ctx.onExit();
+      },
+    };
+  },
+};
 const report = { method: 'POST', url: '/api/debug-log', payload: { source: 'error', message: '網頁崩潰' } } as const;
 const test = base.extend<{ dir: string }>({
   dir: async ({}, use) => {
@@ -53,7 +86,7 @@ async function fixture(
   const server = await createServer(env, {
     debug,
     dev: true,
-    adapters: { pi, 'claude-code': claudeAdapter(() => fakeClaude) },
+    adapters: { ...adapters, pi, 'claude-code': fakeClaude },
   });
   const { app, loginPath } = server;
   prepare?.(app);
@@ -279,16 +312,31 @@ test('agent and 指令 log a complete fake-pi turn, stderr, exit, and browser la
 
 test('agent logs permission choices and both sides of a terminal handoff', async ({ dir }) => {
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(dir, 'claude-config'));
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  // Like Node's real interval, run the callback in the context that scheduled it.
+  const interval = setInterval;
+  const timer = vi
+    .spyOn(globalThis, 'setInterval')
+    .mockImplementation((callback, ms, ...args) => interval(AsyncResource.bind(callback), ms, ...args));
   const f = await fixture(dir);
   try {
     const { id, session, send, workName, agentName } = await discussion(f, 'claude-code');
-    await send();
-    const work = async () => rest.getWork.response.parse((await f.inject({ url: `/api/works/${id}` })).json());
-    const [permission] = await vi.waitFor(async () => {
-      const { permissions } = await work();
-      expect(permissions).toHaveLength(1);
-      return permissions;
+    const h = f.works.get(id);
+    let managed = false;
+    const idle = nextWorkEvent(h, (event) => {
+      if (event.type !== 'session.updated' || event.payload.id !== session) return;
+      if (event.payload.writer_mode === 'managed') managed = true;
+      if (managed && event.payload.writer_mode === 'idle') return event.payload;
     });
+    const asking = nextWorkEvent(h, (event) => {
+      if (event.type === 'permission.created' && event.payload.session_id === session) return event.payload;
+    });
+    const { thread } = await send();
+    const permission = await Promise.race([asking, idle.then(() => undefined)]);
+    if (!permission) {
+      const replies = threadDetail(h, thread.id).messages.map(({ message }) => message.text);
+      throw new Error(`Claude ended before asking permission: ${replies.join(' / ')}`);
+    }
     expect(
       (
         await f.inject({
@@ -298,14 +346,15 @@ test('agent logs permission choices and both sides of a terminal handoff', async
         })
       ).statusCode,
     ).toBe(200);
-    await vi.waitFor(() => expect(f.lines().some((line) => line.includes('一輪結束'))).toBe(true));
-    const time = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
+    await idle;
     expect((await f.inject({ method: 'POST', url: `/api/works/${id}/sessions/${session}/handoff` })).statusCode).toBe(
       200,
     );
-    clock.mockReturnValue(time + 600_001);
-    await vi.waitFor(async () => expect((await work()).sessions[0].writer_mode).toBe('idle'), { timeout: 3000 });
+    const work = async () => rest.getWork.response.parse((await f.inject({ url: `/api/works/${id}` })).json());
+    expect((await work()).sessions[0].writer_mode).toBe('attached');
+    vi.setSystemTime(Date.now() + 600_001);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await work()).sessions[0].writer_mode).toBe('idle');
     const disk = await f.file();
     const subject = `${workName} session「測試留言」(${session.slice(-6)}) ${agentName}`;
     expect(disk).toContain(`[agent] 權限詢問跳出 ${subject}`);
@@ -314,7 +363,12 @@ test('agent logs permission choices and both sides of a terminal handoff', async
     expect(disk).toContain(`[agent] 交給終端 ${subject}`);
     expect(disk).toContain(`[agent] 終端交回 ${subject}`);
   } finally {
-    await f.app.close();
+    try {
+      await f.app.close();
+    } finally {
+      timer.mockRestore();
+      vi.useRealTimers();
+    }
   }
 });
 
@@ -372,7 +426,7 @@ test('指令 captures the Playwright child command and exit code without launchi
   const consoleLog = output();
   const childCommand = '/* fake-chrome */';
   vi.spyOn(chromium, 'launch').mockImplementationOnce(async () => {
-    const child = spawn(process.execPath, ['-e', childCommand], { stdio: 'ignore' });
+    const child = spawn(process.execPath, ['-e', childCommand], { stdio: 'ignore', windowsHide: true });
     await new Promise<void>((resolve, reject) => {
       child.once('exit', () => resolve());
       child.once('error', reject);

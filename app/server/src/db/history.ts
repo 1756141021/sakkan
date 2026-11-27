@@ -21,7 +21,8 @@ import { threadSummaries } from './discussion.js';
 import { moveThreadAnchors } from './thread-anchors.js';
 import { GroupFrames } from './group-frames.js';
 export type Changes = Omit<RequestOf<'patchItem'>['body'], 'rev' | 'title'> & Pick<Partial<Item>, 'archived_at'>;
-type ItemOperation = { id: string; changes: Changes; emptiedGroup?: true };
+type RecordedChanges = Changes & Pick<Partial<Item>, 'kind'>;
+type ItemOperation = { id: string; changes: RecordedChanges; emptiedGroup?: true };
 type Operation = ItemOperation | { id: string; layer: string; changes: LayerChanges };
 type Description = {
   kind:
@@ -93,7 +94,7 @@ function summarize({ kind, item, count, version, changes }: Description) {
 export function apply(
   h: WorkHandle,
   item: Item,
-  changes: Changes & Pick<Partial<Item>, 'new_by' | 'new_at'>,
+  changes: RecordedChanges & Pick<Partial<Item>, 'new_by' | 'new_at'>,
   notify: Notify,
   frames?: GroupFrames,
 ) {
@@ -126,13 +127,15 @@ export class Step {
     this.frames = new GroupFrames(h);
   }
   write(item: Item, changes: Changes, unrecorded: Pick<Partial<Item>, 'new_by' | 'new_at'> = {}) {
-    this.record(item.id, changes, this.inverseOf(item, changes));
-    return apply(this.h, item, { ...changes, ...unrecorded }, this.notify, this.frames);
+    const result = apply(this.h, item, { ...changes, ...unrecorded }, this.notify, this.frames);
+    const after = changes.current_version_id === undefined ? changes : { ...changes, kind: result.kind };
+    this.record(item.id, after, this.inverseOf(item, after));
+    return result;
   }
-  private inverseOf(item: Item, changes: Changes): Changes {
-    return Object.fromEntries(Object.keys(changes).map((key) => [key, item[key as keyof Changes]]));
+  private inverseOf(item: Item, changes: RecordedChanges): RecordedChanges {
+    return Object.fromEntries(Object.keys(changes).map((key) => [key, item[key as keyof RecordedChanges]]));
   }
-  record(id: string, after: Changes, before: Changes, emptiedGroup?: true) {
+  record(id: string, after: RecordedChanges, before: RecordedChanges, emptiedGroup?: true) {
     this.ids.add(id);
     this.forward.push({ id, changes: after, emptiedGroup });
     this.inverse.unshift({ id, changes: before });
@@ -220,6 +223,40 @@ function checkConflict(h: WorkHandle, step: HistoryStep) {
     publicBody: rest.revert.errors[409].parse({ reason, conflict_id: later.id }),
   });
 }
+// Evaluate the whole step: restoring a parent and its child together is valid in either operation order.
+function checkReapplyParents(h: WorkHandle, ops: Operation[]) {
+  const projected = new Map<string, Item>();
+  const owners = new Set<string>();
+  const read = (id: string) => projected.get(id) ?? getItem(h.db, h.id, id);
+  for (const op of ops) {
+    if ('layer' in op) {
+      if (!op.changes.archived_at) owners.add(op.id);
+      continue;
+    }
+    if (op.changes.archived_at !== undefined || op.changes.parent_id !== undefined)
+      projected.set(op.id, { ...read(op.id), ...op.changes });
+  }
+  const needParent = (parent: Item) => fail(409, `上層物件「${titleOf(parent)}」已封存，請先還原上層物件`);
+  for (const id of owners) {
+    const owner = read(id);
+    if (owner.archived_at) needParent(owner);
+  }
+  for (const item of projected.values()) {
+    if (!item.archived_at && item.parent_id) {
+      const parent = read(item.parent_id);
+      if (parent.archived_at) needParent(parent);
+    } else if (item.archived_at) {
+      const children = h.db.prepare('SELECT id FROM items WHERE parent_id=? AND archived_at IS NULL').all(item.id);
+      if (
+        children.some(({ id }) => {
+          const child = projected.get(String(id));
+          return !child || (!child.archived_at && child.parent_id === item.id);
+        })
+      )
+        fail(409, `「${titleOf(item)}」還有未封存的子物件，請先處理子物件`);
+    }
+  }
+}
 function applyOperation(h: WorkHandle, op: Operation, notify: Notify, frames: GroupFrames) {
   if ('layer' in op) {
     applyLayer(h, op.layer, op.changes, notify);
@@ -230,12 +267,20 @@ function applyOperation(h: WorkHandle, op: Operation, notify: Notify, frames: Gr
     apply(h, item, { archived_at: itemSchema.shape.archived_at.parse(op.changes.archived_at) }, notify, frames);
     return;
   }
+  // kind belongs to internal version history, not the public PATCH contract.
+  const { kind, ...patch } = op.changes;
   const { body } = rest.patchItem.request.parse({
     params: { id: h.id, item_id: item.id },
-    body: { ...op.changes, rev: item.rev },
+    body: { ...patch, rev: item.rev },
   });
   const { rev, title, ...changes } = body;
-  apply(h, item, changes, notify, frames);
+  apply(
+    h,
+    item,
+    { ...changes, ...(kind !== undefined && { kind: itemSchema.shape.kind.parse(kind) }) },
+    notify,
+    frames,
+  );
 }
 export function wasEmptied(h: WorkHandle, item: Item) {
   if (item.kind !== 'group' || !item.archived_at) return false;
@@ -266,9 +311,11 @@ export function undoRedo(h: WorkHandle, actor: Actor, undo: boolean, id?: string
     const step = toStep(row);
     if (step.applied !== undo) fail(409, undo ? '這一步已經復原' : '這一步已經套用');
     checkConflict(h, step);
-    const ops: Operation | Operation[] = JSON.parse(String(row[undo ? 'inverse_json' : 'forward_json']));
+    const stored: Operation | Operation[] = JSON.parse(String(row[undo ? 'inverse_json' : 'forward_json']));
+    const ops = Array.isArray(stored) ? stored : [stored];
+    if (!undo) checkReapplyParents(h, ops);
     const frames = new GroupFrames(h);
-    for (const op of Array.isArray(ops) ? ops : [ops]) applyOperation(h, op, notify, frames);
+    for (const op of ops) applyOperation(h, op, notify, frames);
     // Current history already records empty-group archival. Never add an unrecorded archive during replay.
     frames.refresh((item, changes) => apply(h, item, changes, notify));
     update(h.db, 'history', step.id, { applied: !undo });

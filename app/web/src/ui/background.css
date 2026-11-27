@@ -56,6 +56,11 @@
   transform-origin: top right;
   animation-duration: var(--menu-time);
 }
+.background-menu:not(.input-menu, .history-menu) {
+  /* Top inset (12), trigger (28), gap (6), and bottom inset (12). */
+  max-height: calc(100dvh - 58px);
+  overflow-y: auto;
+}
 .snap-switches {
   border-top: 1px solid var(--line);
   margin-top: 8px;

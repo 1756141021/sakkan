@@ -12,8 +12,8 @@ class Stream extends EventTarget {
   close() {
     this.closed = true;
   }
-  frame(type: string, seq: number) {
-    this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify({ type, seq, payload: {} }) }));
+  frame(type: string, seq: number, payload: unknown = {}) {
+    this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify({ type, seq, payload }) }));
   }
 }
 afterEach(() => {
@@ -61,13 +61,13 @@ describe('shared REST and SSE transport', () => {
     const stop = events(id, 7, receive);
     const first = Stream.instances[0];
     expect(first.url).toContain('after=7');
-    const status = (seq: number) =>
-      new MessageEvent('agent.status', {
-        data: JSON.stringify({ type: 'agent.status', seq, payload: { agent_id: id, state: 'idle' } }),
-      });
-    first.dispatchEvent(status(8));
-    first.dispatchEvent(status(8));
+    first.frame('message.status', 8, { id, status: 'claimed' });
+    first.frame('message.status', 8, { id, status: 'claimed' });
     expect(receive).toHaveBeenCalledTimes(1);
+    // Status changes can share a durable seq. Neither deduplicate them nor advance the replay cursor.
+    first.frame('agent.status', 9, { agent_id: id, state: 'working' });
+    first.frame('agent.status', 9, { agent_id: id, state: 'idle' });
+    expect(receive.mock.calls.slice(1).map(([event]) => event.payload.state)).toEqual(['working', 'idle']);
     first.onerror!();
     expect(first.closed).toBe(true);
     vi.advanceTimersByTime(1000);

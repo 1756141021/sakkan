@@ -1,4 +1,4 @@
-import { request, type IncomingMessage } from 'node:http';
+import { EnvironmentProofError, verifiedPost } from './agents/hook-client.js';
 import { API_PORT, HOST, HTML_PORT } from '@sakkan/shared';
 import { createServer } from './http/app.js';
 import { loginTicketEndpoint, readAgentToken } from './http/security.js';
@@ -15,31 +15,12 @@ const originFor = (port: number) => `http://${HOST}:${port}`;
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
 
 async function requestTicket(port: number, token: string): Promise<unknown> {
-  const response = await new Promise<IncomingMessage>((resolve, reject) => {
-    request(
-      `${originFor(port)}${loginTicketEndpoint}`,
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}` },
-        // The environment's Bearer token must go directly to loopback, never to a proxy or redirect.
-        agent: false,
-        signal: AbortSignal.timeout(3_000),
-      },
-      resolve,
-    )
-      .once('error', reject)
-      .end();
+  const { status, value } = await verifiedPost(originFor(port), token, loginTicketEndpoint, {
+    timeoutMs: 3000,
+    responseLimit: 4096,
   });
-  if (response.statusCode !== 200) {
-    response.destroy();
-    throw new Error(`登入網址請求失敗（${response.statusCode}）`);
-  }
-  let body = '';
-  for await (const chunk of response.setEncoding('utf8')) {
-    body += chunk;
-    if (body.length > 4_096) throw new Error('登入網址回應格式錯誤');
-  }
-  return (JSON.parse(body) as { path?: unknown } | null)?.path;
+  if (status !== 200) throw new Error(`登入網址請求失敗（${status}）`);
+  return (value as { path?: unknown } | null)?.path;
 }
 
 type StartupResult = { code: 0; close?: () => Promise<void> } | { code: 1; close?: never };
@@ -72,6 +53,10 @@ export async function startup(
       path = await requestLoginPath(apiPort, token);
       if (typeof path !== 'string' || !/^\/login\?code=[0-9a-f]{32}$/.test(path)) return occupied(apiPort);
     } catch (error) {
+      if (error instanceof EnvironmentProofError) {
+        console.error(`${apiPort}：${error.message}`);
+        return { code: 1 };
+      }
       if (errorCode(error) !== 'ECONNREFUSED') return occupied(apiPort);
     }
     if (typeof path === 'string') {
@@ -120,7 +105,10 @@ async function startServer(
   log?: DebugLog,
   stopLog?: () => void,
 ): Promise<StartupResult> {
-  const { app, loginPath, works, recoverQueued } = await createServer(env, { dev, ...(log && { debug: log }) });
+  const { app, loginPath, works, recoverOrphanPermissions, recoverQueued } = await createServer(env, {
+    dev,
+    ...(log && { debug: log }),
+  });
   const sandbox = createSandbox(works, { dev, port: htmlPort, ...(log && { log }) });
   const signals = ['SIGINT', 'SIGTERM'] as const;
   let snapshots: SnapshotQueue | undefined;
@@ -169,6 +157,8 @@ async function startServer(
       const apiOrigin = await app.listen({ host: HOST, port: apiPort });
       binding = undefined;
       if (!closing) {
+        // Both loopback listeners are ours. Recover synchronously before servicing any API answers.
+        recoverOrphanPermissions();
         recoverQueued();
         url = `${apiOrigin}${loginPath}`;
         console.log(`請在本機瀏覽器開啟一次性登入網址：${url}`);

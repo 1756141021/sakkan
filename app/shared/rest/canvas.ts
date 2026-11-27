@@ -41,12 +41,37 @@ const historyErrors = { 409: z.strictObject({ reason: z.string(), conflict_id: i
 const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) }) });
 const historyPath = '/api/works/:id/history' as const;
 const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
+const snap = z.strictObject({ guides: z.boolean(), grid: z.boolean() });
 const settings = z.strictObject({
   new_mark: z.enum(['click', 'seen']),
   inputs: inputOverridesSchema.optional(),
-  snap: z.strictObject({ guides: z.boolean(), grid: z.boolean() }).optional(),
+  snap: snap.optional(),
 });
-const settingsPatch = settings.partial().refine((patch) => Object.values(patch).some((value) => value !== undefined));
+const settingsPatch = settings
+  .partial()
+  .extend({
+    snap: snap
+      .partial()
+      .refine((part) => part.guides !== undefined || part.grid !== undefined)
+      .optional(),
+    // An empty array unbinds an action; null restores its defaults. Omitted IDs are untouched.
+    inputs: z.record(z.string(), inputOverridesSchema.valueType.nullable()).optional(),
+  })
+  .refine((patch) => Object.values(patch).some((value) => value !== undefined));
+export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {
+  const next = { ...current };
+  if (patch.new_mark !== undefined) next.new_mark = patch.new_mark;
+  if (patch.snap) next.snap = { guides: true, grid: false, ...current.snap, ...patch.snap };
+  if (patch.inputs) {
+    const inputs = new Map(Object.entries(current.inputs ?? {}));
+    for (const [id, bindings] of Object.entries(patch.inputs)) {
+      if (bindings === null) inputs.delete(id);
+      else inputs.set(id, bindings);
+    }
+    next.inputs = Object.fromEntries(inputs);
+  }
+  return next;
+}
 const layerPath = '/api/works/:id/layers/:layer_id' as const;
 const layerRequest = idRequest.extend({ params: idRequest.shape.params.extend({ layer_id: id }) });
 const layerPatch = layerChangesSchema.omit({ archived_at: true }).refine((b) => Object.keys(b).length > 0);
@@ -65,14 +90,27 @@ const batchRequest = <T extends typeof revision>(item: T) =>
     }),
   });
 const items = z.array(itemSchema);
-const batchErrors = { 409: z.strictObject({ latest: items }) };
+const stateConflict = z.strictObject({ reason: z.string() });
+const batchErrors = { 409: z.union([z.strictObject({ latest: items }), stateConflict]) };
 export const canvasEndpoints = {
   patchLayer: endpoint('PATCH', layerPath, layerRequest.extend({ body: layerPatch }), imageLayerSchema),
   archiveLayer: endpoint('DELETE', layerPath, layerRequest, imageLayerSchema),
   composeLayers: endpoint('POST', `${itemPath}/layers/compose`, itemRequest, versionSchema),
   getSettings: endpoint('GET', '/api/settings', emptyRequest, settings.extend({ debug: z.literal(true).optional() })),
   patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settingsPatch }), settings),
-  putPresence: endpoint('PUT', '/api/works/:id/presence', itemIds, okResponse),
+  putPresence: endpoint(
+    'PUT',
+    '/api/works/:id/presence',
+    itemIds.extend({
+      body: itemIds.shape.body.extend({
+        visible_item_ids: z.array(id).optional(),
+        viewport: z
+          .strictObject({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() })
+          .optional(),
+      }),
+    }),
+    okResponse,
+  ),
   markSeen: endpoint('POST', '/api/works/:id/items/seen', itemIds, okResponse),
   listHistory: endpoint(
     'GET',
@@ -95,7 +133,7 @@ export const canvasEndpoints = {
   createItem: endpoint('POST', '/api/works/:id/items', idRequest.extend({ body: createItem }), itemSchema),
   patchItem: {
     ...endpoint('PATCH', itemPath, itemRequest.extend({ body: patchItem }), itemSchema),
-    errors: { 409: z.strictObject({ latest: itemSchema }) },
+    errors: { 409: z.union([z.strictObject({ latest: itemSchema }), stateConflict]) },
   },
   archiveItem: endpoint('DELETE', itemPath, itemRequest, itemSchema),
   restoreItem: endpoint('POST', `${itemPath}/restore`, itemRequest, itemSchema),

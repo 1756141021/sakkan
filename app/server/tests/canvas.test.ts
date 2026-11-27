@@ -60,7 +60,7 @@ test('4K upload deduplicates original, renders both thumbnails; rename, cover, v
   expect(ranged.statusCode).toBe(206);
   expect(ranged.headers['content-range']).toBe(`bytes 2-8/${png.length}`);
   expect(ranged.rawPayload).toEqual(png.subarray(2, 9));
-  const { id, item_id, num, created_at, created_by, ...fields } = version;
+  const { id, item_id, num, created_at, created_by, poster_sha, ...fields } = version;
   const v2 = await f.success('createVersion', i, { ...fields, parent_version_id: id });
   expect((await f.success('listVersions', i)).map((v) => v.num)).toEqual([1, 2]);
   const current = (await f.success('getWork', p)).items.find((x) => x.id === item.id)!;

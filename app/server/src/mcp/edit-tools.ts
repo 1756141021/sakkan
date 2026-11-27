@@ -1,18 +1,21 @@
 import { z } from 'zod';
-import { itemSchema, versionSchema, strokeDataSchema, cspDomainsSchema } from '@sakkan/shared';
+import { itemSchema, versionSchema, strokeDataSchema, cspDomainsSchema, messageTextSchema } from '@sakkan/shared';
 import { addNote } from '../db/annotations.js';
 import { placeItem, patchItem, addVersion, archiveItem } from '../db/canvas.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';
 import { authorize } from '../db/permissions.js';
+import { liveItem } from '../db/item-writes.js';
+import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { id, label, result, type Tool } from './tools.js';
 import { addLayer } from '../db/layers.js';
 import { region } from './read-tools.js';
-import { mediaInput, importMedia, readLayerMedia } from './media-input.js';
+import { mediaDimension, mediaInput, withImportedMedia, readLayerMedia } from './media-input.js';
 
 const { x, y, w, h: height, rotation } = itemSchema.shape;
 const position = { x: x.optional(), y: y.optional() };
 const size = { w: w.optional(), h: height.optional() };
+const designSize = { w: mediaDimension.optional(), h: mediaDimension.optional() };
 const title = label.optional();
 const move = z.strictObject({ item_id: id, x, y, ...size });
 const [drawing, textMark] = strokeDataSchema.options;
@@ -22,30 +25,43 @@ const protectedEdit = ' Requires edit or full permission; locked or actively edi
 
 type CommentPoint = () => { x: number; y: number } | undefined;
 
+function checkVersionTarget(h: WorkHandle, itemId: string, parentId?: string) {
+  const item = liveItem(h, itemId);
+  if (!['image', 'video', 'html'].includes(item.kind)) fail(400, '這種物件不能加入版本');
+  if (parentId && !h.db.prepare('SELECT 1 FROM versions WHERE id=? AND item_id=?').get(parentId, item.id))
+    fail(400, '版本不屬於這個物件');
+}
+
 function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   tool(
     'place_item',
-    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. If both x and y are omitted, the item goes where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot to the right of existing items. Requires edit or full permission.',
+    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. When your prompt includes place_here, omitting both x and y aligns the item’s top-right corner with the current comment. In terminal turns, pass explicit coordinates from the prompt; otherwise the item goes to a free spot on the right. Requires edit or full permission.',
     {
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
       ...position,
-      w: w.positive().optional(),
-      h: height.positive().optional(),
+      ...designSize,
       title,
     },
-    async ({ media, csp_domains, ...options }, actor) => {
+    async ({ media, csp_domains, ...options }, actor, signal) => {
       authorize(h, actor, 'place');
-      const imported = await importMedia(h, media, csp_domains, options.w, options.h);
-      return result(
-        placeItem(h, actor, imported.file, {
-          ...options,
-          topRight: commentPoint(),
-          design: { width: imported.width, height: imported.height },
-          media_json: imported.media_json,
-          sourceUrl: 'url' in media ? media.url : undefined,
-        }),
+      const placed = await withImportedMedia(
+        h,
+        media,
+        { csp_domains, w: options.w, h: options.h },
+        (imported) =>
+          placeItem(h, actor, imported.file, {
+            ...options,
+            title: options.title ?? imported.originalName,
+            topRight: commentPoint(),
+            w: imported.file.mime === 'text/html' ? imported.width : options.w,
+            design: imported.displaySize ?? imported,
+            media_json: imported.media_json,
+            sourceUrl: 'url' in media ? media.url : undefined,
+          }),
+        signal,
       );
+      return result(placed);
     },
   );
   tool(
@@ -62,27 +78,36 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
       item_id: id,
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
-      w: w.positive().optional(),
-      h: height.positive().optional(),
+      ...designSize,
       source_tool: label.optional(),
       gen_meta: versionSchema.shape.gen_meta_json.unwrap().optional(),
       parent_version_id: id.optional(),
     },
-    async ({ item_id, media, csp_domains, w, h: designHeight, source_tool, gen_meta, parent_version_id }, actor) => {
+    async (
+      { item_id, media, csp_domains, w, h: designHeight, source_tool, gen_meta, parent_version_id },
+      actor,
+      signal,
+    ) => {
       authorize(h, actor, 'version');
-      const imported = await importMedia(h, media, csp_domains, w, designHeight);
-      const file = imported.file;
+      checkVersionTarget(h, item_id, parent_version_id);
       const metadata = 'url' in media ? { ...gen_meta, source_url: media.url } : gen_meta;
-      const added = addVersion(h, actor, item_id, {
-        blob_sha: file.sha,
-        mime: file.mime,
-        width: imported.width,
-        height: imported.height,
-        media_json: imported.media_json,
-        source_tool: source_tool ?? null,
-        gen_meta_json: metadata ?? null,
-        parent_version_id: parent_version_id ?? null,
-      });
+      const added = await withImportedMedia(
+        h,
+        media,
+        { csp_domains, w, h: designHeight },
+        (imported) =>
+          addVersion(h, actor, item_id, {
+            blob_sha: imported.file.sha,
+            mime: imported.file.mime,
+            width: imported.width,
+            height: imported.height,
+            media_json: imported.media_json,
+            source_tool: source_tool ?? null,
+            gen_meta_json: metadata ?? null,
+            parent_version_id: parent_version_id ?? null,
+          }),
+        signal,
+      );
       return result(added);
     },
   );
@@ -94,8 +119,8 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint)
     'add_layer',
     'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',
     { item_id: id, image: mediaInput, name: label, region: region.optional() },
-    async ({ item_id, image, name, region }, actor) =>
-      result(await addLayer(h, actor, item_id, () => readLayerMedia(image), name, region)),
+    async ({ item_id, image, name, region }, actor, signal) =>
+      result(await addLayer(h, actor, item_id, () => readLayerMedia(image, signal), name, region, signal)),
   );
   tool(
     'arrange',
@@ -138,8 +163,8 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint)
   );
   tool(
     'add_note',
-    'Place a note at optional world x,y. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With neither coordinates nor a target, put the note where the user left the current comment, with its top-right corner at that point so the thread bubble sits on that corner; with no current comment it goes to a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
-    { text: label, ...position, item_id: id.optional(), marks: z.array(mark).optional() },
+    'Place a note at optional world x,y. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With no target, omitting both coordinates aligns the note’s top-right corner with the current comment only when your prompt includes place_here. In terminal turns, pass explicit coordinates from the prompt; otherwise the note goes to a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
+    { text: messageTextSchema, ...position, item_id: id.optional(), marks: z.array(mark).optional() },
     (input, actor) => result(addNote(h, actor, { ...input, topRight: commentPoint() })),
   );
 }

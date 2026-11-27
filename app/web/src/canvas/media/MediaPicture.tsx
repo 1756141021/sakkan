@@ -1,17 +1,108 @@
-import { useImage } from '../layerAssets';
+import { Image as KImage, Rect, Text } from 'react-konva';
+import Konva from 'konva';
+import { useImage, type Quality } from '../layerAssets';
+import type { Tile } from '../geometry';
+import { tileCaption } from '../TileContent';
 import { animatedMedia } from './AnimatedPicture';
 import { pageMedia } from './PagePicture';
 import { svgMedia } from './SvgPicture';
 import { videoMedia } from './VideoPicture';
 import { rasterFrame, rasterUrl } from './raster';
+import { rasterPreview } from './rasterPreview';
 import { copyFrame, type Frame, type FrameSource, type MediaModule, type PictureProps } from './frames';
 import { mediaKey, tileMedia, useMediaSession, type MediaSession } from './session';
 import { Picture } from './Picture';
 
-function Raster({ id, t, quality }: PictureProps) {
+function Raster({ id, t, quality, scale }: PictureProps) {
   const image = useImage(rasterUrl({ id, t, quality }));
-  return <Picture t={t} image={image} />;
+  const preview = rasterPreview(image, Math.max(t.w, t.h) * scale * devicePixelRatio);
+  return <Picture t={t} image={preview} />;
 }
+const cards = new WeakMap<HTMLImageElement, Map<string, ReturnType<typeof renderCard>>>();
+function renderCard(
+  t: Tile,
+  image: HTMLImageElement,
+  pixelRatio: number,
+  caption: ReturnType<typeof tileCaption>,
+  backdrop: Konva.RectConfig,
+) {
+  const group = new Konva.Group();
+  group.add(
+    new Konva.Rect(backdrop),
+    new Konva.Image({ image, width: t.w, height: t.h, cornerRadius: 10 }),
+    new Konva.Text(caption),
+  );
+  const box = group.getClientRect();
+  const x = Math.floor(box.x);
+  const y = Math.floor(box.y);
+  const width = Math.ceil(box.x + box.width - x);
+  const height = Math.ceil(box.y + box.height - y);
+  try {
+    const pixels = group.toCanvas({ x, y, width, height, pixelRatio });
+    // Canvas integer pixel dimensions may truncate the last fractional pixel.
+    return { x, y, width: pixels.width / pixelRatio, height: pixels.height / pixelRatio, image: pixels };
+  } finally {
+    group.destroy();
+  }
+}
+
+export function RasterCard({
+  id,
+  t,
+  quality,
+  scale,
+  font,
+  soft,
+  placeholder,
+  shadow,
+}: {
+  id: string;
+  t: Tile;
+  quality: Quality;
+  scale: number;
+  font: string;
+  soft: string;
+  placeholder: string;
+  shadow: string;
+}) {
+  const image = useImage(rasterUrl({ id, t, quality }));
+  const backdrop = tileBackdrop(t, placeholder, shadow);
+  const caption = tileCaption(t, font, soft);
+  if (!image)
+    return (
+      <>
+        <Rect {...backdrop} listening={false} />
+        <Text {...caption} />
+      </>
+    );
+  const pixelRatio = scale * devicePixelRatio;
+  const key = JSON.stringify([t.w, t.h, caption.text, font, soft, placeholder, shadow, pixelRatio]);
+  let sizes = cards.get(image);
+  if (!sizes) cards.set(image, (sizes = new Map()));
+  let card = sizes.get(key);
+  if (!card) {
+    card = renderCard(t, image, pixelRatio, caption, backdrop);
+    sizes.set(key, card);
+    if (sizes.size > 32) sizes.delete(sizes.keys().next().value!);
+  }
+  return <KImage {...card} listening={false} />;
+}
+
+export function tileBackdrop(t: Tile, fill: string, shadowColor: string, noteColor?: string): Konva.RectConfig {
+  return {
+    width: t.w,
+    height: t.h,
+    fill: noteColor ? noteColor + '21' : fill,
+    stroke: noteColor ? noteColor + '73' : undefined,
+    strokeWidth: 1,
+    cornerRadius: 10,
+    shadowColor,
+    shadowBlur: 50,
+    shadowOffsetY: 18,
+    shadowOpacity: noteColor ? 0 : 0.5,
+  };
+}
+
 const modules: Record<ReturnType<typeof tileMedia>, MediaModule> = {
   image: { Picture: Raster, frame: rasterFrame },
   svg: svgMedia,

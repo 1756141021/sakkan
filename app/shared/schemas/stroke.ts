@@ -6,7 +6,7 @@ const fields = {
   width: z.number().positive(),
   points: z.array(z.number().min(0).max(1)).refine((points) => points.length % 2 === 0, 'Expected coordinate pairs'),
 };
-export const strokeDataSchema = z.discriminatedUnion('tool', [
+const storedStrokeSchema = z.discriminatedUnion('tool', [
   z.strictObject({ tool: z.enum(['pen', 'ellipse', 'arrow']), ...fields }),
   z.strictObject({
     tool: z.literal('text'),
@@ -20,12 +20,20 @@ export const strokeDataSchema = z.discriminatedUnion('tool', [
       .optional(),
   }),
 ]);
+export const strokeDataSchema = storedStrokeSchema.refine(
+  ({ tool, points }) => points.length >= (tool === 'arrow' || tool === 'ellipse' ? 4 : 2),
+  {
+    path: ['points'],
+    message: 'Not enough coordinate pairs for this tool',
+  },
+);
 export type StrokeData = z.infer<typeof strokeDataSchema>;
 
-// Apply the same check to item records, snapshots and create requests that carry a kind.
+// Existing item records (including snapshots and events) must stay readable and archivable.
+// Creation requests have no id and use the same minimum as subsequent stroke data writes.
 export function validateStrokeData(item: { kind: string; data_json?: unknown }, ctx: z.RefinementCtx) {
   if (item.kind !== 'stroke') return;
-  const result = strokeDataSchema.safeParse(item.data_json);
+  const result = ('id' in item ? storedStrokeSchema : strokeDataSchema).safeParse(item.data_json);
   if (!result.success) {
     for (const issue of result.error.issues) {
       ctx.addIssue({ code: 'custom', path: ['data_json', ...issue.path], message: issue.message });

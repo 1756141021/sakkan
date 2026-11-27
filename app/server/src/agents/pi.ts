@@ -1,3 +1,5 @@
+import { open as openFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defaultModelChoice, type ModelCatalog, type ModelChoice } from '@sakkan/shared';
@@ -10,13 +12,50 @@ import {
   type AgentContext,
   type AgentInput,
   type AgentResult,
+  type TerminalRef,
 } from './adapter.js';
 import { mcpEnv } from './pi-extension.js';
 import { piPermission } from './pi-permission.js';
 
-import { terminalCommand, terminalOption, piSessionFlag } from '../platform/terminal.js';
-import { changeModel, modelRequest, ModelRollbackFailure } from './model-control.js';
+import { terminalCommand, terminalOption } from '../platform/terminal.js';
+import { changeModel, modelRequest, ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
 import { piChoice, piModels, piModelTarget } from './pi-models.js';
+import { readJsonLines } from './json-lines.js';
+import {
+  forkCommandEnv,
+  missingPosition,
+  piForkEntry,
+  piPosition,
+  positionStatus,
+  type PiForkPlan,
+} from './pi-fork.js';
+const unavailable = () => new ModelDefaultUnavailable('無法確認 pi 的預設模型或思考強度，請重新查詢或明確指定兩項設定');
+const missingSession = '無法讀取原本的 pi 對話檔，請先從備份恢復後再試';
+type Defaults = (model?: string) => Promise<ModelCatalog['current']>;
+
+// Paths passed to --session may otherwise be recreated as empty files by pi.
+// A bare ID uses strict --session lookup; only a *fresh* reservation uses --session-id.
+async function requireSession(cwd: string, native: string | null) {
+  if (!native || !(/[\\/]/.test(native) || native.endsWith('.jsonl'))) return;
+  try {
+    const file = await openFile(resolve(cwd, native), 'r');
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || !stat.size) throw Error();
+    } finally {
+      await file.close();
+    }
+  } catch {
+    throw new AgentFailure(missingSession);
+  }
+}
+async function effectiveChoice(choice: ModelChoice, defaults: Defaults): Promise<{ model: string; effort: string }> {
+  if (choice.model && choice.effort) return { model: choice.model, effort: choice.effort };
+  const confirmed = await defaults(choice.model ?? undefined).catch(() => undefined);
+  if (!confirmed?.model || (choice.model && confirmed.model !== choice.model) || (!choice.effort && !confirmed.effort))
+    throw unavailable();
+  return { model: choice.model ?? confirmed.model, effort: choice.effort ?? confirmed.effort! };
+}
 type Wire = {
   type: string;
   id?: string;
@@ -25,32 +64,43 @@ type Wire = {
   data?: Record<string, unknown>;
   aborted?: boolean;
   method?: string;
+  statusKey?: string;
+  statusText?: string;
   message?:
     string | { role?: string; stopReason?: string; errorMessage?: string; content?: { type: string; text?: string }[] };
   title?: string;
   options?: string[];
   timeout?: number;
 };
+class PiRpcFailure extends AgentFailure {
+  constructor(readonly detail?: string) {
+    super(publicError(detail));
+  }
+}
 class PiProcess {
   private pending = new Map<string, { resolve(data: Record<string, unknown>): void; reject(e: Error): void }>();
   private turn?: { finish(r: AgentResult): void; result: AgentResult };
   private stopped?: Error;
   private dialogs = new AbortController();
+  private dialogCount = 0;
+  private updateForkTimer?: () => void;
+  private position?: ReturnType<typeof piPosition>;
   private defaultChoice?: ModelCatalog['current'];
   private pristine: boolean;
   nativeSessionId: string | null;
   modelWarning?: AgentFailure;
   constructor(
     private child: ReturnType<typeof startChild>,
-    private ctx: Pick<AgentContext, 'nativeSessionId' | 'ask' | 'onExit' | 'onSessionId' | 'defaultModel'>,
+    private ctx: Pick<AgentContext, 'nativeSessionId' | 'ask' | 'onExit' | 'onSessionId' | 'onNativePosition'>,
+    private defaults?: Defaults,
+    private forkCommand?: string,
   ) {
     this.nativeSessionId = ctx.nativeSessionId;
     this.pristine = !ctx.nativeSessionId;
     child.on('error', () => this.fail(new AgentFailure('pi 程序無法啟動')));
     child.stdin.on('error', () => this.fail(new AgentFailure('無法寫入 pi 程序')));
-    child.once('exit', () => this.fail(new AgentFailure('pi 程序已結束')));
-    child.once('close', () => this.fail(new AgentFailure('pi 程序已結束')));
-    void this.read();
+    const drained = this.read();
+    child.once('close', () => void drained.then(() => this.fail(new AgentFailure('pi 程序已結束'))));
   }
   private fail(error: Error) {
     if (this.stopped) return;
@@ -62,23 +112,22 @@ class PiProcess {
     this.turn?.finish({ ok: false, text: '', error: publicError(error) });
   }
   private async read() {
-    let tail = '';
     try {
-      for await (const chunk of this.child.stdout.setEncoding('utf8')) {
-        const lines = (tail + chunk).split('\n');
-        tail = lines.pop()!;
-        for (const line of lines) if (line.trimEnd()) this.record(JSON.parse(line.replace(/\r$/, '')));
-      }
+      await readJsonLines<Wire>(this.child.stdout, (message) => this.record(message));
     } catch {
       this.fail(new AgentFailure('pi 回傳了無效的 RPC 資料'));
     }
   }
   private record(e: Wire) {
+    if (e.type === 'extension_ui_request' && e.method === 'setStatus' && e.statusKey === positionStatus) {
+      this.position = piPosition(e.statusText);
+      return;
+    }
     if (e.type === 'response' && e.id) {
       const waiter = this.pending.get(e.id);
       this.pending.delete(e.id);
       if (e.success) waiter?.resolve(e.data ?? {});
-      else waiter?.reject(new AgentFailure(publicError(e.error)));
+      else waiter?.reject(new PiRpcFailure(e.error));
     }
     if (
       e.type === 'extension_ui_request' &&
@@ -107,9 +156,18 @@ class PiProcess {
   }
   private async dialog(e: Wire) {
     const request = { ...e, message: typeof e.message === 'string' ? e.message : undefined };
-    const response = await piPermission(request, this.ctx.ask, this.dialogs.signal).catch(() => ({ cancelled: true }));
-    if (!this.stopped && !this.child.stdin.destroyed && !this.child.stdin.writableEnded)
-      this.child.stdin.write(JSON.stringify({ type: 'extension_ui_response', id: e.id, ...response }) + '\n');
+    this.dialogCount++;
+    this.updateForkTimer?.();
+    try {
+      const response = await piPermission(request, this.ctx.ask, this.dialogs.signal).catch(() => ({
+        cancelled: true,
+      }));
+      if (!this.stopped && !this.child.stdin.destroyed && !this.child.stdin.writableEnded)
+        this.child.stdin.write(JSON.stringify({ type: 'extension_ui_response', id: e.id, ...response }) + '\n');
+    } finally {
+      this.dialogCount--;
+      this.updateForkTimer?.();
+    }
   }
   private request(type: string, body = {}): Promise<Record<string, unknown>> {
     if (this.stopped) return Promise.reject(this.stopped);
@@ -124,22 +182,27 @@ class PiProcess {
   private async modelRpc(type: string, body?: object) {
     return modelRequest(this.request(type, body));
   }
+  async currentChoice() {
+    return piChoice(await this.modelRpc('get_state'));
+  }
   async listModels(): Promise<ModelCatalog> {
     const models = piModels(await this.modelRpc('get_available_models'));
     const current = this.defaultChoice ?? (this.pristine ? piChoice(await this.modelRpc('get_state')) : undefined);
     return { models, ...(current ? { current } : {}) };
   }
   async applyModel(choice: ModelChoice) {
-    const previous = piChoice(await this.modelRpc('get_state'));
+    const previous = await this.currentChoice().catch((error: unknown) => {
+      if (!choice.model || !choice.effort) throw unavailable();
+      throw error;
+    });
     if (this.pristine) this.defaultChoice ??= previous;
-    const baseline =
-      this.defaultChoice ??
-      (!choice.model || !choice.effort ? await this.ctx.defaultModel?.().catch(() => undefined) : undefined);
-    const model = choice.model ?? baseline?.model;
-    const effort = choice.effort ?? (model === baseline?.model ? baseline?.effort : undefined);
-    const switchModel = model && model !== previous?.model;
-    const target = switchModel ? piModelTarget(model) : undefined;
-    if (!target && (!effort || effort === previous?.effort)) return;
+    if (!previous && (!choice.model || !choice.effort)) throw unavailable();
+    const { model, effort } = await effectiveChoice(choice, async (target) => {
+      if (this.defaultChoice && (!target || target === this.defaultChoice.model)) return this.defaultChoice;
+      return this.defaults?.(target);
+    });
+    const target = model !== previous?.model ? piModelTarget(model) : undefined;
+    if (!target && effort === previous?.effort) return;
     const setEffort = async (level: string) => {
       if (piChoice(await this.modelRpc('get_state'))?.effort === level) return;
       await this.modelRpc('set_thinking_level', { level });
@@ -151,9 +214,9 @@ class PiProcess {
         if (target) {
           this.pristine = false;
           await this.modelRpc('set_model', target);
+          if ((await this.currentChoice())?.model !== model) throw new AgentFailure('pi 未套用指定的模型');
         }
-        if (choice.effort) await setEffort(choice.effort);
-        else if (effort) await this.modelRpc('set_thinking_level', { level: effort });
+        await setEffort(effort);
       },
       async () => {
         const actual = piChoice(await this.modelRpc('get_state'));
@@ -167,21 +230,95 @@ class PiProcess {
   }
   async prepare(choice = defaultModelChoice) {
     // A resumed pi transcript can contain the previous Sakkan overrides.
-    if (!choice.model && !choice.effort && (!this.nativeSessionId || !this.ctx.defaultModel)) return;
+    if (!choice.model && !choice.effort && !this.nativeSessionId) return;
     try {
       await this.applyModel(choice);
     } catch (error) {
-      if (this.stopped || error instanceof ModelRollbackFailure) throw error;
+      if (this.stopped || error instanceof ModelRollbackFailure || error instanceof ModelDefaultUnavailable)
+        throw error;
+      if (!choice.model || !choice.effort) throw unavailable();
       this.modelWarning = new AgentFailure(publicError(error));
     }
   }
-  async run(input: AgentInput): Promise<AgentResult> {
-    if (this.dialogs.signal.aborted) this.dialogs = new AbortController();
-    const state = await this.request('get_state');
+  private async forkRpc(plan: PiForkPlan) {
+    let type: string = plan.type;
+    let body: object = plan.type === 'clone' ? {} : { entryId: plan.entryId };
+    if (plan.type === 'at') {
+      // An unrecognised slash command is treated as a user message. Verify the
+      // one-shot command exists before using it, or leave the source untouched.
+      const { commands } = await this.modelRpc('get_commands');
+      if (
+        !this.forkCommand ||
+        !Array.isArray(commands) ||
+        !commands.some((c) => c.name === this.forkCommand && c.source === 'extension')
+      )
+        throw new AgentFailure('pi 未提供精確分岔指令，請檢查擴充後再試');
+      type = 'prompt';
+      body = { message: `/${this.forkCommand} ${plan.entryId}` };
+    }
+    let timer: NodeJS.Timeout | undefined;
+    // Only time spent waiting for pi counts. Each visible question has its own
+    // cancellation/deadline; when the last answer is sent, bound the RPC again.
+    const timeout = new Promise<never>((_, reject) => {
+      this.updateForkTimer = () => {
+        clearTimeout(timer);
+        if (!this.dialogCount)
+          timer = setTimeout(() => reject(new AgentFailure('等待 pi 分岔回應逾時')), 10_000).unref();
+      };
+      this.updateForkTimer();
+    });
+    try {
+      return await Promise.race([this.request(type, body), timeout]);
+    } finally {
+      clearTimeout(timer);
+      this.updateForkTimer = undefined;
+    }
+  }
+  async fork(position?: string | null) {
+    const source = await this.sessionId();
+    let plan: PiForkPlan = { type: 'clone' };
+    if (position) {
+      const after = await this.modelRpc('get_entries', { since: position }).catch((error: unknown) => {
+        if (error instanceof PiRpcFailure && error.detail === `Entry not found: ${position}`)
+          throw new AgentFailure(missingPosition);
+        throw error;
+      });
+      const exact = piForkEntry(after, position);
+      if (!exact) throw new AgentFailure(missingPosition);
+      plan = exact;
+    }
+    this.position = undefined;
+    const result = await this.forkRpc(plan);
+    const native = await this.sessionId();
+    if (
+      result.cancelled ||
+      (plan.type === 'at' && result.disposition !== 'handled') ||
+      native === source ||
+      native === this.nativeSessionId
+    )
+      throw new AgentFailure('pi 未能分岔對話');
+    this.nativeSessionId = native;
+    this.ctx.onSessionId(native);
+    // saveNativeSession clears the old leaf when adopting the new id. If the
+    // extension could not read the fork's leaf, keep the proven source cutoff.
+    this.savePosition(native, position ?? undefined);
+  }
+  private async sessionId() {
+    const state = await this.modelRpc('get_state');
     const id = state.sessionFile ?? state.sessionId;
     if (typeof id !== 'string' || !id) throw new AgentFailure('pi 沒有回傳 session');
+    return id;
+  }
+  private savePosition(id: string, fallback?: string) {
+    const leaf = this.position?.session === id ? this.position.leafId : fallback;
+    if (leaf !== undefined) this.ctx.onNativePosition?.(id, leaf);
+  }
+  async run(input: AgentInput): Promise<AgentResult> {
+    if (this.dialogs.signal.aborted) this.dialogs = new AbortController();
+    const id = await this.sessionId();
     this.nativeSessionId = id;
     this.ctx.onSessionId(id);
+    this.position = undefined; // Require a fresh observation from this turn.
     const settled = new Promise<AgentResult>((finish) => {
       this.turn = { finish, result: { ok: true, text: '' } };
     });
@@ -194,6 +331,7 @@ class PiProcess {
       return await settled;
     } finally {
       this.turn = undefined;
+      this.savePosition(id);
     }
   }
   async interrupt() {
@@ -207,59 +345,85 @@ class PiProcess {
     return closeChild(this.child);
   }
 }
-export function piAdapter(executable = () => agentCommand('pi')): AgentAdapter {
-  return {
-    terminalCommand: (ref, os) =>
-      terminalCommand(
-        ref,
-        (id, file, q) =>
-          `pi ${ref.fresh ? '--session-id' : piSessionFlag(ref.nativeSessionId!)} ${id} -e ${file('pi-bridge.mjs')}` +
-          terminalOption('--model', ref.model, q) +
-          terminalOption('--thinking', ref.effort, q),
-        os,
+export function piAdapter(
+  executable = () => agentCommand('pi'),
+): AgentAdapter & { prepareTerminalCommand(ref: TerminalRef, os?: NodeJS.Platform): Promise<string> } {
+  async function probe<T>(cwd: string, model: string | undefined, read: (p: PiProcess) => Promise<T>) {
+    const { command, args } = executable();
+    const proc = new PiProcess(
+      startChild(
+        command,
+        [...args, '--mode', 'rpc', '--no-session', ...(model ? ['--model', model] : [])],
+        cwd,
+        undefined,
+        'pi models',
       ),
-    async listModels({ cwd }) {
-      const { command, args } = executable();
-      const probe = new PiProcess(
-        startChild(command, [...args, '--mode', 'rpc', '--no-session'], cwd, undefined, 'pi models'),
-        {
-          nativeSessionId: null,
-          onExit() {},
-          onSessionId() {},
-          ask: async () => null,
-        },
+      { nativeSessionId: null, onExit() {}, onSessionId() {}, ask: async () => null },
+    );
+    try {
+      return await read(proc);
+    } finally {
+      await proc.close();
+    }
+  }
+  async function start(ctx: AgentContext) {
+    await requireSession(ctx.cwd, ctx.nativeSessionId);
+    const { command, args } = executable();
+    const ext = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+    const forkCommand = ctx.forkPending ? `sakkan-fork-${randomUUID()}` : undefined;
+    const bridge = fileURLToPath(new URL(`./pi-fork.${ext}`, import.meta.url));
+    return new PiProcess(
+      startChild(
+        command,
+        [...args, '--mode', 'rpc', ...(ctx.nativeSessionId ? ['--session', ctx.nativeSessionId] : []), '-e', bridge],
+        ctx.cwd,
+        { ...process.env, [mcpEnv.url]: ctx.mcp.url, [mcpEnv.token]: ctx.mcp.token, [forkCommandEnv]: forkCommand },
+        ctx.debugLabel ?? 'pi',
+      ),
+      ctx,
+      (target) => (!target && ctx.defaultModel ? ctx.defaultModel() : probe(ctx.cwd, target, (p) => p.currentChoice())),
+      forkCommand,
+    );
+  }
+  function command(ref: TerminalRef, os?: NodeJS.Platform) {
+    // Both nulls are explicit in a stored session. Never emit a resume command
+    // which tells pi to restore these fields from the transcript instead.
+    if (!ref.fresh && (ref.model === null || ref.effort === null)) throw unavailable();
+    return terminalCommand(
+      ref,
+      (id, file, q) =>
+        `pi ${ref.fresh ? '--session-id' : '--session'} ${id} -e ${file('pi-bridge.mjs')}` +
+        terminalOption('--model', ref.model, q) +
+        terminalOption('--thinking', ref.effort, q),
+      os,
+    );
+  }
+  return {
+    terminalCommand: command,
+    async prepareTerminalCommand(ref, os) {
+      if (ref.fresh) return command(ref, os);
+      await requireSession(ref.cwd, ref.nativeSessionId);
+      const effective = await effectiveChoice({ model: ref.model ?? null, effort: ref.effort ?? null }, (target) =>
+        probe(ref.cwd, target, (p) => p.currentChoice()),
       );
-      try {
-        return await probe.listModels();
-      } finally {
-        await probe.close();
-      }
+      return command({ ...ref, ...effective }, os);
     },
+    listModels: ({ cwd }) => probe(cwd, undefined, (p) => p.listModels()),
     terminalOccupied: async (ref) => ref.heartbeat > Date.now() - 30000,
     kind: 'pi',
     idleMs: 0,
-    async open(ctx) {
-      const { command, args } = executable();
-      const ext = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
-      const bridge = fileURLToPath(new URL(`./pi-extension.${ext}`, import.meta.url));
-      const proc = new PiProcess(
-        startChild(
-          command,
-          [
-            ...args,
-            '--mode',
-            'rpc',
-            ...(ctx.nativeSessionId ? [piSessionFlag(ctx.nativeSessionId), ctx.nativeSessionId] : []),
-            '-e',
-            bridge,
-          ],
-          ctx.cwd,
-          { ...process.env, [mcpEnv.url]: ctx.mcp.url, [mcpEnv.token]: ctx.mcp.token },
-          ctx.debugLabel ?? 'pi',
-        ),
-        ctx,
-      );
+    async prepareTerminalFork(ctx) {
+      const proc = await start(ctx);
       try {
+        await proc.fork(ctx.nativePosition);
+      } finally {
+        await proc.close();
+      }
+    },
+    async open(ctx) {
+      const proc = await start(ctx);
+      try {
+        if (ctx.forkPending) await proc.fork(ctx.nativePosition);
         await proc.prepare(ctx.modelChoice);
         return proc;
       } catch (error) {

@@ -1,6 +1,7 @@
 import { AGENT_COLORS, bounds, strokeDataSchema, type Actor, type Item, type StrokeData } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
+import { visibleNotePosition } from './runtime.js';
 import { emptyRight } from './copies.js';
 import { create, liveItem } from './item-writes.js';
 import { editCanvas, type Step } from './history.js';
@@ -51,7 +52,9 @@ export function addNote(
     const box = target && bounds(target);
     const size = { w: 220, h: 80 };
     const topRight = !target && input.x === undefined && input.y === undefined ? input.topRight : undefined;
-    const y = input.y ?? box?.y ?? topRight?.y ?? 0;
+    const visible =
+      !target && !topRight && input.x === undefined && input.y === undefined ? visibleNotePosition(h, size) : undefined;
+    const y = input.y ?? box?.y ?? topRight?.y ?? visible?.y ?? 0;
     const x =
       input.x ??
       (box
@@ -59,7 +62,7 @@ export function addNote(
         : topRight
           ? topRight.x - size.w
           : input.y === undefined
-            ? emptyRight(h, { ...size, x: 0, y, rotation: 0 })
+            ? (visible?.x ?? emptyRight(h, { ...size, x: 0, y, rotation: 0 }))
             : 0);
     const note = create(s, {
       kind: 'note',

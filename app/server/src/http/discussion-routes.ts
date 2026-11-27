@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Catalog } from '../works/catalog.js';
-import { agentReply, replyActor, createMessage, patchThread, threadDetail } from '../db/discussion.js';
+import { agentReply, replyActor, createMessage, retryMessage, patchThread, threadDetail } from '../db/discussion.js';
 import { createAgent, createSession, patchAgent, patchSessionModel } from '../db/agents.js';
 import { fail } from '../works/paths.js';
 import type { AgentRunner } from '../agents/runner.js';
@@ -12,6 +12,16 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, runner?: 
     const result = await createMessage(h, body);
     if (result.message.status === 'queued') runner?.wake(h, result.thread.session_id);
     return result;
+  });
+  register(app, 'retryMessage', ({ params }) => {
+    const h = works.get(params.id);
+    const message = retryMessage(h, params.message_id);
+    if (message.status === 'queued')
+      runner?.wake(
+        h,
+        String(h.db.prepare('SELECT session_id FROM threads WHERE id=?').get(message.thread_id)!.session_id),
+      );
+    return message;
   });
   register(app, 'getThread', ({ params }) => threadDetail(works.get(params.id), params.thread_id));
   register(app, 'patchThread', ({ params, body }) => patchThread(works.get(params.id), params.thread_id, body));

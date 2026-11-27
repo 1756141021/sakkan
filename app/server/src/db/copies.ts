@@ -1,9 +1,11 @@
-import { bounds, titleOf, type Item } from '@sakkan/shared';
+import { monotonicFactory } from 'ulid';
+import { bounds, titleOf, type Item, type Version } from '@sakkan/shared';
 import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import type { Step } from './history.js';
 import { create, writeVersion } from './item-writes.js';
-import { getItem, versions } from './records.js';
+import { getItem, insert, versions } from './records.js';
+import { listLayers } from './layer-records.js';
 import { protectedReason } from './protection.js';
 
 type Shape = Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>;
@@ -22,6 +24,16 @@ export function emptyRight(h: WorkHandle, shape: Shape, source?: Shape) {
   }
   return left - box.x;
 }
+// listLayers orders by z, then id. Allocate IDs in that order to preserve ties.
+const nextLayerId = monotonicFactory();
+function copyLayers(s: Step, source: string, version: Version) {
+  for (const original of listLayers(s.h, source)) {
+    const layer = { ...original, id: nextLayerId(), item_id: version.item_id, base_version_id: version.id };
+    insert(s.h.db, 'image_layers', layer);
+    s.recordLayer(layer.item_id, layer.id, { archived_at: null }, { archived_at: version.created_at });
+    s.notify({ type: 'layer.created', payload: layer });
+  }
+}
 export function copy(s: Step, original: Item, x?: number, y = original.y, parent = original.parent_id, suffix = true) {
   const { h } = s;
   const { kind, w, h: height, rotation, data_json } = original;
@@ -39,7 +51,7 @@ export function copy(s: Step, original: Item, x?: number, y = original.y, parent
   const current =
     original.current_version_id && versions(h.db, original.id).find((v) => v.id === original.current_version_id);
   if (current) {
-    writeVersion(
+    const version = writeVersion(
       s,
       item,
       {
@@ -55,6 +67,7 @@ export function copy(s: Step, original: Item, x?: number, y = original.y, parent
       true,
       current.id,
     );
+    if (kind === 'image') copyLayers(s, current.id, version);
   } else s.notify({ type: 'item.created', payload: item });
   return getItem(h.db, h.id, item.id);
 }

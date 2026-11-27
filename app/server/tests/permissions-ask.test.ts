@@ -5,6 +5,7 @@ import { ulid } from 'ulid';
 import { rest, type ResponseOf } from '@sakkan/shared';
 import type { AgentAdapter } from '../src/agents/adapter.js';
 import { AgentRunner } from '../src/agents/runner.js';
+import { adapters } from '../src/agents/registry.js';
 import { createServer } from '../src/http/app.js';
 import { conversation } from './discussion-fixture.js';
 import { host, test, type TestEnv } from './fixture.js';
@@ -49,7 +50,7 @@ async function setup(f: TestEnv, options: { timeout_ms?: number; signal?: AbortS
       };
     },
   };
-  const runner = new AgentRunner(f.works, { 'claude-code': adapter, pi: adapter }, randomUUID());
+  const runner = new AgentRunner(f.works, { ...adapters, 'claude-code': adapter, pi: adapter }, randomUUID());
   const work = () => f.success('getWork', { id });
   const detail = () => f.success('getThread', { id, thread_id: thread.id });
   const start = async () => {
@@ -150,10 +151,13 @@ test('server restart cancels orphaned pending rows including archived works', as
       JSON.stringify(askFields.options),
       new Date().toISOString(),
     );
-  await f.app.close();
   const s = await createServer(f.env, { adapters: false });
   try {
-    expect(s.works.get(id).db.prepare('SELECT status, choice FROM permission_requests').get()).toMatchObject({
+    const status = () => s.works.get(id).db.prepare('SELECT status, choice FROM permission_requests').get();
+    expect(status()).toMatchObject({ status: 'pending', choice: null });
+    await f.app.close();
+    s.recoverOrphanPermissions();
+    expect(status()).toMatchObject({
       status: 'cancelled',
       choice: null,
     });

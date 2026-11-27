@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answerPermission } from './permissionAnswer';
-import type { PermissionRequest } from '@sakkan/shared';
+import type { Agent, PermissionRequest } from '@sakkan/shared';
 import type { Point } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { panelPosition, type Rect, type Size } from './model';
@@ -8,7 +8,7 @@ import { panelPosition, type Rect, type Size } from './model';
 type Props = {
   requests: PermissionRequest[];
   workId: string;
-  agent: 'claude-code' | 'pi';
+  agent: Agent['kind'];
   agentName: string;
   sessionTitle: string;
   bubble: Rect;
@@ -44,8 +44,21 @@ export function permissionPosition(
   };
 }
 
-export function PermissionPrompt({
-  requests,
+export function PermissionPrompt({ requests, ...props }: Props) {
+  const request = requests[0];
+  return request ? (
+    <PermissionCard
+      key={`${props.workId}:${request.id}`}
+      request={request}
+      remaining={requests.length - 1}
+      {...props}
+    />
+  ) : null;
+}
+
+function PermissionCard({
+  request,
+  remaining,
   workId,
   agent,
   agentName,
@@ -53,17 +66,15 @@ export function PermissionPrompt({
   bubble,
   threadOpen,
   size,
-}: Props) {
+}: Omit<Props, 'requests'> & { request: PermissionRequest; remaining: number }) {
   const [height, setHeight] = useState(0);
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState('');
   const root = useRef<HTMLDivElement>(null);
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const request = requests[0];
-  const options = request?.options_json ?? [];
-  const focused = request
-    ? (options.find((option) => option.id === request.default_option && option.role === 'deny') ?? options[0])
-    : undefined;
+  const defaultButton = useRef<HTMLButtonElement>(null);
+  const options = request.options_json;
+  const focused =
+    options.find((option) => option.id === request.default_option && option.role === 'deny') ?? options[0];
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -75,9 +86,8 @@ export function PermissionPrompt({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (focused) buttons.current.get(focused.id)?.focus({ preventScroll: true });
-  }, [focused?.id, request?.id]);
-  if (!request) return null;
+    defaultButton.current?.focus();
+  }, [focused?.id]);
   const position = permissionPosition(bubble, size, height, threadOpen);
   const detailLines = request.detail.split('\n').length;
   const answer = async (optionId: string) => {
@@ -100,7 +110,13 @@ export function PermissionPrompt({
       onPointerUp={keepPermissionOpen}
       onKeyDown={keepPermissionOpen}
     >
-      <section className="panel glass permission-card" aria-label="權限詢問" aria-modal="true" role="dialog">
+      <section
+        className="panel glass permission-card"
+        style={{ maxHeight: Math.max(0, size.height - 24) }}
+        aria-label="權限詢問"
+        aria-modal="true"
+        role="dialog"
+      >
         <div className="permission-session">
           <Avatar kind={agent} />
           <span>
@@ -109,7 +125,7 @@ export function PermissionPrompt({
         </div>
         <div className="permission-heading">
           <h2>{request.title}</h2>
-          {requests.length > 1 && <small>還有 {requests.length - 1} 個</small>}
+          {remaining > 0 && <small>還有 {remaining} 個</small>}
         </div>
         {request.detail && (
           <div className="permission-detail" title={request.detail} data-lines={detailLines}>
@@ -120,10 +136,7 @@ export function PermissionPrompt({
           {options.map((option) => (
             <button
               key={option.id}
-              ref={(element) => {
-                if (element) buttons.current.set(option.id, element);
-                else buttons.current.delete(option.id);
-              }}
+              ref={focused?.id === option.id ? defaultButton : undefined}
               className={`permission-option ${option.role}`}
               data-default-option={focused?.id === option.id ? option.id : undefined}
               disabled={sending !== null}

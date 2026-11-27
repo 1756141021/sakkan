@@ -1,6 +1,7 @@
 import { useEffect, type DragEvent, type RefObject } from 'react';
 import { isMarkdownFile, markdownMime } from '@sakkan/shared';
-import { run, upload, useSpace } from '../api/workspace';
+import { run, useSpace } from '../api/workspace';
+import { uploadFile } from '../api/client';
 import { world, type Point } from './geometry';
 const known = new Map([
   ['mp4', 'video/mp4'],
@@ -26,7 +27,7 @@ export function useImageDrop(id: string, mouse: RefObject<Point>) {
     const origin = world(point, useSpace.getState().view);
     run(async () => {
       for (const [index, file] of files.entries())
-        await upload(id, file, { x: origin.x + 18 * index, y: origin.y + 18 * index }, clipboard);
+        await uploadFile(id, file, clipboard, { x: origin.x + 18 * index, y: origin.y + 18 * index });
     });
     return true;
   }

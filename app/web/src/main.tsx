@@ -10,17 +10,13 @@ import { useOutsideComments } from './comments/useOutsideComments';
 import { BackgroundMenu } from './ui/BackgroundMenu';
 import { Backdrop } from './canvas/Backdrop';
 import { flushBackground, useBackgroundDraft } from './api/background';
-import { cover, flushView, history, run, select, start, useSpace, viewport } from './api/workspace';
+import { cover, flushView, run, start, useSpace } from './api/workspace';
 import { bindCanvasKeys } from './canvas/shortcuts';
-import { arrange, deleteSelection, createSelectionGroup, ungroup } from './canvas/groupActions';
-import { keyboardZoom } from './canvas/geometry';
-import { runItemAction } from './canvas/itemExport';
-import { escapeComments } from './comments/state';
+import { canvasEscape, canvasKeyAction } from './canvas/keyboardActions';
 import { Canvas } from './canvas/Canvas';
 import { Works } from './ui/Works';
 import { Toast } from './ui/components';
 import { bindDebugReports } from './debugReport';
-import { toggleSnap } from './api/snapSettings';
 function App() {
   useOutsideComments();
   const scene = useSpace((s) => s.scene);
@@ -30,39 +26,7 @@ function App() {
     const unbindDebug = bindDebugReports(window);
     run(start);
     const prevent = (e: Event) => e.preventDefault();
-    const unbindKeys = bindCanvasKeys({
-      escape(e) {
-        if (!document.querySelector('.work-list,.rename,.background-menu')) {
-          const closed = escapeComments();
-          if (closed) {
-            if (closed === 'draft') select(null);
-            e.preventDefault();
-            return;
-          }
-        }
-        if (!document.querySelector('.work-list,.rename')) select(null);
-      },
-      action(action, repeat) {
-        const { scene, selected, view, groupEdit } = useSpace.getState();
-        if (!scene) return;
-        if (groupEdit && (action === 'createGroup' || action === 'ungroup' || action === 'arrangeGroup')) return;
-        if (action === 'toggleGridSnap') {
-          if (!repeat) run(() => toggleSnap('grid', true));
-        } else if (action === 'undo' || action === 'redo') run(() => history(action));
-        else if (action === 'zoomIn' || action === 'zoomOut' || action === 'zoomReset')
-          viewport(keyboardZoom(action, view, { width: innerWidth, height: innerHeight }));
-        else if (!repeat) {
-          const tile = scene.items.find((t) => t.id === selected);
-          if (action === 'createGroup') run(createSelectionGroup);
-          else if (action === 'delete') run(() => deleteSelection(scene));
-          else if (action === 'ungroup') {
-            if (tile?.kind === 'group') run(() => ungroup(scene.work.id, tile.id));
-          } else if (action === 'arrangeGroup') {
-            if (tile?.kind === 'group') run(() => arrange(scene.work.id, tile.id));
-          } else if (tile && tile.kind !== 'group') runItemAction(action, scene, tile);
-        }
-      },
-    });
+    const unbindKeys = bindCanvasKeys({ escape: canvasEscape, action: canvasKeyAction });
     const save = () => {
         run(() => cover(true));
         run(() => flushView());

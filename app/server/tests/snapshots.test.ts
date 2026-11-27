@@ -2,7 +2,7 @@ import { expect, vi } from 'vitest';
 import { HOST, pageUrl } from '@sakkan/shared';
 import { SnapshotQueue, type SnapshotBrowser } from '../src/snapshots/queue.js';
 import { setPoster } from '../src/blobs/store.js';
-import type { WorkHandle } from '../src/works/catalog.js';
+import { Catalog, type WorkHandle } from '../src/works/catalog.js';
 import { test as base } from './fixture.js';
 import { png } from './discussion-fixture.js';
 import { placePage } from './page-fixture.js';
@@ -53,6 +53,29 @@ test('backfills versions without posters at startup, including archived works', 
     expect(capture).toHaveBeenCalledExactlyOnceWith(pageUrl(origin, h.id, missing.id), { width: 1280, height: 800 });
     expect(poster(h, missing.id)).toMatch(/^[a-f0-9]{64}$/);
   } finally {
+    await queue.close();
+  }
+});
+
+test('090: discovering a work after startup waits for the first open and backfills only once', async ({ f, image }) => {
+  const capture = vi.fn<SnapshotBrowser['capture']>().mockResolvedValue(image);
+  const queue = new SnapshotQueue(f.works, origin, async () => ({ capture, close: async () => {} }));
+  const other = new Catalog(f.env);
+  try {
+    queue.start();
+    const work = other.create();
+    const { version } = await placePage(other.get(work.id), '<p>Late backup</p>');
+    other.close();
+    expect((await f.success('listWorks')).map((w) => w.id)).toContain(work.id);
+    await queue.drain();
+    expect(capture).not.toHaveBeenCalled();
+    await f.success('getWork', { id: work.id });
+    await f.success('getWork', { id: work.id });
+    await queue.drain();
+    expect(capture).toHaveBeenCalledExactlyOnceWith(pageUrl(origin, work.id, version.id), { width: 1280, height: 800 });
+    expect(poster(f.works.get(work.id), version.id)).toMatch(/^[a-f0-9]{64}$/);
+  } finally {
+    other.close();
     await queue.close();
   }
 });

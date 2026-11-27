@@ -1,12 +1,14 @@
-import { agentStatusSchema, type Actor, type Item, type ResponseOf } from '@sakkan/shared';
+import { agentStatusSchema, bounds, type RequestOf, type Actor, type Item, type ResponseOf } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
-import { mutation } from './events.js';
+import { mutation, latest } from './events.js';
 import { getItem, update } from './records.js';
 import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';
 
 const grace = 5000;
+type Viewport = RequestOf<'putPresence'>['body']['viewport'];
 class Presence {
+  view?: { ids: string[]; viewport: Viewport; until: number };
   expires = new Map<string, number>();
   offlineSince?: number;
   prune(time: number) {
@@ -24,15 +26,38 @@ function current(h: WorkHandle) {
 }
 export function presenceConnection(h: WorkHandle) {
   const state = current(h);
+  if (!h.listeners.size) state.view = undefined;
   state.offlineSince = h.listeners.size ? undefined : Date.now();
 }
-export function putPresence(h: WorkHandle, ids: string[]) {
+export function putPresence(h: WorkHandle, ids: string[], visible?: string[], viewport?: Viewport) {
   const state = current(h),
     time = Date.now();
   if (!h.listeners.size) state.offlineSince ??= time;
   for (const id of ids) getItem(h.db, h.id, id);
   for (const id of ids) state.expires.set(id, time + grace);
+  if (visible) state.view = { ids: visible, viewport, until: time + grace };
   return { ok: true };
+}
+export function visibleNotePosition(h: WorkHandle, size: { w: number; h: number }) {
+  const view = current(h).view;
+  if (!view || view.until <= Date.now() || !h.listeners.size) return;
+  const box = h.db
+    .prepare(
+      'SELECT x,y,w,h,rotation FROM items WHERE archived_at IS NULL AND hidden=0 AND id IN (SELECT value FROM json_each(?))',
+    )
+    .all(JSON.stringify(view.ids))
+    .map((row) => bounds(row as Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>))
+    .reduce<ReturnType<typeof bounds> | undefined>(
+      (right, b) => (!right || b.x + b.w > right.x + right.w ? b : right),
+      undefined,
+    );
+  const v = view.viewport;
+  if (!box && !v) return;
+  const x = box ? box.x + box.w + 24 : v!.x + (v!.w - size.w) / 2;
+  const y = box?.y ?? v!.y + (v!.h - size.h) / 2;
+  return v
+    ? { x: Math.max(v.x, Math.min(x, v.x + v.w - size.w)), y: Math.max(v.y, Math.min(y, v.y + v.h - size.h)) }
+    : { x, y };
 }
 export function operating(h: WorkHandle, id: string) {
   const state = presence.get(h),
@@ -61,15 +86,12 @@ export function setStatus(h: WorkHandle, actor: Actor, state: Status['state'], t
   if (!validated.success) fail(400, 'agent 狀態無效');
   const status = validated.data;
   const map = statuses.get(h) ?? new Map<string, Status>();
-  mutation(
-    h,
-    (notify) => notify({ type: 'agent.status', payload: status }),
-    () => {
-      if (state === 'idle') map.delete(agent.id);
-      else map.set(agent.id, status);
-      statuses.set(h, map);
-    },
-  );
+  if (state === 'idle') map.delete(agent.id);
+  else map.set(agent.id, status);
+  statuses.set(h, map);
+  h.emit({ type: 'agent.status', seq: latest(h), payload: status });
   return status;
 }
+export const currentStatuses = (h: WorkHandle) =>
+  h.agents().map(({ id }) => statuses.get(h)?.get(id) ?? { agent_id: id, state: 'idle' as const });
 export const agentBusy = (h: WorkHandle) => !!statuses.get(h)?.size;

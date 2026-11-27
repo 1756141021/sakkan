@@ -1,10 +1,15 @@
-// A stream-json peer for the real SDK. No network, credentials or session files.
+// A stream-json peer for the real SDK. Only the work-copy fixture opts in to writing a transcript.
 import { randomUUID } from 'node:crypto';
-const session_id = '8ec62bb8-15a5-40d8-afbc-4c31158c4401';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+const option = (flag) =>
+  args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) ??
+  (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+const session_id = option('--resume') ?? '8ec62bb8-15a5-40d8-afbc-4c31158c4401';
 const send = (data) => process.stdout.write(JSON.stringify(data) + '\n');
 const respond = (request_id, response) =>
   send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
-const option = (flag) => process.argv.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1);
 let model = option('--model') ?? 'fixture-claude';
 let effort = option('--effort') ?? 'low';
 const controls = [];
@@ -20,6 +25,30 @@ function result(text, failed = false) {
     uuid: randomUUID(),
     user_message_uuids: [user.uuid],
   });
+}
+function recordTurn(position) {
+  const dir = process.env.SAKKAN_FAKE_CLAUDE_PROJECT;
+  if (!dir) return;
+  const file = join(dir, `${session_id}.jsonl`);
+  const rows = existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    : [];
+  const parent = rows.findLast((row) => 'parentUuid' in row)?.uuid ?? null;
+  const common = { cwd: process.cwd(), sessionId: session_id, timestamp: new Date().toISOString() };
+  const turn = [
+    { ...common, uuid: user.uuid, parentUuid: parent, type: 'user', message: user.message },
+    {
+      ...common,
+      uuid: position,
+      parentUuid: user.uuid,
+      type: 'assistant',
+      message: { role: 'assistant', content: 'Done' },
+    },
+  ];
+  appendFileSync(file, turn.map((row) => JSON.stringify(row)).join('\n') + '\n');
 }
 let tail = '';
 for await (const chunk of process.stdin.setEncoding('utf8')) {
@@ -77,6 +106,13 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       user = msg;
       send({ type: 'system', subtype: 'init', session_id, uuid: randomUUID() });
       if (msg.message.content[0].text.includes('wait-for-interrupt')) continue;
+      const position = randomUUID();
+      send({ type: 'assistant', session_id, uuid: position, parent_tool_use_id: null, message: {} });
+      if (msg.message.content[0].text.includes('copy-fixture')) {
+        recordTurn(position);
+        result(JSON.stringify({ args, position }));
+        continue;
+      }
       if (msg.message.content[0].text === 'model-state') {
         result(JSON.stringify({ model, effort, controls }));
         continue;

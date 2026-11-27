@@ -10,36 +10,42 @@ import { mediaTile } from './media/session';
 import type { ItemAction } from './shortcuts';
 
 const takeOut = ['download', 'clipboard', 'reveal'] as const;
+type ExportAction = (typeof takeOut)[number];
+function exportReason(action: ExportAction, t: Tile) {
+  if (!mediaTile(t)) return '選中的物件沒有媒體原檔';
+  if (!t.current_version) return '選中的物件沒有目前版本';
+  if (action === 'download' && t.current_version.downloadable === false) return '這個版本不提供下載';
+  if (action === 'clipboard' && t.kind !== 'image') return '只有圖片可以複製到剪貼簿';
+}
 export function itemActions(t: Tile) {
-  const version = t.current_version;
-  if (!mediaTile(t) || !version) return [];
-  return takeOut.filter((action) =>
-    action === 'download' ? version.downloadable !== false : action === 'clipboard' ? t.kind === 'image' : true,
-  );
+  return takeOut.filter((action) => !exportReason(action, t));
 }
 export function runItemAction(action: ItemAction, scene: Scene, t: Tile) {
+  run(() => performItemAction(action, scene, t));
+}
+export async function performItemAction(action: ItemAction, scene: Scene, t: Tile) {
   const params = { id: scene.work.id, item_id: t.id };
-  if (action === 'delete') return run(() => remove(params.id, t.id));
+  if (action === 'delete') return remove(params.id, t.id);
   if (action === 'duplicate') {
-    if (t.kind !== 'stroke') run(() => duplicate(scene, t));
-    return;
+    if (t.kind === 'stroke') return '不能單獨複製筆跡';
+    return duplicate(scene, t);
   }
-  if (!itemActions(t).includes(action)) return;
+  const reason = exportReason(action, t);
+  if (reason) return reason;
   if (action === 'download') {
     const link = document.createElement('a');
     link.href = route('downloadItem', params);
     link.download = '';
     link.click();
-  } else if (action === 'reveal') run(() => api('revealItem', { params }));
-  else
-    run(async () => {
-      try {
-        await copyOriginalImage(original(params.id, t));
-        toast('已複製');
-      } catch (error) {
-        throw new Error(`複製失敗：${error instanceof Error ? error.message : '無法寫入剪貼簿'}`);
-      }
-    });
+  } else if (action === 'reveal') await api('revealItem', { params });
+  else {
+    try {
+      await copyOriginalImage(original(params.id, t));
+      toast('已複製');
+    } catch (error) {
+      throw new Error(`複製失敗：${error instanceof Error ? error.message : '無法寫入剪貼簿'}`);
+    }
+  }
 }
 function animatedPng(data: ArrayBuffer) {
   const chunks = new DataView(data);

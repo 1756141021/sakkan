@@ -16,7 +16,8 @@ vi.mock('react-konva', () => ({ Circle: () => null, Group: () => null, Line: () 
 vi.mock('zustand', async (importOriginal) => ({
   ...(await importOriginal<typeof import('zustand')>()),
   // Static rendering would otherwise read Zustand's initial snapshot, not the mounted overlay state.
-  useStore: <T,>(store: { getState: () => T }) => store.getState(),
+  useStore: <T, S>(store: { getState: () => T }, selector?: (state: T) => S) =>
+    selector ? selector(store.getState()) : store.getState(),
 }));
 vi.mock('../src/canvas/layerAssets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/canvas/layerAssets')>()),

@@ -3,6 +3,7 @@ import {
   actionIds,
   actionPlace,
   bindingKind,
+  platformOf,
   type ActionId,
   type KeyBinding,
   type Place,
@@ -12,13 +13,13 @@ import { sameBinding } from './match';
 import type { Bindings } from './store';
 
 export const placesOverlap = (a: Place, b: Place) => a === 'any' || b === 'any' || a === b;
-export function findConflicts(id: ActionId, binding: InputBinding, bindings: Bindings) {
+export function findConflicts(id: ActionId, binding: InputBinding, bindings: Bindings, platform = platformOf()) {
   const kind = bindingKind(binding);
   return actionIds.filter(
     (other) =>
       id !== other &&
       placesOverlap(actionPlace(id, kind), actionPlace(other, kind)) &&
-      bindings[other].some((assigned) => sameBinding(binding, assigned)),
+      bindings[other].some((assigned) => sameBinding(binding, assigned, platform)),
   );
 }
 

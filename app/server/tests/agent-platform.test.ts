@@ -42,7 +42,7 @@ test('resolves only local executables including Windows npm .CMD without invokin
 });
 test('EOF gives a stubborn fake child five seconds then reaps it and its descendant', async ({ f }) => {
   // A 20-second failsafe prevents a broken implementation leaving test processes behind.
-  const script = `const c=require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{stdio:'ignore'});process.stdout.write(String(c.pid)+'\\n');process.stdin.resume();setTimeout(()=>process.exit(1),20000);`;
+  const script = `const c=require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{stdio:'ignore',windowsHide:true});process.stdout.write(String(c.pid)+'\\n');process.stdin.resume();setTimeout(()=>process.exit(1),20000);`;
   const child = startChild(process.execPath, ['-e', script], f.dir);
   const [line] = await once(child.stdout, 'data');
   const grandchild = Number(String(line).trim());

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import type Konva from 'konva';
 import { setCapture, useSpace, viewport } from '../api/workspace';
+import type { DragTrace } from '../input/trace';
 import { useInputs } from '../input/store';
 import { captureCover } from './cover';
 import { useImageDrop } from './useImageDrop';
@@ -12,7 +13,9 @@ export function useSurface(id: string) {
   const [size, setSize] = useState(dimensions),
     [dragging, setDragging] = useState(false);
   const stage = useRef<Konva.Stage>(null),
-    pan = useRef<{ pointerId: number; pointer: Point; capture: Element; hold?: string } | null>(null);
+    pan = useRef<{ pointerId: number; pointer: Point; capture: Element; hold?: string; trace?: DragTrace } | null>(
+      null,
+    );
   const mouse = useRef<Point>({ x: size.width / 2, y: size.height / 2 });
   const drop = useImageDrop(id, mouse);
   useEffect(() => {
@@ -24,8 +27,9 @@ export function useSurface(id: string) {
       setCapture(null);
     };
   }, [id]);
-  const end = useCallback((pointerId?: number) => {
+  const end = useCallback((pointerId?: number, reason?: string) => {
     if (pointerId !== undefined && pan.current?.pointerId !== pointerId) return;
+    pan.current?.trace?.end(reason);
     pan.current = null;
     setDragging(false);
   }, []);
@@ -40,8 +44,8 @@ export function useSurface(id: string) {
       }),
     [end],
   );
-  function start(e: PointerEvent, hold?: string) {
-    pan.current = { pointerId: e.pointerId, pointer: pointerPoint(e), capture: e.currentTarget, hold };
+  function start(e: PointerEvent, hold?: string, trace?: DragTrace) {
+    pan.current = { pointerId: e.pointerId, pointer: pointerPoint(e), capture: e.currentTarget, hold, trace };
   }
   function move(e: PointerEvent, dragged: boolean) {
     mouse.current = pointerPoint(e);
@@ -49,6 +53,7 @@ export function useSurface(id: string) {
     if (current?.pointerId !== e.pointerId) return false;
     if (dragged) {
       // Move the current view by the pointer's step so a wheel zoom in the middle of a drag is kept.
+      current.trace?.start();
       const { pointer } = current;
       const view = useSpace.getState().view;
       current.pointer = mouse.current;

@@ -15,12 +15,34 @@ export async function loadImage(url: string) {
   await img.decode();
   return img;
 }
+// Share in-flight decodes and recently used thumbnails by their immutable asset URL.
+// Limit retention to small images; originals can be tens of MB each.
+const thumbnailCache = new Map<string, Promise<HTMLImageElement>>();
+const maxThumbnails = 128;
+function thumbnail(url: string) {
+  const existing = thumbnailCache.get(url);
+  const image = existing ?? loadImage(url);
+  thumbnailCache.delete(url);
+  thumbnailCache.set(url, image);
+  if (thumbnailCache.size > maxThumbnails) thumbnailCache.delete(thumbnailCache.keys().next().value!);
+  if (!existing) {
+    image.then(
+      ({ naturalWidth, naturalHeight }) => {
+        if (naturalWidth * naturalHeight > 320 * 320 && thumbnailCache.get(url) === image) thumbnailCache.delete(url);
+      },
+      () => {
+        if (thumbnailCache.get(url) === image) thumbnailCache.delete(url);
+      },
+    );
+  }
+  return image;
+}
 export function useImage(url: string) {
   const [source, setSource] = useState<{ url: string; img: HTMLImageElement } | null>(null);
   useEffect(() => {
     if (!url) return;
     let live = true;
-    loadImage(url)
+    thumbnail(url)
       .then((img) => {
         if (live) setSource({ url, img });
       })

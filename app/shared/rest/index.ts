@@ -13,7 +13,7 @@ export const rest = {
     '/api/debug-log',
     emptyRequest.extend({
       body: z.strictObject({
-        source: z.enum(['error', 'unhandledrejection', 'notice']),
+        source: z.enum(['error', 'unhandledrejection', 'notice', 'input']),
         message: z.string().min(1).max(8192),
       }),
     }),

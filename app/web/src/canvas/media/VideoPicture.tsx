@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type Konva from 'konva';
 import { Circle, Group, Line } from 'react-konva';
+import type { InputResult } from '../../debugReport';
 import { token } from '../../ui/components';
 import { useImage } from '../layerAssets';
 import { Picture, Pill } from './Picture';
@@ -79,12 +80,20 @@ function bindVideo({ video, url, session, key, latest, picture, setPlaying }: Vi
   let cancelFrames: (() => void) | undefined;
   const canvas = (cached?.image as HTMLCanvasElement | undefined) ?? document.createElement('canvas');
   const pause = () => video.pause();
-  const toggle = () => {
+  const toggle = (result?: InputResult) => {
     interacted = true;
-    if (!video.paused) pause();
-    else {
+    if (!video.paused) {
+      pause();
+      result?.();
+    } else {
       session.playback.start(pause);
-      void video.play().catch(() => session.playback.stop(pause));
+      void video.play().then(
+        () => result?.(),
+        (error: unknown) => {
+          session.playback.stop(pause);
+          result?.(error instanceof Error ? `無法播放：${error.message}` : '無法播放影片');
+        },
+      );
     }
   };
   const total = () => {

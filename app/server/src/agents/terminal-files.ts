@@ -14,7 +14,7 @@ export const mcpUrl = (work: string, agent: string, session?: string) =>
 export function terminalFiles(platform: string, work: string, agent: Agent, token: string) {
   const base = directPath(platform, 'agents');
   mkdirSync(base, { recursive: true, mode: 0o700 });
-  const directory = directPath(base, agent.id);
+  const directory = directPath(directPath(base, agent.id), work);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const dist = join(programRoot, 'app', 'server', 'dist', 'agents');
   const config: BridgeConfig = {

@@ -7,6 +7,7 @@ import { Panel } from './components';
 import { WorkList } from './WorkList';
 import { NameInput } from './WorkRow';
 type Menu = { w: WorkSummary; x: number; y: number };
+type EditTarget = { id: string; place: 'pill' | 'row' };
 function WorkMenu({
   menu,
   edit,
@@ -46,12 +47,10 @@ function WorkMenu({
     </Panel>
   );
 }
-export function Works() {
-  const current = useSpace((s) => s.scene?.work),
-    active = useSpace((s) => s.active),
-    root = useRef<HTMLDivElement>(null);
+function useWorkMenu(currentId: string | undefined) {
+  const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false),
-    [editing, edit] = useState<string | null>(null),
+    [editing, edit] = useState<EditTarget | null>(null),
     [menu, setMenu] = useState<Menu | null>(null);
   const close = () => {
     setOpen(false);
@@ -79,7 +78,17 @@ export function Works() {
       document.removeEventListener('keydown', esc);
     };
   }, [open, menu, editing]);
+  useEffect(() => {
+    if (editing?.place === 'pill' && editing.id !== currentId) edit(null);
+  }, [editing, currentId]);
+  return { root, open, setOpen, editing, edit, menu, setMenu, close };
+}
+export function Works() {
+  const current = useSpace((s) => s.scene?.work),
+    active = useSpace((s) => s.active);
+  const { root, open, setOpen, editing, edit, menu, setMenu, close } = useWorkMenu(current?.id);
   if (!current) return null;
+  const editingPill = editing?.place === 'pill' && editing.id === current.id;
   const choose = (id: string) => {
     close();
     run(() => openWork(id));
@@ -103,18 +112,18 @@ export function Works() {
           }
         }}
         onClick={() => {
-          if (editing !== 'current') setOpen(!open);
+          if (!editingPill) setOpen(!open);
         }}
       >
-        {editing === 'current' ? (
-          <NameInput name={current.title} finish={(v) => finish(current.id, v)} />
+        {editingPill ? (
+          <NameInput name={current.title} finish={(v) => finish(editing.id, v)} />
         ) : (
           <span
             className="work-title"
             onDoubleClick={(e) => {
               e.stopPropagation();
               setOpen(false);
-              edit('current');
+              edit({ id: current.id, place: 'pill' });
             }}
           >
             {current.title}
@@ -131,7 +140,8 @@ export function Works() {
       {open && (
         <WorkList
           current={current.id}
-          {...{ editing, close, choose, finish }}
+          editing={editing?.place === 'row' ? editing.id : null}
+          {...{ close, choose, finish }}
           menuOpen={!!menu}
           context={(w, e) =>
             setMenu({
@@ -148,7 +158,7 @@ export function Works() {
           close={close}
           dismiss={() => setMenu(null)}
           edit={() => {
-            edit(menu.w.id);
+            edit({ id: menu.w.id, place: 'row' });
             setMenu(null);
           }}
         />

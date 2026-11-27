@@ -2,7 +2,17 @@ import Konva from 'konva';
 import { Group, Layer, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { visibleLayers, bounds, intersection, type ImageLayer, type RequestOf } from '@sakkan/shared';
+import type { ReactNode } from 'react';
+import {
+  visibleLayers,
+  bounds,
+  intersection,
+  messageByteLimit,
+  messageSizeError,
+  selectionBytes,
+  type ImageLayer,
+  type RequestOf,
+} from '@sakkan/shared';
 import { imageUrl, loadImage } from '../canvas/layerAssets';
 import { NoteLinks } from '../canvas/AgentNote';
 import { TileNode } from '../canvas/TileNode';
@@ -11,10 +21,10 @@ import { noteBox } from '../canvas/noteLayout';
 import { layoutAgentNote, rasterNote } from '../canvas/noteRaster';
 import type { Tile } from '../canvas/geometry';
 import type { Drawing } from '../canvas/pen/drawing';
-import { captureSource, captureSize, type Mark } from './model';
+import { captureSource, captureSize, type Mark, type Rect, type Size } from './model';
 import { mediaFrame } from '../canvas/media/MediaPicture';
 import { selectionMedia, type Frame } from '../canvas/media/frames';
-import type { MediaSession } from '../canvas/media/session';
+import { mediaTile, type MediaSession } from '../canvas/media/session';
 async function source(
   id: string,
   t: Tile,
@@ -29,6 +39,35 @@ async function source(
   const overlays = await Promise.all(visibleLayers(layers).map(async (l) => [l.id, await load(l.blob_sha)] as const));
   return { captureImage: base, captureLayers: new Map(overlays), layers };
 }
+function offscreen(r: Rect, { width, height }: Size) {
+  const sx = width / r.w,
+    sy = height / r.h;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw Error('無法建立選區截圖');
+  const root = createRoot(document.createElement('div'));
+  const ref: { current: Konva.Stage | null } = { current: null };
+  const draw = (children: ReactNode) => {
+    flushSync(() =>
+      root.render(
+        <Stage ref={ref} width={width} height={height}>
+          <Layer listening={false}>
+            <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
+              {children}
+            </Group>
+          </Layer>
+        </Stage>,
+      ),
+    );
+    if (!ref.current) throw Error('無法建立選區截圖');
+    const layer = ref.current.getLayers()[0];
+    layer.draw();
+    ctx.drawImage(layer.getNativeCanvasElement(), 0, 0, width, height);
+  };
+  return { sx, sy, draw, png: () => canvas.toDataURL('image/png'), close: () => root.unmount() };
+}
 async function capture(
   id: string,
   mark: Mark,
@@ -40,9 +79,6 @@ async function capture(
   const selected = mark.kind === 'element' ? ordered.find((t) => t.id === mark.item_id && agentNote(t)) : undefined;
   const selectedNote = selected && (await layoutAgentNote(selected));
   const r = selectedNote ? bounds(selectedNote) : mark.world_rect_json;
-  const { width, height } = captureSize(r, ordered);
-  const sx = width / r.w,
-    sy = height / r.h;
   const intersects = (t: Tile) =>
     intersection(t, r) || t.id === mark.item_id || strokes.get(t.id)?.some((s) => s.id === mark.item_id);
   const notes = new Map<string, Tile>();
@@ -58,15 +94,10 @@ async function capture(
   const layout = ordered.map((t) => notes.get(t.id) ?? t);
   const tiles = layout.filter(intersects);
   const frames = new Map<string, Pick<Frame, 'context'>>();
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw Error('無法建立選區截圖');
-  const root = createRoot(document.createElement('div'));
+  const { sx, sy, draw, png, close } = offscreen(r, captureSize(r, ordered));
   const batchSize = 4;
-  const ref: { current: Konva.Stage | null } = { current: null };
   try {
+    draw(<NoteLinks tiles={layout} agents={agents} />);
     for (let i = 0; i < tiles.length; i += batchSize) {
       const batch = tiles.slice(i, i + batchSize);
       const imgs = await Promise.all(
@@ -81,52 +112,54 @@ async function capture(
           return { ...(await source(id, t, sx, sy, frame, stacks.get(t.id))), captureNote };
         }),
       );
-      flushSync(() =>
-        root.render(
-          <Stage ref={ref} width={width} height={height}>
-            <Layer listening={false}>
-              <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
-                {i === 0 && <NoteLinks tiles={layout} agents={agents} />}
-                {batch.map((t, j) => (
-                  <TileNode
-                    key={t.id}
-                    t={t}
-                    agents={agents}
-                    id={id}
-                    scale={sx}
-                    selected={false}
-                    strokes={strokes.get(t.id)}
-                    {...imgs[j]}
-                  />
-                ))}
-              </Group>
-            </Layer>
-          </Stage>,
-        ),
+      draw(
+        batch.map((t, j) => (
+          <TileNode
+            key={t.id}
+            t={t}
+            agents={agents}
+            id={id}
+            scale={sx}
+            selected={false}
+            strokes={strokes.get(t.id)}
+            {...imgs[j]}
+          />
+        )),
       );
-      if (!ref.current) throw Error('無法建立選區截圖');
-      const layer = ref.current.getLayers()[0];
-      layer.draw();
-      ctx.drawImage(layer.getNativeCanvasElement(), 0, 0, width, height);
     }
+    const inFrame = tiles.filter((t) => mediaTile(t) && intersection(t, r));
+    const { images, context } = selectionMedia(inFrame, frames, mark);
+    const capture = inFrame.map(({ id: item_id, current_version_id: version_id, x, y, w, h, rotation }) => ({
+      item_id,
+      version_id,
+      x,
+      y,
+      w,
+      h,
+      rotation,
+    }));
     return {
       world_rect_json: r,
-      screenshot: canvas.toDataURL('image/png'),
-      ...selectionMedia(tiles, frames, mark),
+      screenshot: png(),
+      images,
+      context: { ...context, capture },
     };
   } finally {
-    root.unmount();
+    close();
   }
 }
 export async function captureSelections(id: string, marks: Mark[], drawing: Drawing, session?: MediaSession | null) {
   const selections: RequestOf<'createMessage'>['body']['selections'] = [];
+  let bytes = 2; // JSON array brackets
   for (const m of marks) {
     const fields = await capture(id, m, drawing, session);
-    selections.push(
+    const selection =
       m.kind === 'element'
-        ? { ...fields, kind: 'element', item_id: m.item_id! }
-        : { ...fields, kind: 'area', item_id: m.item_id },
-    );
+        ? { ...fields, kind: 'element' as const, item_id: m.item_id! }
+        : { ...fields, kind: 'area' as const, item_id: m.item_id };
+    bytes += selectionBytes(selection) + (selections.length ? 1 : 0);
+    if (bytes > messageByteLimit) throw Error(messageSizeError);
+    selections.push(selection);
   }
   return selections;
 }

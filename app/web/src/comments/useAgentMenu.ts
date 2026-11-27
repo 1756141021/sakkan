@@ -1,16 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Agent } from '@sakkan/shared';
+import { AGENT_INFO, type Agent } from '@sakkan/shared';
 import { api } from '../api/client';
 import { run, select } from '../api/workspace';
 import type { Scene } from '../canvas/geometry';
-import { agentNames, type Target } from './model';
+import type { Target } from './model';
 import { editDraft, useComments } from './state';
 export function useAgentMenu(scene: Scene, context: boolean) {
   const draftId = useComments((s) => s.draft?.id);
   const menu = useComments((s) => (context ? s.picking : s.menu)),
     [branch, setBranch] = useState<string | null>(null),
     [left, setLeft] = useState(false),
-    [busy, setBusy] = useState(false);
+    [adding, setAdding] = useState<number | null>(null);
+  const intent = useRef(0),
+    busy = adding === intent.current;
   const ref = useRef<HTMLDivElement>(null),
     main = useRef<HTMLDivElement>(null),
     id = scene.work.id;
@@ -48,25 +50,38 @@ export function useAgentMenu(scene: Scene, context: boolean) {
     window.addEventListener('pointerdown', close, true);
     return () => window.removeEventListener('pointerdown', close, true);
   }, [menu]);
-  const choose = (value: Target) => {
-    if (!draftId || useComments.getState().draft?.id !== draftId) return;
+  useLayoutEffect(
+    () => () => {
+      ++intent.current;
+    },
+    [id, draftId, menu],
+  );
+  const applyChoice = (value: Target) => {
+    const { draft, hidden, picking, menu } = useComments.getState();
+    if (!draft || draft.workId !== id || draft.id !== draftId || hidden || !(context ? picking : menu)) return;
     editDraft({ target: value });
     useComments.setState({ menu: false, picking: false });
     ref.current?.closest('.composer')?.querySelector('textarea')?.focus();
   };
+  const choose = (value: Target) => {
+    ++intent.current;
+    applyChoice(value);
+  };
   const mutate = (fn: () => Promise<Target>) =>
     run(async () => {
       if (busy) return;
-      setBusy(true);
+      const selection = ++intent.current;
+      setAdding(selection);
       try {
-        choose(await fn());
+        const value = await fn();
+        if (selection === intent.current) applyChoice(value);
       } finally {
-        setBusy(false);
+        setAdding((pending) => (pending === selection ? null : pending));
       }
     });
   const add = (kind: Agent['kind']) =>
     mutate(async () => {
-      const base = agentNames[kind];
+      const base = AGENT_INFO[kind].name;
       let name: string = base;
       for (let n = 2; scene.agents.some((a) => a.name === name); n++) name = `${base} ${n}`;
       const a = await api('createAgent', { params: { id }, body: { kind, name } });

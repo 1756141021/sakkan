@@ -39,7 +39,7 @@ test('every component under SakkanWorks is ASCII after uploads, version, selecti
   const { id, body } = await conversation(f);
   const original = await uploadImage(f, id, '花瓶.png');
   const edited = await uploadImage(f, id, '花瓶修訂.png', 'red');
-  const { id: parent_version_id, item_id, created_at, created_by, num, ...fields } = original.version;
+  const { id: parent_version_id, item_id, created_at, created_by, num, poster_sha, ...fields } = original.version;
   const version = await f.success(
     'createVersion',
     { id, item_id },

@@ -42,10 +42,26 @@ export const agentEndpoints = {
   piSettled: endpoint(
     'POST',
     '/api/agent/hooks/pi-settled',
-    emptyRequest.extend({ body: piBody.extend({ cursor: z.string().min(1), text: z.string() }) }),
+    emptyRequest.extend({
+      body: piBody.extend({
+        cursor: z.string().min(1),
+        text: z.string(),
+        // Without a receipt this is only a request for input; it cannot finish a batch.
+        delivery: z
+          .strictObject({
+            batch_id: z.string().min(1),
+            status: z.enum(['accepted', 'completed', 'aborted']),
+          })
+          .optional(),
+      }),
+    }),
     z.strictObject({
       input: z
-        .strictObject({ text: z.string(), images: z.array(z.strictObject({ mime: z.string(), base64: z.string() })) })
+        .strictObject({
+          batch_id: z.string().min(1),
+          text: z.string(),
+          images: z.array(z.strictObject({ mime: z.string(), base64: z.string() })),
+        })
         .optional(),
     }),
     'bearer',

@@ -1,4 +1,4 @@
-import { run } from '../api/workspace';
+import { useLayoutEffect } from 'react';
 import { Editor } from '../canvas/Editor';
 import { useMediaSession } from '../canvas/media/session';
 import type { Drawing } from '../canvas/pen/drawing';
@@ -10,7 +10,7 @@ import { Panel } from '../ui/components';
 import { AgentMenu } from './AgentMenu';
 import { ModelPicker } from './ModelPicker';
 import { CommentInput } from './Input';
-import { PanelHandle } from './PanelHandle';
+import { PanelHandle, clamp } from './PanelHandle';
 import { Floating } from './Floating';
 import { sendDraft } from './sendDraft';
 import { bounds, deletedMark, owner, screenRect, selectionLabel, type Mark, type Size } from './model';
@@ -21,30 +21,39 @@ function currentMark(mark: Mark, items: Tile[]) {
   const tile = mark.kind === 'element' && items.find((t) => t.id === mark.item_id);
   return tile && tile.kind !== 'stroke' ? { ...mark, world_rect_json: bounds(tile) } : mark;
 }
-export function Composer({
-  scene,
-  drawing: artwork,
-  view,
-  size,
-  t,
-}: {
+const panelId = (draftId: string) => `composer-${draftId}`;
+function useClampDraggedPanel(size: Size, visibleId?: string) {
+  useLayoutEffect(() => {
+    const draft = useComments.getState().draft;
+    if (!draft?.panel || draft.id !== visibleId) return;
+    const el = document.getElementById(panelId(draft.id));
+    if (!el) return;
+    // Use the laid-out panel (including a wrapped handle), not its animated bounds.
+    const x = clamp(draft.panel.x, size.width - el.offsetWidth),
+      y = clamp(draft.panel.y, size.height - el.offsetHeight);
+    if (x !== draft.panel.x || y !== draft.panel.y) editDraft({ panel: { x, y } });
+  }, [size.width, size.height, visibleId]);
+}
+type ComposerProps = {
   scene: Scene;
   drawing: Drawing;
   view: View;
   size: Size;
   t?: Tile;
-}) {
+};
+export function Composer({ scene, drawing: artwork, view, size, t }: ComposerProps) {
   const draft = useComments((s) => (s.hidden ? null : s.draft)),
     drawing = useComments((s) => s.drawing),
     picking = useComments((s) => s.picking),
     sending = useComments((s) => s.sending);
+  useClampDraggedPanel(size, !drawing && !picking ? draft?.id : undefined);
   const sendHint = useInputs((s) => bindingHint('send', s.bindings));
   const addBinding = useInputs((s) => s.bindings.addComment[0] ?? s.bindings.addArea[0]);
   const marks = draft?.marks.map((m) => currentMark(m, scene.items)) ?? [];
   const anchor =
     draft?.frame ?? marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
   const media = useMediaSession();
-  const send = () => run(() => sendDraft(marks, artwork, media));
+  const send = () => sendDraft(marks, artwork, media);
   return (
     <>
       {draft?.outlines.map((frame, i) => {
@@ -72,6 +81,7 @@ export function Composer({
               {draft && picking && <AgentMenu scene={scene} target={draft.target} context />}
               {draft && !picking && (
                 <Panel
+                  id={panelId(draft.id)}
                   className="composer"
                   aria-label="留言框"
                   style={draft.panel ? { left: draft.panel.x - home.left, top: draft.panel.y - home.top } : undefined}
@@ -109,7 +119,7 @@ export function Composer({
                     value={draft.text}
                     onChange={(text) => editDraft({ text })}
                     onSend={send}
-                    disabled={!draft.target.agentId || sending}
+                    disabledReason={!draft.target.agentId ? '沒有選擇 agent' : sending ? '留言正在送出' : undefined}
                     placeholder={marks.length ? '這裡哪裡要改？' : '想跟 agent 說什麼？'}
                     hint={`${sendHint} 送出${addBinding ? `　${label(addBinding, platformOf(), 'compact')} 加選` : ''}`}
                   />

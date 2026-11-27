@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { claudeAdapter } from '../src/agents/claude.js';
 import { piAdapter } from '../src/agents/pi.js';
 import extension, { mcpEnv } from '../src/agents/pi-extension.js';
 import { killTree } from '../src/platform/agent-process.js';
 import { adapters } from '../src/agents/registry.js';
-import { AGENT_KINDS } from '@sakkan/shared';
+import { AGENT_INFO, AGENT_KINDS } from '@sakkan/shared';
 const fixture = (name: string) => fileURLToPath(new URL(`./fake-${name}.mjs`, import.meta.url));
 const ctx = () => ({
   cwd: import.meta.dirname,
@@ -19,6 +22,19 @@ const ctx = () => ({
 });
 const claude = claudeAdapter(() => fixture('claude'));
 const pi = piAdapter(() => ({ command: process.execPath, args: [fixture('pi')] }));
+const scratch = process.env.SAKKAN_TEST_TMP || tmpdir();
+let transcript: string;
+let sessionDir: string;
+beforeAll(async () => {
+  await mkdir(scratch, { recursive: true });
+  sessionDir = await mkdtemp(join(scratch, 'adapter-'));
+  transcript = join(sessionDir, 'source.jsonl');
+  await writeFile(transcript, JSON.stringify({ type: 'session', id: randomUUID() }) + '\n');
+});
+afterAll(async () => {
+  await unlink(transcript);
+  await rmdir(sessionDir);
+});
 const input = { text: 'one\u2028two\u2029three', images: [{ mime: 'image/png', base64: 'YWJj' }] };
 it('Claude discovers models through the SDK without running a prompt', async () => {
   expect(await claude.listModels({ cwd: import.meta.dirname })).toEqual({
@@ -103,7 +119,7 @@ it('pi uses RPC to change model and effort, rolls back silently clamped effort, 
 it('pi can keep the resumed process after a startup model switch is rejected', async () => {
   const p = await pi.open({
     ...ctx(),
-    nativeSessionId: 'example.jsonl',
+    nativeSessionId: transcript,
     modelChoice: { model: 'fixture/fast', effort: 'high' },
   });
   try {
@@ -114,7 +130,7 @@ it('pi can keep the resumed process after a startup model switch is rejected', a
   }
 });
 it('registers every agent kind with a terminal resume command', async () => {
-  for (const kind of AGENT_KINDS) {
+  for (const kind of AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
     const a = adapters[kind];
     expect(a.kind).toBe(kind);
     const ref = { ...ctx(), directory: import.meta.dirname, fresh: false, heartbeat: 0 };
@@ -122,6 +138,22 @@ it('registers every agent kind with a terminal resume command', async () => {
       kind === 'pi' ? '--session' : '--resume',
     );
     expect(await a.terminalOccupied(ref)).toBe(false);
+  }
+});
+it.each([null, 'tip'])('pi clones only a legacy copy without a checkpoint or a verified tip (%s)', async (position) => {
+  const context = { ...ctx(), nativeSessionId: transcript, forkPending: true, nativePosition: position };
+  const process = await pi.open(context);
+  try {
+    const result = await process.run({ text: 'copy-fixture', images: [] });
+    expect(result.ok).toBe(true);
+    const { calls } = JSON.parse(result.text);
+    expect(calls).toContainEqual({ type: 'clone' });
+    expect(calls).not.toContainEqual(expect.objectContaining({ type: 'fork' }));
+    if (position) expect(calls).toContainEqual({ type: 'get_entries', since: position });
+    expect(process.nativeSessionId).not.toBe(context.nativeSessionId);
+    expect(context.onSessionId).toHaveBeenCalledWith(process.nativeSessionId);
+  } finally {
+    await process.close();
   }
 });
 it('Claude SDK sends MCP credentials on stdin only and correlates permission results across turns', async () => {
@@ -155,7 +187,7 @@ it('Claude interrupts the active stream-json turn and shuts down on EOF', async 
   }
 });
 it('pi starts without an appended platform prompt and waits for agent_settled, preserving U+2028 and images', async () => {
-  const c = { ...ctx(), nativeSessionId: 'previous.jsonl' };
+  const c = { ...ctx(), nativeSessionId: transcript };
   const p = await pi.open(c);
   try {
     const r = await p.run(input);
@@ -165,15 +197,8 @@ it('pi starts without an appended platform prompt and waits for agent_settled, p
       text: input.text,
       images: [{ type: 'image', data: 'YWJj', mimeType: 'image/png' }],
     });
-    expect(result.args).toEqual([
-      '--mode',
-      'rpc',
-      '--session',
-      'previous.jsonl',
-      '-e',
-      expect.stringContaining('pi-extension.'),
-    ]);
-    expect(p.nativeSessionId).toBe('example.jsonl');
+    expect(result.args).toEqual(['--mode', 'rpc', '--session', transcript, '-e', expect.stringContaining('pi-fork.')]);
+    expect(p.nativeSessionId).toBe(transcript);
   } finally {
     await p.close();
   }

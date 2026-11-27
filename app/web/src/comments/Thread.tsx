@@ -1,8 +1,9 @@
-import { sendReply, setReplyText, useReplies } from './replyDraft';
-import { useLayoutEffect, useRef } from 'react';
+import { replyKey, sendReply, setReplyText, useReplies } from './replyDraft';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { api } from '../api/client';
+import { run } from '../api/workspace';
 import type { Agent, ThreadSummary } from '@sakkan/shared';
 import { useThread } from './useThread';
-import { run } from '../api/workspace';
 import type { Scene, Tile, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { SelectionMark } from './SelectionMark';
@@ -13,15 +14,7 @@ import { ThreadStatus } from './ThreadStatus';
 import { PermissionResult } from './PermissionResult';
 import { CommentInput } from './Input';
 import { selectionLabel, type Rect, type Size } from './model';
-export function ThreadCard({
-  t,
-  agent,
-  scene,
-  view,
-  size,
-  bubble,
-  tiles,
-}: {
+type ThreadCardProps = {
   t: ThreadSummary;
   agent: Agent;
   scene: Scene;
@@ -29,9 +22,37 @@ export function ThreadCard({
   size: Size;
   bubble: Rect;
   tiles?: Map<string, Tile>;
-}) {
-  const detail = useThread(t),
-    reply = useReplies((s) => s[t.session_id]);
+};
+function RetryMessage({ work, message }: { work: string; message: string }) {
+  const [state, setState] = useState<'ready' | 'sending' | 'sent'>('ready');
+  return state === 'sent' ? null : (
+    <div className="thread-interrupted">
+      這則沒有完成
+      <button
+        type="button"
+        disabled={state === 'sending'}
+        onClick={() => {
+          setState('sending');
+          run(async () => {
+            try {
+              await api('retryMessage', { params: { id: work, message_id: message } });
+              setState('sent');
+            } catch (error) {
+              setState('ready');
+              throw error;
+            }
+          });
+        }}
+      >
+        再送一次
+      </button>
+    </div>
+  );
+}
+export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: ThreadCardProps) {
+  const loaded = useThread(t),
+    detail = loaded?.thread.work_id === t.work_id && loaded.thread.id === t.id ? loaded : undefined,
+    reply = useReplies((s) => s[replyKey(t)]);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -40,7 +61,8 @@ export function ThreadCard({
   let n = 0;
   const timeline = detail
     ? [
-        ...detail.messages.map(({ message, selections }) => ({
+        ...detail.messages.map(({ message, selections, can_retry }) => ({
+          can_retry,
           at: message.created_at,
           id: message.id,
           message,
@@ -76,6 +98,7 @@ export function ThreadCard({
               {agent.name} · {session?.title}
             </span>
             <Handoff
+              kind={agent.kind}
               work={t.work_id}
               session={t.session_id}
               busy={
@@ -107,6 +130,7 @@ export function ThreadCard({
                     })}
                   </div>
                 )}
+                {row.can_retry && <RetryMessage key={`${t.work_id}:${row.id}`} work={t.work_id} message={row.id} />}
               </article>
             ),
           )}
@@ -115,9 +139,9 @@ export function ThreadCard({
         <div className="thread-reply">
           <CommentInput
             value={reply?.text ?? ''}
-            onChange={(text) => setReplyText(t.session_id, text)}
-            onSend={() => run(() => sendReply(t))}
-            disabled={reply?.busy ?? false}
+            onChange={(text) => setReplyText(t, text)}
+            onSend={() => sendReply(t)}
+            disabledReason={reply?.busy ? '回覆正在送出' : undefined}
             placeholder="回覆…"
           />
         </div>

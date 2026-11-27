@@ -4,6 +4,7 @@ import { bounds } from '@sakkan/shared';
 import { useSnapSettings } from '../api/snapState';
 import { useSpace } from '../api/workspace';
 import type { Size } from '../comments/model';
+import { dragTrace, traceMouse, type DragTrace } from '../input/trace';
 import { snapPaused } from '../input/actions';
 import { gridSpacing } from './grid';
 import { type Tile, world } from './geometry';
@@ -25,6 +26,7 @@ type Gesture = {
   candidates: SnapCandidates;
   pointer?: MouseEvent;
   paused: boolean;
+  trace?: DragTrace;
   refresh?: (e: MouseEvent) => void;
 };
 
@@ -40,6 +42,7 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
     };
     const end = (id?: string) => {
       if (id && gesture?.id !== id) return;
+      gesture?.trace?.end();
       gesture = undefined;
       show(empty);
     };
@@ -68,7 +71,17 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
       },
       apply(id: string, box: ResizeBox, event: MouseEvent | TouchEvent, handle?: Handle, min?: number): ResizeBox {
         if (gesture?.id !== id) return box;
-        gesture.paused = snapPaused(event);
+        const paused = snapPaused(event);
+        if (paused !== gesture.paused) {
+          if (paused) {
+            gesture.trace = dragTrace(traceMouse('pauseSnap', 'drag', event));
+            gesture.trace?.start();
+          } else {
+            gesture.trace?.end();
+            gesture.trace = undefined;
+          }
+          gesture.paused = paused;
+        }
         if (event instanceof MouseEvent) gesture.pointer = event;
         const view = useSpace.getState().view;
         const options = {

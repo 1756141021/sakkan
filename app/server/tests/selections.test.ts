@@ -1,3 +1,4 @@
+import type { Item, CapturedTile } from '@sakkan/shared';
 import { expect, vi } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +7,16 @@ import { ulid } from 'ulid';
 import { test } from './fixture.js';
 import { conversation, png, screenshot, uploadImage } from './discussion-fixture.js';
 import { download } from '../src/blobs/download.js';
+
+const captured = ({ id: item_id, current_version_id: version_id, x, y, w, h, rotation }: Item): CapturedTile => ({
+  item_id,
+  version_id,
+  x,
+  y,
+  w,
+  h,
+  rotation,
+});
 
 vi.mock('../src/blobs/download.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/blobs/download.js')>()),
@@ -17,17 +28,24 @@ test('whole element and central quarter have normalized rectangles; real PNG sur
 }) => {
   const { id, body } = await conversation(f);
   const { item, version } = await uploadImage(f, id, '原圖.png');
-  await f.success('patchItem', { id, item_id: item.id }, { x: -80, y: 300, rev: item.rev });
+  const tile = captured(await f.success('patchItem', { id, item_id: item.id }, { x: -80, y: 300, rev: item.rev }));
   const shot = await screenshot();
   const images = [{ item_id: item.id, version_id: version.id }];
   const element = {
     images,
+    context: { capture: [tile] },
     kind: 'element',
     item_id: item.id,
     world_rect_json: { x: -80, y: 300, w: 100, h: 80 },
     screenshot: shot,
   };
-  const area = { images, kind: 'area', world_rect_json: { x: -55, y: 320, w: 50, h: 40 }, screenshot: shot };
+  const area = {
+    images,
+    context: { capture: [tile] },
+    kind: 'area',
+    world_rect_json: { x: -55, y: 320, w: 50, h: 40 },
+    screenshot: shot,
+  };
   const created = await f.success('createMessage', { id }, { ...body, selections: [element, area] });
   const h = f.works.get(id);
   const absolute = join(h.dir, 'images', 'image_v1.png');
@@ -77,10 +95,11 @@ test('area spanning two images has both absolute paths, blank and partial areas 
   const { id, body } = await conversation(f);
   const a = await uploadImage(f, id, '左.png');
   const b = await uploadImage(f, id, '右.png', '#774400');
-  await f.success('patchItem', { id, item_id: b.item.id }, { x: 100, rev: b.item.rev });
+  const right = captured(await f.success('patchItem', { id, item_id: b.item.id }, { x: 100, rev: b.item.rev }));
   const shot = await screenshot();
   const selections = [50, -50, 350].map((x) => ({
     kind: 'area',
+    context: { capture: [captured(a.item), right] },
     images: (x === 50 ? [a, b] : x === -50 ? [a] : []).map((row) => ({
       item_id: row.item.id,
       version_id: row.version.id,
@@ -96,7 +115,7 @@ test('area spanning two images has both absolute paths, blank and partial areas 
     [],
   ]);
   for (const s of stored) expect(s).toMatchObject({ item_id: null, version_id: null, norm_rect_json: null });
-  await f.success('patchItem', { id, item_id: a.item.id }, { rotation: 90, rev: a.item.rev });
+  const left = captured(await f.success('patchItem', { id, item_id: a.item.id }, { rotation: 90, rev: a.item.rev }));
   const rotated = await f.success(
     'createMessage',
     { id },
@@ -105,6 +124,7 @@ test('area spanning two images has both absolute paths, blank and partial areas 
       client_key: ulid(),
       selections: [
         {
+          context: { capture: [left, right] },
           images: [{ item_id: a.item.id, version_id: a.version.id }],
           kind: 'area',
           world_rect_json: { x: -60, y: 25, w: 40, h: 50 },
@@ -124,8 +144,9 @@ test('bound areas validate the rotated image, clamp coordinates and keep only it
   const { id, body } = await conversation(f),
     a = await uploadImage(f, id, '左.png'),
     b = await uploadImage(f, id, '右.png', 'red');
-  await f.success('patchItem', { id, item_id: a.item.id }, { rev: a.item.rev, rotation: 90 });
+  const left = captured(await f.success('patchItem', { id, item_id: a.item.id }, { rev: a.item.rev, rotation: 90 }));
   const mark = {
+    context: { capture: [left, captured(b.item)] },
     kind: 'area',
     item_id: a.item.id,
     images: [a, b].map((row) => ({ item_id: row.item.id, version_id: row.version.id })),

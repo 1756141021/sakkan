@@ -24,10 +24,18 @@ export const readModifiers = (e: Pick<MouseInput, 'ctrlKey' | 'altKey' | 'metaKe
   alt: e.altKey,
   meta: e.metaKey,
 });
-export function sameBinding(a: InputBinding, b: InputBinding): boolean {
+// Some macOS devices report the secondary button for a Control-left press. Keep Control and all other modifiers.
+export function canonicalMouse(binding: MouseBinding, platform = platformOf()): MouseBinding {
+  return platform === 'mac' && binding.ctrl && binding.button === 'right' ? { ...binding, button: 'left' } : binding;
+}
+export function sameBinding(a: InputBinding, b: InputBinding, platform = platformOf()): boolean {
   if (a.ctrl !== b.ctrl || a.shift !== b.shift || a.alt !== b.alt || a.meta !== b.meta) return false;
   if (a.type === 'mouse' && b.type === 'mouse')
-    return a.button === b.button && a.gesture === b.gesture && a.hold === b.hold;
+    return (
+      canonicalMouse(a, platform).button === canonicalMouse(b, platform).button &&
+      a.gesture === b.gesture &&
+      a.hold === b.hold
+    );
   if (a.type === 'key' && b.type === 'key') return a.key === b.key;
   return a.type === 'wheel' && b.type === 'wheel';
 }
@@ -49,7 +57,10 @@ export function availableKey(e: KeyEvent, platform = platformOf()) {
   const primary = platform === 'mac' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!primary || e.altKey) return true;
   if (e.code === 'KeyZ') return false;
-  if (platform !== 'mac' && e.code === 'KeyY' && !e.shiftKey) return false;
+  if (platform !== 'mac') {
+    if (e.code === 'KeyV' && e.shiftKey) return false; // Paste as plain text.
+    if (!e.shiftKey && (e.code === 'KeyY' || e.code === 'Insert')) return false;
+  }
   return e.shiftKey || !['KeyA', 'KeyC', 'KeyV', 'KeyX'].includes(e.code);
 }
 function lookup<T extends InputBinding>(
@@ -58,18 +69,20 @@ function lookup<T extends InputBinding>(
   place?: Location,
 ): { id: ActionId; binding: T } | null {
   const bindings = bindingsOf(options);
+  const platform = options.platform ?? platformOf();
   for (const id of actionIds) {
     if (Boolean(actions[id].fixed) !== Boolean(options.fixed)) continue;
     const scope = actionPlace(id, event.type === 'mouse' ? event.gesture : event.type);
     if (place && scope !== 'any' && scope !== place) continue;
-    const binding = bindings[id].find((binding) => sameBinding(binding, event)) as T | undefined;
+    const binding = bindings[id].find((binding) => sameBinding(binding, event, platform)) as T | undefined;
     if (binding) return { id, binding };
   }
   return null;
 }
+export const keyBinding = (e: KeyEvent) => ({ type: 'key' as const, key: e.code, ...readModifiers(e) });
+export const assignedKey = (e: KeyEvent, options: Options = {}) => lookup(keyBinding(e), options)?.id ?? null;
 export function matchKey(e: KeyEvent, options: Options = {}): ActionId | null {
-  if (!availableKey(e, options.platform)) return null;
-  return lookup({ type: 'key', key: e.code, ...readModifiers(e) }, options)?.id ?? null;
+  return availableKey(e, options.platform) ? assignedKey(e, options) : null;
 }
 export const mouseButton = (button: number): MouseBinding['button'] | undefined =>
   (['left', 'middle', 'right'] as const)[button];
@@ -87,21 +100,12 @@ export function pointerBinding(e: MouseInput, place: Location, gesture: Gesture,
   if (!button) return null;
   const held = options.held ?? useInputs.getState().held;
   const input: MouseBinding = { type: 'mouse', button, gesture, ...readModifiers(e) };
-  const find = (candidate: MouseBinding) => {
-    // An explicit hold wins over a binding with the same button and modifiers that has no hold.
-    for (const hold of [...held, undefined]) {
-      const found = lookup({ ...candidate, hold }, options, place);
-      if (found) return found;
-    }
-    return null;
-  };
-  return (
-    find(input) ??
-    // Some macOS event sources report Control-click as a right button even on pointerdown.
-    ((options.platform ?? platformOf()) === 'mac' && button === 'right' && input.ctrl
-      ? find({ ...input, button: 'left' })
-      : null)
-  );
+  // An explicit hold wins over a binding with the same button and modifiers that has no hold.
+  for (const hold of [...held, undefined]) {
+    const found = lookup({ ...input, hold }, options, place);
+    if (found) return found;
+  }
+  return null;
 }
 export function matchPointer(e: MouseInput, place: Location, gesture: Gesture, options: Options = {}): ActionId | null {
   return pointerBinding(e, place, gesture, options)?.id ?? null;

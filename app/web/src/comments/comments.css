@@ -219,6 +219,22 @@
   left: auto;
   right: calc(100% + 5px);
 }
+/* When neither side is guaranteed to fit, overlay a would-be left submenu.
+   Budget the main menu, two submenus and both 5px gaps (178px or 220px menus). */
+@media (max-width: 544px) {
+  .agent-menu .agent-sub.to-left {
+    left: 0;
+    right: auto;
+    max-width: 100%;
+  }
+}
+@media (max-width: 670px) {
+  .context-agent-menu .agent-sub.to-left {
+    left: 0;
+    right: auto;
+    max-width: 100%;
+  }
+}
 .agent-sub button {
   height: 34px;
 }
@@ -264,6 +280,8 @@
 }
 .bubble-anchor {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 2;
   width: 0;
   height: 0;
@@ -369,9 +387,23 @@
 .handoff:hover:not(:disabled) {
   color: var(--text);
 }
+.thread-interrupted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.thread-interrupted button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
 .handoff + svg {
   margin-left: 0 !important;
 }
+.thread-interrupted,
 .terminal-notice {
   font-size: 11px;
   color: var(--text-faint);

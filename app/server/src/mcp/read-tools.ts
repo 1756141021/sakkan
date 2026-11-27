@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { messageStatus, selectionSchema, THUMB_SIZES, agentStatusSchema, type Actor } from '@sakkan/shared';
+import {
+  messageStatus,
+  messageTextSchema,
+  selectionSchema,
+  THUMB_SIZES,
+  agentStatusSchema,
+  type Actor,
+} from '@sakkan/shared';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail, agentReply } from '../db/discussion.js';
@@ -28,40 +35,53 @@ async function feedback(
   status: z.infer<typeof messageStatus>,
   claim: boolean,
   maxSize: number,
+  signal: AbortSignal,
 ): Promise<CallToolResult> {
-  const threads = h.db
+  const rows = h.db
     .prepare(
-      `SELECT DISTINCT t.id FROM threads t JOIN sessions s ON s.id=t.session_id JOIN messages m ON m.thread_id=t.id WHERE s.agent_id=? AND m.role='user' AND m.status=? ORDER BY t.created_at,t.id`,
+      `SELECT m.id,t.id thread_id FROM messages m JOIN threads t ON t.id=m.thread_id JOIN sessions s ON s.id=t.session_id WHERE s.agent_id=? AND m.role='user' AND m.status=? ORDER BY t.created_at,t.id,m.rowid`,
     )
     .all(agentId, status);
   const content: CallToolResult['content'] = [];
-  const queued: string[] = [];
-  for (const t of threads) {
-    const { thread, messages } = threadDetail(h, String(t.id));
-    for (const { message, selections } of messages) {
-      if (message.role !== 'user' || message.status !== status) continue;
-      content.push(text({ thread_id: thread.id, message_id: message.id, text: message.text, status: message.status }));
-      if (message.status === 'queued') queued.push(message.id);
-      for (const s of selections) {
-        const shot = fileRecord(h, s.screenshot_blob);
-        content.push(
-          text({
-            selection_id: s.id,
-            media: selectionMedia(h, s),
-            item_id: s.item_id,
-            group: s.context_json?.group?.name,
-            norm_rect: s.norm_rect_json,
-            version_id: s.version_id,
-            version: s.version_num,
-            paths: s.image_refs_json,
-            screenshot_path: filePath(h, shot),
-          }),
-          await imageContent(h, shot, maxSize),
-        );
-      }
+  signal.throwIfAborted();
+  const claimed =
+    claim && status === 'queued' && rows.length
+      ? new Set(
+          claimMessages(
+            h,
+            actor,
+            rows.map((row) => String(row.id)),
+          ),
+        )
+      : undefined;
+  for (const row of rows) {
+    if (claimed && !claimed.has(String(row.id))) continue;
+    signal.throwIfAborted();
+    const {
+      messages: [{ message, selections }],
+    } = threadDetail(h, String(row.thread_id), String(row.id));
+    if (!claimed && message.status !== status) continue;
+    content.push(text({ thread_id: row.thread_id, message_id: message.id, text: message.text, status }));
+    for (const s of selections) {
+      signal.throwIfAborted();
+      const shot = fileRecord(h, s.screenshot_blob);
+      content.push(
+        text({
+          selection_id: s.id,
+          media: selectionMedia(h, s),
+          item_id: s.item_id,
+          group: s.context_json?.group?.name,
+          norm_rect: s.norm_rect_json,
+          version_id: s.version_id,
+          version: s.version_num,
+          paths: s.image_refs_json,
+          screenshot_path: filePath(h, shot),
+        }),
+        await imageContent(h, shot, maxSize),
+      );
     }
   }
-  if (claim && queued.length) content.push(text({ claimed: claimMessages(h, actor, queued) }));
+  if (claimed?.size) content.push(text({ claimed: [...claimed] }));
   return { content: content.length ? content : [text('No matching feedback.')] };
 }
 export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
@@ -100,13 +120,14 @@ export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
     'get_feedback',
     'Read user messages in this agent’s sessions filtered by status. Returns selection snapshots at max_size, normalized rectangles, versions, original paths, and group names when sent as a group. claim=true claims returned queued messages only. Other agents’ feedback is excluded.',
     { status: messageStatus.default('queued'), claim: z.boolean().default(false), max_size },
-    ({ status, claim, max_size }, actor) => feedback(h, agentId, actor, status, claim, max_size),
+    ({ status, claim, max_size }, actor, signal) => feedback(h, agentId, actor, status, claim, max_size, signal),
   );
   tool(
     'reply',
-    'Post text to thread_id and mark the thread unread for the user. Empty replies and threads owned by another agent are rejected.',
-    { thread_id: id, text: label },
-    ({ thread_id, text }, actor) => result(agentReply(h, actor, thread_id, text)),
+    'Post text to thread_id and mark the thread unread. To answer claimed inputs, include their message_ids from the prompt; only those inputs count as answered. Empty replies and foreign threads or inputs are rejected.',
+    { thread_id: id, text: messageTextSchema, message_ids: z.array(id).min(1).optional() },
+    ({ thread_id, text, message_ids }, actor) =>
+      result(agentReply(h, actor, thread_id, text, { answers: message_ids })),
   );
   tool(
     'resolve',

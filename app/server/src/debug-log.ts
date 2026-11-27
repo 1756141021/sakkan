@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { directPath, localClock } from './works/paths.js';
 
-type Category = '網頁' | 'MCP' | 'agent' | '指令' | '錯誤' | '網頁錯誤';
+type Category = '網頁' | 'MCP' | 'agent' | '指令' | '錯誤' | '網頁錯誤' | '網頁操作';
 const context = new AsyncLocalStorage<DebugLog>();
 const hidden = '[已遮蔽]';
 const truncated = '…[已截斷]';

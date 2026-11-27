@@ -33,7 +33,9 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
         ?.querySelector(`[data-index="${index}"]`)
         ?.scrollIntoView({ block: 'nearest' });
   }, [index]);
-  const filtered = active.filter((w) => w.title.toLowerCase().includes(query.toLowerCase()));
+  const needle = query.toLowerCase();
+  const matches = (w: WorkSummary) => w.title.toLowerCase().includes(needle);
+  const filtered = active.filter(matches);
   const row = (w: WorkSummary, i?: number) => (
     <WorkRow
       key={w.id}
@@ -62,7 +64,8 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
             e.preventDefault();
             highlight(Math.max(-1, Math.min(filtered.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1))));
           }
-          if (e.key === 'Enter') {
+          // Arrow navigation moves the highlight, but focus stays in the search box.
+          if (e.key === 'Enter' && e.target === searchBox.current) {
             e.preventDefault();
             if (index >= 0 && filtered[index]) choose(filtered[index].id);
             else if (query && filtered[0]) choose(filtered[0].id);
@@ -97,7 +100,7 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
             <button className="archived-toggle" onClick={() => expand(!expanded)}>
               已封存（{archived.length}）{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </button>
-            {expanded && archived.filter((w) => w.title.includes(query)).map((w) => row(w))}
+            {expanded && archived.filter(matches).map((w) => row(w))}
           </>
         )}
         {settings.button}

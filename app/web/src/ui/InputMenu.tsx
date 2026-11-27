@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Plus, RotateCcw, X } from 'lucide-react';
 import type { InputBinding, InputOverrides } from '@sakkan/shared';
-import { api } from '../api/client';
+import { saveInputOverrides } from '../api/client';
 import { actionIds, actions, type ActionId, type Group } from '../input/actions';
 import { label } from '../input/match';
-import { useInputs } from '../input/store';
+import { useInputs, type Bindings } from '../input/store';
 import { Panel } from './components';
-import { assignInput, knownOverrides, propose, type Proposal } from './inputEdits';
+import { knownOverrides, planInputEdit, type Transfer } from './inputEdits';
 import { useInputRecorder } from './useInputRecorder';
 import { useMenu } from './useMenu';
 import './input-menu.css';
@@ -20,8 +20,12 @@ for (const id of actionIds) {
   if (ids) ids.push(id);
   else groups.set(group, [id]);
 }
-type Conflict = Extract<Proposal, { conflicts: ActionId[] }>;
-type Recording = { id: ActionId; focus: HTMLButtonElement; hint?: string; conflict?: Conflict };
+type Recording = {
+  id: ActionId;
+  focus: HTMLButtonElement;
+  hint?: string;
+  conflict?: { transfers: Transfer[]; binding?: InputBinding; base: Bindings };
+};
 
 type RowProps = {
   id: ActionId;
@@ -30,7 +34,7 @@ type RowProps = {
   busy: boolean;
   record: (focus: HTMLButtonElement) => void;
   remove: (index: number) => void;
-  reset: () => void;
+  reset: (focus: HTMLButtonElement) => void;
 };
 function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowProps) {
   const { name, fixed } = actions[id];
@@ -45,7 +49,7 @@ function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowPro
             title="恢復預設"
             aria-label="恢復預設"
             disabled={busy}
-            onClick={reset}
+            onClick={(e) => reset(e.currentTarget)}
           >
             <RotateCcw size={12} />
           </button>
@@ -92,13 +96,24 @@ function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowPro
   );
 }
 
-function ConflictLine({ conflict, accept, cancel }: { conflict: Conflict; accept: () => void; cancel: () => void }) {
-  const names = conflict.conflicts.map((id) => `「${actions[id].name}」`).join('、');
+function ConflictLine({
+  transfers,
+  accept,
+  cancel,
+}: {
+  transfers: Transfer[];
+  accept: () => void;
+  cancel: () => void;
+}) {
+  const message = transfers
+    .map(({ binding, conflicts }) => {
+      const names = conflicts.map((id) => `「${actions[id].name}」`).join('、');
+      return `「${label(binding)}」已經用在${names}`;
+    })
+    .join('；');
   return (
     <div className="input-conflict">
-      <span role="status">
-        「{label(conflict.binding)}」已經用在{names}
-      </span>
+      <span role="status">{message}</span>
       <button type="button" className="link" onClick={accept} autoFocus>
         改用在這裡
       </button>
@@ -120,7 +135,7 @@ function useInputSave() {
     setError('');
     try {
       // The client replaces the live bindings only after a successful PATCH.
-      await api('patchSettings', { body: { inputs: next } });
+      await saveInputOverrides(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -155,10 +170,7 @@ function useInputRecording(
     cancel: open && recording ? () => stop(true) : undefined,
     emit(binding) {
       if (!recording || recording.conflict) return;
-      const result = propose(recording.id, binding, useInputs.getState().bindings);
-      if ('hint' in result) setRecording({ ...recording, hint: result.hint });
-      else if (result.conflicts.length) setRecording({ ...recording, conflict: result });
-      else assign(recording.id, result);
+      review(recording.id, recording.focus, binding);
     },
   });
 
@@ -169,17 +181,23 @@ function useInputRecording(
     }
   }, [open, resetRecorder]);
 
-  function assign(id: ActionId, { binding, conflicts }: Conflict) {
-    stop(true);
-    const next = assignInput(id, binding, conflicts);
-    if (next) void save(next);
+  function review(id: ActionId, focus: HTMLButtonElement, binding?: InputBinding, confirmed?: Bindings) {
+    resetRecorder();
+    const edit = planInputEdit(id, binding, confirmed);
+    if ('hint' in edit) setRecording({ id, focus, hint: edit.hint });
+    else if ('transfers' in edit) setRecording({ id, focus, conflict: { binding, ...edit } });
+    else {
+      setRecording(undefined);
+      focus.focus({ preventScroll: true });
+      if (edit.next) void save(edit.next);
+    }
   }
   function start(id: ActionId, focus: HTMLButtonElement) {
     resetRecorder();
     if (useInputs.getState().held.length) useInputs.setState({ held: [] });
     setRecording({ id, focus });
   }
-  return { box, recording, start, stop, assign };
+  return { box, recording, start, stop, review };
 }
 
 function InputPanel({
@@ -194,14 +212,13 @@ function InputPanel({
   const inputs = useInputs((s) => s.inputs),
     bindings = useInputs((s) => s.bindings);
   const { saving, error, save } = useInputSave();
-  const { box, recording, start, stop, assign } = useInputRecording(area, open, close, save);
+  const { box, recording, start, stop, review } = useInputRecording(area, open, close, save);
 
-  function edit(id: ActionId, index?: number) {
+  function remove(id: ActionId, index: number) {
     stop();
     const { inputs, bindings } = useInputs.getState();
     const next = knownOverrides(inputs);
-    if (index === undefined) delete next[id];
-    else next[id] = bindings[id].filter((_, i) => i !== index);
+    next[id] = bindings[id].filter((_, i) => i !== index);
     void save(next);
   }
   function group(group: Group, ids: ActionId[]) {
@@ -219,11 +236,15 @@ function InputPanel({
                 bindings={bindings[id]}
                 busy={saving}
                 record={(focus) => start(id, focus)}
-                remove={(index) => edit(id, index)}
-                reset={() => edit(id)}
+                remove={(index) => remove(id, index)}
+                reset={(focus) => review(id, focus)}
               />
               {conflict ? (
-                <ConflictLine conflict={conflict} accept={() => assign(id, conflict)} cancel={() => stop(true)} />
+                <ConflictLine
+                  transfers={conflict.transfers}
+                  accept={() => review(id, rowRecording.focus, conflict.binding, conflict.base)}
+                  cancel={() => stop(true)}
+                />
               ) : rowRecording ? (
                 <div className="input-record" ref={box} tabIndex={-1}>
                   <span role="status">{rowRecording.hint ?? instructions}</span>

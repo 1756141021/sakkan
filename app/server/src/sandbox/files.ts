@@ -29,9 +29,11 @@ export function pageFile(h: WorkHandle, versionId: string, asset: string) {
 
 // Only look in the preamble, so text such as a comment containing <head> is not mistaken for the element.
 export function injectBridge(html: string) {
-  const preamble = /\s+|<!--[\s\S]*?-->|<!doctype\s+[^>]*>|<html(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/iy;
+  const preamble =
+    /\s+|<!--[\s\S]*?-->|<\?[^>]*>|<!doctype\s+(?:[^>"']|"[^"]*"|'[^']*')*>|<html(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/iy;
   const head = /<head(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/iy;
   while (preamble.test(html)) head.lastIndex = preamble.lastIndex;
-  const end = head.test(html) ? head.lastIndex : Number(html.startsWith('\uFEFF'));
+  const preambleEnd = head.lastIndex;
+  const end = head.test(html) ? head.lastIndex : preambleEnd;
   return `${html.slice(0, end)}<script src="${BRIDGE_PATH}"></script>${html.slice(end)}`;
 }

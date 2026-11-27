@@ -78,13 +78,17 @@ test('serves a page and its assets with injected bridge, correct cache and versi
   expect(css.headers['content-security-policy']).toBe(html.headers['content-security-policy']);
 });
 
-test('inserts the bridge before a document without a head and omits dev ancestors in production', async ({ f }) => {
+test('keeps the preamble ahead of the bridge without an explicit head and omits dev ancestors in production', async ({
+  f,
+}) => {
   const { id } = f.works.create();
-  const { version } = await placePage(f.works.get(id), '<!-- <head> --><p>Hi</p>');
+  const preamble =
+    '\uFEFF<!-- <head> -->\n<!DOCTYPE html SYSTEM "about:legacy-compat">\n<!-- heading -->\n<html lang="zh-Hant">';
+  const { version } = await placePage(f.works.get(id), `${preamble}<p>Hi</p>`);
   const production = createSandbox(f.works);
   try {
     const res = await production.inject({ url: path(id, version.id), headers: { host } });
-    expect(res.body).toBe(`<script src="${BRIDGE_PATH}"></script><!-- <head> --><p>Hi</p>`);
+    expect(res.body).toBe(`${preamble}<script src="${BRIDGE_PATH}"></script><p>Hi</p>`);
     expect(res.headers['content-security-policy']).toMatch(
       new RegExp(`frame-ancestors http://${HOST}:${API_PORT} http://localhost:${API_PORT}$`),
     );

@@ -1,6 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { createStore } from 'zustand/vanilla';
 import { mediaKind } from '@sakkan/shared';
+import type { InputResult } from '../../debugReport';
 import type { Tile } from '../geometry';
 import { PlaybackLimit } from './video';
 import type { Frame } from './frames';
@@ -14,7 +15,7 @@ export interface Transport {
   duration: number | null;
   time: number;
   playing: boolean;
-  toggle: () => void;
+  toggle: (result?: InputResult) => void;
   seek: (time: number) => void;
 }
 interface Page {
@@ -37,10 +38,11 @@ export class MediaSession {
   private nextPage: string | null = null;
   async openPage(key: string) {
     const { page } = this.state.getState();
-    if (page?.key === key) return;
+    if (page?.key === key) return '這張卡已經開啟';
     this.nextPage = key;
     await page?.close?.();
     if (this.nextPage === key) this.state.setState({ page: { key } });
+    else return '已改為操作其他物件';
   }
   closePage() {
     this.nextPage = null;

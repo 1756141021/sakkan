@@ -1,4 +1,5 @@
 import {
+  AGENT_INFO,
   defaultModelChoice,
   type ModelChoice,
   type ModelCatalog,
@@ -20,7 +21,6 @@ import {
   type ThreadSummary,
 } from '@sakkan/shared';
 import { uid } from './fixtures';
-import { agentNames } from '../comments/model';
 const stamp = () => new Date().toISOString();
 type Detail = ResponseOf<'getThread'>;
 type Emit = (e: CanvasEvent) => void;
@@ -151,13 +151,13 @@ function seedModelCatalog(id: string) {
 export function seedComments(id: string, fixture: string | null, item_id?: string, version_id?: string | null) {
   if (fixture === 'models') return seedModelCatalog(id);
   if (fixture === 'groups' || fixture === 'groups-agent') {
-    const agent = addAgent(id, 'claude-code', agentNames['claude-code']);
+    const agent = addAgent(id, 'claude-code', AGENT_INFO['claude-code'].name);
     addSession(agent.id, '構圖檢查');
     return;
   }
   if (!['threads', '500', 'six', 'asking'].includes(fixture ?? '')) return;
-  const a = addAgent(id, 'claude-code', agentNames['claude-code']),
-    b = addAgent(id, 'pi', agentNames.pi);
+  const a = addAgent(id, 'claude-code', AGENT_INFO['claude-code'].name),
+    b = addAgent(id, 'pi', AGENT_INFO.pi.name);
   for (let i = 0; i < (fixture === '500' ? 20 : 3); i++) {
     const s = addSession(i % 2 ? b.id : a.id, ['山稜色稿', '配色檢查', '立繪草稿'][i % 3]);
     if (fixture === 'six') continue;
@@ -292,6 +292,8 @@ export async function commentDispatch(
     case 'handoff': {
       const { params } = rest.handoff.request.parse(input);
       const s = sessions.find((s) => s.id === params.session_id)!;
+      const info = AGENT_INFO[agents.find((agent) => agent.id === s.agent_id)!.kind];
+      if (!info.canHandoff) throw Error(`${info.name} 還不能交給終端`);
       if (s.writer_mode === 'managed') throw Error('做完這一則再交');
       s.writer_mode = 'attached';
       emit({ seq: 0, type: 'session.updated', payload: s });
@@ -332,7 +334,13 @@ export async function commentDispatch(
     case 'patchThread': {
       const { params, body } = rest.patchThread.request.parse(input);
       const d = details.find((d) => d.thread.id === params.thread_id)!;
-      Object.assign(d.thread, anchorCoordinates(d.thread, itemFor), body, { updated_at: stamp() });
+      const { seen_reply_id, ...changes } = body;
+      if (
+        changes.unread === false &&
+        (!seen_reply_id || d.messages.filter((m) => m.message.role === 'agent').at(-1)?.message.id !== seen_reply_id)
+      )
+        delete changes.unread;
+      Object.assign(d.thread, anchorCoordinates(d.thread, itemFor), changes, { updated_at: stamp() });
       if (body.anchor_x !== undefined || body.anchor_y !== undefined)
         setAnchor(d.thread, itemFor, d.thread.anchor_item_id);
       emit({ seq: 0, type: 'thread.updated', payload: summary(d, itemFor) });

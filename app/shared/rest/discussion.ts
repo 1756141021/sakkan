@@ -21,13 +21,19 @@ const selectionInput = z.discriminatedUnion('kind', [
 ]);
 const anchor = threadSchema.pick({ anchor_x: true, anchor_y: true });
 const createMessage = anchor.extend({
+  // Card replies reuse the current server anchor, even if the sending tab has an older position.
+  keep_anchor: z.boolean().optional(),
   anchor_item_id: threadSchema.shape.anchor_item_id.unwrap().optional(),
   client_key: threadSchema.shape.id,
   session_id: threadSchema.shape.session_id,
   text: messageSchema.options[0].shape.text,
   selections: z.array(selectionInput),
 });
-const messageDetail = z.strictObject({ message: messageSchema, selections: z.array(selectionSchema) });
+const messageDetail = z.strictObject({
+  message: messageSchema,
+  selections: z.array(selectionSchema),
+  can_retry: z.literal(true).optional(),
+});
 const threadDetail = z.strictObject({
   archived_items: z.array(
     selectionSchema.shape.world_rect_json.extend({ id: threadSchema.shape.id, rotation: z.number() }),
@@ -42,15 +48,25 @@ const threadRequest = idRequest.extend({ params: idRequest.shape.params.extend({
 const replyFields = messageSchema.options[1].shape;
 const replyBody = z.strictObject({ text: replyFields.text, author: replyFields.author.unwrap().optional() });
 const patchThread = anchor
-  .extend({ unread: threadSchema.shape.unread, hidden: threadSchema.shape.hidden })
+  .extend({
+    unread: threadSchema.shape.unread,
+    hidden: threadSchema.shape.hidden,
+    seen_reply_id: threadSchema.shape.id,
+  })
   .partial()
-  .refine((v) => Object.keys(v).length > 0);
+  .refine((v) => Object.keys(v).length > 0 && (v.seen_reply_id === undefined || v.unread === false));
 export const discussionEndpoints = {
   createMessage: endpoint(
     'POST',
     '/api/works/:id/messages',
     idRequest.extend({ body: createMessage }),
     messageDetail.extend({ thread: threadSchema }),
+  ),
+  retryMessage: endpoint(
+    'POST',
+    '/api/works/:id/messages/:message_id/retry',
+    idRequest.extend({ params: idRequest.shape.params.extend({ message_id: threadSchema.shape.id }) }),
+    messageSchema,
   ),
   agentReply: endpoint(
     'POST',

@@ -16,7 +16,8 @@ it('marks only Sakkan messages with a faint style and 14px Info icon', () => {
   expect(text('ink')).not.toContain('<svg');
 });
 it('handoff has a 14px terminal button and disables it while a managed turn is running', () => {
-  const button = (busy: boolean) => renderToStaticMarkup(<Handoff work="work" session="session" busy={busy} />);
+  const button = (busy: boolean) =>
+    renderToStaticMarkup(<Handoff kind="pi" work="work" session="session" busy={busy} />);
   expect(button(false)).toContain('title="交給終端"');
   expect(button(false)).toContain('width="14"');
   expect(button(false)).not.toContain('disabled');

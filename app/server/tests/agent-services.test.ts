@@ -1,3 +1,4 @@
+import { type CanvasEvent } from '@sakkan/shared';
 import { expect, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,14 +10,17 @@ import { Catalog } from '../src/works/catalog.js';
 import { agentReply } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages, retainClaim } from '../src/db/feedback.js';
 
-test('settings store both snap switches, replace the pair, and preserve it on unrelated PATCH', async ({ f }) => {
+test('settings merge each snap switch and preserve them on unrelated PATCH', async ({ f }) => {
   expect((await f.success('getSettings')).snap).toBeUndefined();
   const snap = { guides: false, grid: true };
   expect(await f.success('patchSettings', {}, { snap })).toEqual({ new_mark: 'click', snap });
   expect(await f.success('getSettings')).toEqual({ new_mark: 'click', snap });
   await f.success('patchSettings', {}, { new_mark: 'seen' });
   expect(await f.success('getSettings')).toEqual({ new_mark: 'seen', snap });
-  expect((await f.call('patchSettings', {}, { snap: { grid: false } })).statusCode).toBe(400);
+  expect((await f.success('patchSettings', {}, { snap: { grid: false } })).snap).toEqual({
+    guides: false,
+    grid: false,
+  });
   const reversed = { guides: true, grid: false };
   expect(await f.success('patchSettings', {}, { snap: reversed })).toEqual({ new_mark: 'seen', snap: reversed });
   expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
@@ -60,6 +64,8 @@ test('agent status emits working and idle, combines multiple agents with session
   const { id, h, actor, agent, session } = await scene(f),
     seq = latest(h);
   const other = await f.success('createAgent', { id }, { name: '助手', kind: 'claude-code' });
+  const live: CanvasEvent[] = [];
+  h.observe((event) => live.push(event));
   setStatus(h, actor, 'working', '上色');
   expect((await f.success('listWorks'))[0].busy).toBe(true);
   const restarted = new Catalog(f.env);
@@ -73,11 +79,9 @@ test('agent status emits working and idle, combines multiple agents with session
   expect((await f.success('listWorks'))[0].busy).toBe(true);
   setStatus(h, `agent:${other.id}`, 'idle');
   expect((await f.success('listWorks'))[0].busy).toBe(false);
-  expect(
-    replay(h, seq)
-      .filter((e) => e.type === 'agent.status')
-      .map((e) => e.payload),
-  ).toEqual([
+  expect(replay(h, seq).some((event) => event.type === 'agent.status')).toBe(false);
+  expect(h.db.prepare("SELECT 1 FROM events WHERE type='agent.status'").get()).toBeUndefined();
+  expect(live.filter((e) => e.type === 'agent.status').map((e) => e.payload)).toEqual([
     { agent_id: agent.id, state: 'working', text: '上色' },
     { agent_id: other.id, state: 'working' },
     { agent_id: agent.id, state: 'idle' },

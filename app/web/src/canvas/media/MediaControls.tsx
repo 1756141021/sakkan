@@ -1,9 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type Konva from 'konva';
 import { Rect } from 'react-konva';
-import { useStore } from 'zustand';
 import { Camera } from 'lucide-react';
-import { run } from '../../api/workspace';
+import { whileInputDebugEnabled } from '../../debugReport';
+import { observeInput, traceMouse } from '../../input/trace';
+import { run, useSpace } from '../../api/workspace';
 import { IconButton, token } from '../../ui/components';
 import type { Tile } from '../geometry';
 import { mediaKey, isRaster, tileMedia, useMediaSession, type MediaSession } from './session';
@@ -24,13 +25,36 @@ export function MediaControls({
     kind = tileMedia(t);
   useEffect(() => {
     const node = group.current;
-    if (!node || !t.current_version || inking) return;
+    if (!node) return;
+    const page = kind === 'html' || kind === 'markdown';
+    const action = page ? 'openPage' : kind === 'video' ? 'playVideo' : null;
+    if (!t.current_version || inking) {
+      // Konva doesn't arm media controls in these states. Observe a real double-click
+      // only; do not enable playback, closing pages, or intercepting single clicks.
+      if (!action) return;
+      const blocked = (e: Konva.KonvaEventObject<MouseEvent>) => {
+        if (e.evt.button === 0)
+          traceMouse(action, 'double', e.evt)?.(inking ? '正在使用畫筆' : '選中的物件沒有目前版本');
+      };
+      return whileInputDebugEnabled(() => {
+        node.on('dblclick.media', blocked);
+        return () => {
+          node.off('.media');
+        };
+      });
+    }
     const start = (e: Konva.KonvaEventObject<MouseEvent>) => {
-      if (e.evt.button !== 0 || e.target.name() === 'media-play') return;
-      if (kind === 'html' || kind === 'markdown') void session.openPage(key);
-      else {
+      if (e.evt.button !== 0) return;
+      if (e.target.name() === 'media-play') {
+        traceMouse('playVideo', 'double', e.evt)?.('播放按鈕已處理第一下點擊');
+      } else if (page) {
+        void observeInput(() => session.openPage(key), traceMouse('openPage', 'double', e.evt));
+      } else {
         session.closePage();
-        session.state.getState().videos.get(key)?.toggle();
+        const video = session.state.getState().videos.get(key);
+        const result = kind === 'video' ? traceMouse('playVideo', 'double', e.evt) : undefined;
+        if (video) video.toggle(result);
+        else result?.('影片尚未載入');
       }
     };
     const click = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -50,11 +74,11 @@ export function MediaControls({
   }, [group, inking, key, kind, session, t.current_version]);
   return null;
 }
-export function MediaFlash({ t, scale, session }: { t: Tile; scale: number; session: MediaSession }) {
-  const flash = useStore(session.state, (s) => s.flash === t.id);
+export function MediaFlash({ t }: { t: Tile }) {
+  const scale = useSpace((s) => s.view.scale);
   const shape = useRef<Konva.Rect>(null);
   useEffect(() => {
-    if (!flash || !shape.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!shape.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const node = shape.current,
       start = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
@@ -63,8 +87,8 @@ export function MediaFlash({ t, scale, session }: { t: Tile; scale: number; sess
       if (p < 1) frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
-  }, [flash]);
-  return flash ? (
+  }, []);
+  return (
     <Rect
       ref={shape}
       width={t.w}
@@ -76,7 +100,7 @@ export function MediaFlash({ t, scale, session }: { t: Tile; scale: number; sess
       shadowColor={token('accent')}
       shadowBlur={4 / scale}
     />
-  ) : null;
+  );
 }
 export function FreezeButton({ id, t }: { id: string; t: Tile }) {
   const session = useMediaSession();

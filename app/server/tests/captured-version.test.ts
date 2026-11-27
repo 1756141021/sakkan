@@ -8,7 +8,7 @@ test('uses the captured version after a switch and returns immutable history lab
   const { id, body } = await conversation(f),
     a = await uploadImage(f, id, '山稜.png'),
     b = await uploadImage(f, id, '海.png', 'red');
-  const { id: v1, item_id, num, created_at, created_by, ...fields } = a.version;
+  const { id: v1, item_id, num, created_at, created_by, poster_sha, ...fields } = a.version;
   const params = { id, item_id };
   const second = await f.success('createVersion', params, {
     ...fields,

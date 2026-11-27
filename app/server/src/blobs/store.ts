@@ -1,11 +1,20 @@
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { type Readable } from 'node:stream';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
 import { stageFile } from './stage.js';
 import { singlePage, stagePage } from './pages.js';
 import { markdownMeta, markdownTooLarge, maxMarkdownBytes, stageMarkdown } from './markdown.js';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
 import { THUMB_SIZES, fileSchema, isMarkdownFile, versionSchema, type FileRecord } from '@sakkan/shared';
@@ -45,10 +54,12 @@ async function inspectImage(buffer: Uint8Array) {
 
   return { mime: format[0], ext: format[1], width: meta.width, height: meta.height };
 }
+function hasPngEnd(bytes: Uint8Array) {
+  return Buffer.from(bytes.subarray(-pngEndChunk.length)).equals(pngEndChunk);
+}
 export async function cleanScreenshot(input: Buffer) {
   const meta = await inspectImage(input);
-  if (meta.mime !== 'image/png' || !input.subarray(-pngEndChunk.length).equals(pngEndChunk))
-    fail(400, '選區截圖需要完整的 PNG 圖片');
+  if (meta.mime !== 'image/png' || !hasPngEnd(input)) fail(400, '選區截圖需要完整的 PNG 圖片');
   const bytes = await sharp(input, { limitInputPixels: imagePixelLimit })
     .png()
     .toBuffer()
@@ -72,7 +83,12 @@ export async function stageUpload(h: WorkHandle, stream: Readable, markdown = fa
     throw e;
   }
 }
-async function storeMedia(h: WorkHandle, input: MediaSource, name: ImageName, design?: Design) {
+type StoredMedia = { file: FileRecord; meta: DetectedMedia };
+type Publish = () => StoredMedia;
+type OnStaged<T> = (publish: Publish) => T extends PromiseLike<unknown> ? never : T;
+type Content = { sha: string; bytes: number; source: Uint8Array | string };
+
+async function storeMedia<T>(h: WorkHandle, input: MediaSource, name: ImageName, run: OnStaged<T>, design?: Design) {
   const markdown = !('directory' in input) && isMarkdownFile(input.filename, input.mime);
   const staged =
     'directory' in input
@@ -108,20 +124,57 @@ async function storeMedia(h: WorkHandle, input: MediaSource, name: ImageName, de
       Object.values(formats).find(([mime]) => mime === meta.mime)?.[1] ??
       { 'video/mp4': 'mp4', 'video/webm': 'webm', 'image/svg+xml': 'svg', 'text/html': '' }[meta.mime] ??
       fail(400, '格式無效');
-    const file = commitFile(h, stored, { ...meta, ext }, name, (dest) => renameSync(stored.path, dest));
-    return { file, meta };
+    return useStaged(h, { sha: stored.sha, bytes: stored.bytes, source: stored.path }, meta, ext, name, run);
   } finally {
     rmSync(stored.path, { recursive: true, force: true });
     if (staged !== stored) rmSync(staged.path, { force: true });
   }
 }
-// Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
-export function putFile(
+function imageContent(buffer: Uint8Array): Content {
+  return { sha: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.byteLength, source: buffer };
+}
+
+// Stage/inspect asynchronously, then publish and consume synchronously. Call publish() inside the
+// mutation when possible. Existing placeItem/addVersion start their own mutation: publish immediately
+// before calling them in the same callback. A failed caller never has to delete shared content.
+export async function withStagedFile<T>(
   h: WorkHandle,
-  source: MediaSource,
+  input: MediaSource | Uint8Array,
   name: ImageName,
+  run: OnStaged<T>,
   design?: Design,
-): ReturnType<typeof storeMedia>;
+) {
+  if (!(input instanceof Uint8Array)) return storeMedia(h, input, name, run, design);
+  const m = await inspectImage(input);
+  return useStaged(h, imageContent(input), { ...m, media_json: null }, m.ext, name, run);
+}
+
+function useStaged<T>(
+  h: WorkHandle,
+  content: Content,
+  meta: DetectedMedia,
+  ext: string,
+  name: ImageName,
+  run: OnStaged<T>,
+) {
+  let published: { file: FileRecord; added: boolean } | undefined;
+  let active = true;
+  try {
+    return run(() => {
+      if (!active) throw new Error('檔案提交已結束');
+      published ??= commitFile(h, content, { ...meta, ext }, name);
+      return { file: published.file, meta };
+    });
+  } catch (error) {
+    if (published?.added) discardNewFile(h, published.file);
+    throw error;
+  } finally {
+    active = false;
+  }
+}
+
+// Prepared metadata lets a message commit its validated screenshots in the same synchronous SQLite transaction.
+export function putFile(h: WorkHandle, source: MediaSource, name: ImageName, design?: Design): Promise<StoredMedia>;
 export function putFile(h: WorkHandle, buffer: Uint8Array, name: ImageName): Promise<FileRecord>;
 export function putFile(
   h: WorkHandle,
@@ -137,35 +190,46 @@ export function putFile(
   meta?: ImageMetadata | Design,
   pending?: PendingFiles,
 ) {
-  if (!(buffer instanceof Uint8Array)) return storeMedia(h, buffer, name, meta && !('mime' in meta) ? meta : undefined);
-  const save = (m: ImageMetadata) =>
-    commitFile(
-      h,
-      { sha: createHash('sha256').update(buffer).digest('hex'), bytes: buffer.byteLength },
-      m,
-      name,
-      (dest) => writeFileSync(dest, buffer, { flag: 'wx' }),
-      pending,
-    );
-  return meta && 'mime' in meta ? save(meta) : inspectImage(buffer).then(save);
+  if (!(buffer instanceof Uint8Array))
+    return withStagedFile(h, buffer, name, (publish) => publish(), meta && !('mime' in meta) ? meta : undefined);
+  if (meta && 'mime' in meta) return commitFile(h, imageContent(buffer), meta, name, pending).file;
+  return withStagedFile(h, buffer, name, (publish) => publish().file);
 }
 function commitFile(
   h: WorkHandle,
-  { sha, bytes }: { sha: string; bytes: number },
+  { sha, bytes, source }: Content,
   meta: ImageMetadata,
   name: ImageName,
-  save: (dest: string) => void,
   pending?: PendingFiles,
 ) {
   const hit = h.db.prepare('SELECT * FROM files WHERE sha=?').get(sha);
-  if (hit) return fileSchema.parse(hit);
+  if (hit) {
+    const file = fileSchema.parse(hit);
+    const path = filePath(h, file);
+    if (!pending?.has(path)) {
+      const info = lstatSync(path, { throwIfNoEntry: false });
+      if (!info) {
+        mkdirSync(dirname(path), { recursive: true });
+        // Repair a previously registered file even if the *new* reference ultimately fails.
+        publishTemp(path, source);
+      } else if (file.mime === 'text/html' ? !info.isDirectory() : !info.isFile()) fail(409, '原檔路徑的檔案類型不符');
+    }
+    return { file, added: false };
+  }
   const subdir = name.kind === 'selection' ? 'selections' : name.kind === 'page' ? 'pages' : 'images';
   const dir = directPath(h.dir, subdir);
   if (subdir !== 'images') mkdirSync(dir, { recursive: true });
   const input = { ...name, ext: meta.ext };
   let num = 1;
   let filename = diskName(input, num);
-  while (existsSync(join(dir, filename)) || pending?.has(join(dir, filename))) filename = diskName(input, ++num);
+  const collation = process.platform === 'win32' ? 'COLLATE NOCASE' : '';
+  const reserved = h.db.prepare(`SELECT 1 FROM files WHERE rel_path ${collation} IN (?, ?)`);
+  while (
+    existsSync(join(dir, filename)) ||
+    pending?.has(join(dir, filename)) ||
+    reserved.get(posix.join(subdir, filename), `${subdir}\\${filename}`)
+  )
+    filename = diskName(input, ++num);
   const record = fileSchema.parse({
     sha,
     rel_path: posix.join(subdir, filename),
@@ -176,16 +240,37 @@ function commitFile(
     created_at: now(),
   });
   const path = directPath(dir, filename);
-  const dest = pending ? tempPath(path) : path;
-  pending?.set(path, dest);
-  save(dest);
+  publishTemp(path, source, pending);
   try {
     insert(h.db, 'files', record);
   } catch (error) {
-    if (!pending) rmSync(path, { recursive: true, force: true });
+    rmSync(pending?.get(path) ?? path, { recursive: true, force: true });
+    pending?.delete(path);
     throw error;
   }
-  return record;
+  return { file: record, added: true };
+}
+
+function discardNewFile(h: WorkHandle, file: FileRecord) {
+  // Publishing inside a rolled-back mutation already removed the row. Publishing before an existing
+  // canvas API may require compensation; if COMMIT succeeded and only notification failed, keep it.
+  const owner = h.db.prepare('SELECT sha FROM files WHERE rel_path=?').get(file.rel_path);
+  if (owner) {
+    if (owner.sha !== file.sha) return;
+    const removed = h.db
+      .prepare(
+        `DELETE FROM files WHERE sha=$sha AND rel_path=$path
+      AND NOT EXISTS (SELECT 1 FROM versions WHERE blob_sha=$sha OR poster_sha=$sha)
+      AND NOT EXISTS (SELECT 1 FROM image_layers WHERE blob_sha=$sha)
+      AND NOT EXISTS (SELECT 1 FROM selections WHERE screenshot_blob=$sha OR EXISTS
+        (SELECT 1 FROM json_each(image_refs_json) WHERE value=$path))
+      AND NOT EXISTS (SELECT 1 FROM agents WHERE avatar_blob=$sha)
+      AND NOT EXISTS (SELECT 1 FROM works WHERE background_json->>'sha'=$sha)`,
+      )
+      .run({ $sha: file.sha, $path: file.rel_path });
+    if (!removed.changes) return;
+  }
+  rmSync(filePath(h, file), { recursive: true, force: true });
 }
 export async function setPoster(h: WorkHandle, versionId: string, png: Uint8Array, itemId?: string) {
   const row = h.db.prepare('SELECT * FROM versions WHERE id=?').get(versionId);
@@ -194,16 +279,29 @@ export async function setPoster(h: WorkHandle, versionId: string, png: Uint8Arra
   if (row.poster_sha) fail(409, '預覽圖已設定');
   const metadata = await inspectImage(png);
   if (metadata.mime !== 'image/png') fail(400, '預覽圖需要 PNG');
-  const file = await putFile(h, png, { kind: 'poster', clock: localClock() });
-  return mutation(h, (notify) => {
-    const changed = h.db
-      .prepare('UPDATE versions SET poster_sha=? WHERE id=? AND poster_sha IS NULL')
-      .run(file.sha, versionId);
-    if (!changed.changes) fail(409, '預覽圖已設定');
-    const updated = versionSchema.parse(decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(versionId)!));
-    notify({ type: 'version.updated', payload: updated });
-    return updated;
-  });
+  if (!hasPngEnd(png)) fail(400, '預覽圖需要完整的 PNG');
+  await sharp(png, { limitInputPixels: imagePixelLimit, failOn: 'warning' })
+    .raw()
+    .toBuffer()
+    .catch(() => fail(400, '無法讀取預覽圖'));
+  return useStaged(
+    h,
+    imageContent(png),
+    { ...metadata, media_json: null },
+    metadata.ext,
+    { kind: 'poster', clock: localClock() },
+    (publish) =>
+      mutation(h, (notify) => {
+        const { file } = publish();
+        const changed = h.db
+          .prepare('UPDATE versions SET poster_sha=? WHERE id=? AND poster_sha IS NULL')
+          .run(file.sha, versionId);
+        if (!changed.changes) fail(409, '預覽圖已設定');
+        const updated = versionSchema.parse(decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(versionId)!));
+        notify({ type: 'version.updated', payload: updated });
+        return updated;
+      }),
+  );
 }
 export class Thumbnails {
   private jobs = new Map<string, Promise<Buffer>>();
@@ -212,7 +310,11 @@ export class Thumbnails {
   constructor(private readonly cache: string) {}
   async get(h: WorkHandle, file: FileRecord, size: (typeof THUMB_SIZES)[number]) {
     const path = directPath(this.cache, diskName({ kind: 'thumb', sha: file.sha, size }));
-    if (existsSync(path)) return readFileSync(path);
+    try {
+      return readFileSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
     const hit = this.jobs.get(path);
     if (hit) return hit;
     const job = this.render(h, file, path, size).finally(() => this.jobs.delete(path));
@@ -237,7 +339,8 @@ export class Thumbnails {
         .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
         .webp()
         .toBuffer();
-      atomicWrite(path, data);
+      mkdirSync(this.cache, { recursive: true });
+      publishTemp(path, data);
       return data;
     } finally {
       const next = this.waiting.shift();
@@ -249,13 +352,23 @@ export class Thumbnails {
 function tempPath(path: string) {
   return directPath(dirname(path), diskName({ kind: 'temp', filename: basename(path) }));
 }
-function atomicWrite(path: string, bytes: Buffer) {
-  const tmp = tempPath(path);
-  writeFileSync(tmp, bytes, { flag: 'wx' });
+function publishTemp(path: string, source: Content['source'], pending?: PendingFiles) {
+  // Streams and page bundles are already fully staged. For in-memory images, acquire an exclusive
+  // file before cleanup takes ownership, including when the first write fails partway through.
+  const tmp = typeof source === 'string' ? source : tempPath(path);
+  const fd = typeof source === 'string' ? undefined : openSync(tmp, 'wx');
   try {
-    renameSync(tmp, path);
+    if (fd !== undefined) {
+      try {
+        writeFileSync(fd, source);
+      } finally {
+        closeSync(fd);
+      }
+    }
+    if (pending) pending.set(path, tmp);
+    else renameSync(tmp, path);
   } catch (error) {
-    unlinkSync(tmp);
+    rmSync(tmp, { recursive: true, force: true });
     throw error;
   }
 }
@@ -268,5 +381,5 @@ export async function cover(h: WorkHandle, png: Uint8Array) {
     .webp()
     .toBuffer()
     .catch(() => fail(400, '無法讀取封面'));
-  atomicWrite(directPath(h.dir, 'cover.webp'), bytes);
+  publishTemp(directPath(h.dir, 'cover.webp'), bytes);
 }
