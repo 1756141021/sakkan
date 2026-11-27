@@ -34,7 +34,8 @@ const cases = [
 ] as const;
 function claudeFiles(cwd: string) {
   const config = join(cwd, 'claude');
-  const project = join(config, 'projects', realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, '-'));
+  // The SDK uses fs.promises.realpath: on Windows its project key contains the long name, even under RUNNER~1.
+  const project = join(config, 'projects', realpathSync.native(cwd).replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(project, { recursive: true });
   vi.stubEnv('CLAUDE_CONFIG_DIR', config);
   vi.stubEnv('SAKKAN_FAKE_CLAUDE_PROJECT', project);

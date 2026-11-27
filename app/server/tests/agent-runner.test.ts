@@ -347,37 +347,46 @@ test('idle Claude closes after ten minutes and shutdown closes active processes'
   }
   expect(a.close).toHaveBeenCalledTimes(2);
 });
-test('restart recovers queued only from active works and persists Claude system/init before result', async ({ f }) => {
-  const { id, body, agent } = await conversation(f, 'claude-code');
-  const old = await f.success('createMessage', { id }, body);
-  claimMessages(f.works.get(id), `agent:${agent.id}`, [old.message.id]);
-  const queued = await f.success('createMessage', { id }, { ...body, client_key: ulid(), text: 'wait-for-interrupt' });
-  const other = await conversation(f);
-  await f.success('createMessage', { id: other.id }, other.body);
-  await f.success('archiveWork', { id: other.id });
-  const adapter = claudeAdapter(() => fileURLToPath(new URL('./fake-claude.mjs', import.meta.url)));
-  const open = vi.spyOn(adapter, 'open');
-  const s = await reopen(f, adapter, { recover: false });
-  const h = s.works.get(id);
-  try {
-    const initialized = nextWorkEvent(h, (event) => {
-      if (event.type !== 'session.updated' || event.payload.id !== body.session_id) return;
-      // An idle transition without an ID means the turn failed before init.
-      if (event.payload.native_session_id || event.payload.writer_mode === 'idle') return event.payload;
-    });
-    s.recoverQueued();
-    expect(await initialized).toMatchObject({
-      native_session_id: '8ec62bb8-15a5-40d8-afbc-4c31158c4401',
-      writer_mode: 'managed',
-    });
-    expect(getSession(h, body.session_id).native_session_id).toBe('8ec62bb8-15a5-40d8-afbc-4c31158c4401');
-    expect(open).toHaveBeenCalledOnce();
-    expect(threadDetail(h, queued.thread.id).messages.map((m) => m.message.status)).toEqual(['claimed', 'claimed']);
-    expect(s.works.get(other.id).db.prepare('SELECT status FROM messages').get()?.status).toBe('queued');
-  } finally {
-    await s.app.close();
-  }
-});
+// This integration test also waits for the SDK subprocess and the Windows descendant check during shutdown.
+test(
+  'restart recovers queued only from active works and persists Claude system/init before result',
+  { timeout: 15_000 },
+  async ({ f }) => {
+    const { id, body, agent } = await conversation(f, 'claude-code');
+    const old = await f.success('createMessage', { id }, body);
+    claimMessages(f.works.get(id), `agent:${agent.id}`, [old.message.id]);
+    const queued = await f.success(
+      'createMessage',
+      { id },
+      { ...body, client_key: ulid(), text: 'wait-for-interrupt' },
+    );
+    const other = await conversation(f);
+    await f.success('createMessage', { id: other.id }, other.body);
+    await f.success('archiveWork', { id: other.id });
+    const adapter = claudeAdapter(() => fileURLToPath(new URL('./fake-claude.mjs', import.meta.url)));
+    const open = vi.spyOn(adapter, 'open');
+    const s = await reopen(f, adapter, { recover: false });
+    const h = s.works.get(id);
+    try {
+      const initialized = nextWorkEvent(h, (event) => {
+        if (event.type !== 'session.updated' || event.payload.id !== body.session_id) return;
+        // An idle transition without an ID means the turn failed before init.
+        if (event.payload.native_session_id || event.payload.writer_mode === 'idle') return event.payload;
+      });
+      s.recoverQueued();
+      expect(await initialized).toMatchObject({
+        native_session_id: '8ec62bb8-15a5-40d8-afbc-4c31158c4401',
+        writer_mode: 'managed',
+      });
+      expect(getSession(h, body.session_id).native_session_id).toBe('8ec62bb8-15a5-40d8-afbc-4c31158c4401');
+      expect(open).toHaveBeenCalledOnce();
+      expect(threadDetail(h, queued.thread.id).messages.map((m) => m.message.status)).toEqual(['claimed', 'claimed']);
+      expect(s.works.get(other.id).db.prepare('SELECT status FROM messages').get()?.status).toBe('queued');
+    } finally {
+      await s.app.close();
+    }
+  },
+);
 test('upgrade skips pre-M4 queued comments once, preserves claimed and never sends skipped', async ({ f }) => {
   const { id, body, agent } = await conversation(f);
   const h = f.works.get(id);

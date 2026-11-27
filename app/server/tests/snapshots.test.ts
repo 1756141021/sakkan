@@ -1,9 +1,9 @@
-import { expect, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { HOST, pageUrl } from '@sakkan/shared';
 import { SnapshotQueue, type SnapshotBrowser } from '../src/snapshots/queue.js';
 import { setPoster } from '../src/blobs/store.js';
 import { Catalog, type WorkHandle } from '../src/works/catalog.js';
-import { test as base } from './fixture.js';
+import { test as base, withTestEnv } from './fixture.js';
 import { png } from './discussion-fixture.js';
 import { placePage } from './page-fixture.js';
 
@@ -15,30 +15,37 @@ const test = base.extend<{ image: Buffer; h: WorkHandle }>({
   h: async ({ f }, use) => use(f.works.get(f.works.create().id)),
 });
 
-test('queues a new HTML version, caps viewport size and emits version.updated after saving the poster', async ({
-  f,
-  h,
-  image,
-}) => {
-  const capture = vi.fn<SnapshotBrowser['capture']>().mockResolvedValue(image);
-  const close = vi.fn<SnapshotBrowser['close']>().mockResolvedValue(undefined);
-  const queue = new SnapshotQueue(f.works, origin, async () => ({ capture, close }));
-  try {
-    queue.start();
-    const { version } = await placePage(h, '<p>New</p>', { design: { width: 4096, height: 600 } });
-    await queue.drain();
-    expect(capture).toHaveBeenCalledExactlyOnceWith(pageUrl(origin, h.id, version.id), { width: 2048, height: 600 });
-    const sha = poster(h, version.id);
-    expect(sha).toMatch(/^[a-f0-9]{64}$/);
-    const rows = h.db.prepare("SELECT payload_json FROM events WHERE type='version.updated'").all();
-    expect(rows.map((row) => JSON.parse(String(row.payload_json)))).toEqual([
-      expect.objectContaining({ id: version.id, poster_sha: sha }),
-    ]);
-  } finally {
-    await queue.close();
-  }
-  expect(close).toHaveBeenCalledTimes(1);
-});
+// Keep the DB alive until the entire job (including async PNG I/O) has settled. A Vitest timeout does
+// not cancel the test body; independent fixture teardown could otherwise delete a live Windows DB.
+it(
+  'queues a new HTML version, caps viewport size and emits version.updated after saving the poster',
+  { timeout: 15_000 },
+  () =>
+    withTestEnv(async (f) => {
+      const h = f.works.get(f.works.create().id);
+      const capture = vi.fn<SnapshotBrowser['capture']>().mockResolvedValue(await png(8, 6, '#b64'));
+      const close = vi.fn<SnapshotBrowser['close']>().mockResolvedValue(undefined);
+      const queue = new SnapshotQueue(f.works, origin, async () => ({ capture, close }));
+      try {
+        queue.start();
+        const { version } = await placePage(h, '<p>New</p>', { design: { width: 4096, height: 600 } });
+        await queue.drain();
+        expect(capture).toHaveBeenCalledExactlyOnceWith(pageUrl(origin, h.id, version.id), {
+          width: 2048,
+          height: 600,
+        });
+        const sha = poster(h, version.id);
+        expect(sha).toMatch(/^[a-f0-9]{64}$/);
+        const rows = h.db.prepare("SELECT payload_json FROM events WHERE type='version.updated'").all();
+        expect(rows.map((row) => JSON.parse(String(row.payload_json)))).toEqual([
+          expect.objectContaining({ id: version.id, poster_sha: sha }),
+        ]);
+      } finally {
+        await queue.close();
+      }
+      expect(close).toHaveBeenCalledTimes(1);
+    }),
+);
 
 test('backfills versions without posters at startup, including archived works', async ({ f, h, image }) => {
   const { version: missing } = await placePage(h, '<p>Older</p>');

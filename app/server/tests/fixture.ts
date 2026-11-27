@@ -81,13 +81,14 @@ async function fixture() {
   };
 }
 export type TestEnv = Awaited<ReturnType<typeof fixture>>;
+export async function withTestEnv<T>(run: (f: TestEnv) => Promise<T>) {
+  const f = await fixture();
+  try {
+    return await run(f);
+  } finally {
+    await f.close();
+  }
+}
 export const test = base.extend<{ f: TestEnv }>({
-  f: async ({}, use) => {
-    const f = await fixture();
-    try {
-      await use(f);
-    } finally {
-      await f.close();
-    }
-  },
+  f: async ({}, use) => withTestEnv(use),
 });
