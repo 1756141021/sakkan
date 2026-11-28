@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { messageSchema, selectionSchema, threadSchema } from '../schemas/discussion.js';
+import { threadHandoffSchema } from '../schemas/handoff.js';
 import { endpoint, idRequest } from './base.js';
 import { permissionRequestSchema } from '../schemas/permission.js';
 
@@ -40,6 +41,7 @@ const threadDetail = z.strictObject({
   ),
   thread: threadSchema,
   messages: z.array(messageDetail),
+  handoff: threadHandoffSchema.nullable().optional(),
   permissions: z.array(permissionRequestSchema),
 });
 const threadResource = '/works/:id/threads/:thread_id';

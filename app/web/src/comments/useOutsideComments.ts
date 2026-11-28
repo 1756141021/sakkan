@@ -18,7 +18,7 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
-    const composerSelector = '.composer,.model-menu,.model-effort-menu';
+    const composerSelector = '.composer,.model-menu,.model-effort-menu,.transfer-backdrop';
     const down = (e: PointerEvent) => {
       if (!e.isPrimary) return;
       cancel();
@@ -30,8 +30,8 @@ export function useOutsideComments() {
       if (drag?.binding.hold && isPan(drag.id)) return;
       const threadSelector =
         click === 'primary'
-          ? '.thread-card,.comment-bubble,.permission-card,.model-menu,.model-effort-menu'
-          : '.thread-card,.permission-card,.model-menu,.model-effort-menu';
+          ? '.thread-card,.comment-bubble,.permission-card,.model-menu,.model-effort-menu,.transfer-backdrop'
+          : '.thread-card,.permission-card,.model-menu,.model-effort-menu,.transfer-backdrop';
       start = {
         track: trackPointer(e),
         longPress: isArea(drag?.id ?? null),

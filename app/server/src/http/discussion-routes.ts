@@ -5,7 +5,16 @@ import { agentMcpPath } from '../mcp/route.js';
 import { externalPrompt } from '../mcp/instructions.js';
 import type { FastifyInstance } from 'fastify';
 import type { Catalog } from '../works/catalog.js';
-import { agentReply, replyActor, createMessage, retryMessage, patchThread, threadDetail } from '../db/discussion.js';
+import {
+  agentReply,
+  replyActor,
+  createMessage,
+  retryMessage,
+  patchThread,
+  threadDetail,
+  transferSession,
+} from '../db/discussion.js';
+import { handoffSummary } from '../db/handoff-summary.js';
 import {
   pendingExternal,
   createAgent,
@@ -59,6 +68,13 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, token: st
     const h = works.get(params.id);
     if (!runner) fail(503, '伺服器沒啟用 agent');
     return runner.commands(h, params.agent_id);
+  });
+  register(app, 'handoffSummary', ({ params, body }) => handoffSummary(works.get(params.id), params.session_id, body));
+  register(app, 'transferSession', ({ params, body }) => {
+    const h = works.get(params.id);
+    const result = transferSession(h, params.session_id, body);
+    if (result.message.status === 'queued') runner?.wake(h, result.session.id);
+    return result;
   });
   register(app, 'sessionInfo', ({ params }) => {
     const h = works.get(params.id);

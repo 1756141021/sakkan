@@ -58,10 +58,19 @@ async function feedback(
     if (claimed && !claimed.has(String(row.id))) continue;
     signal.throwIfAborted();
     const {
+      handoff,
       messages: [{ message, selections }],
     } = threadDetail(h, String(row.thread_id), String(row.id));
     if (!claimed && message.status !== status) continue;
-    content.push(text({ thread_id: row.thread_id, message_id: message.id, text: message.text, status }));
+    content.push(
+      text({
+        thread_id: row.thread_id,
+        message_id: message.id,
+        text: message.text,
+        status,
+        ...(handoff && { handoff }),
+      }),
+    );
     for (const s of selections) {
       signal.throwIfAborted();
       const shot = fileRecord(h, s.screenshot_blob);

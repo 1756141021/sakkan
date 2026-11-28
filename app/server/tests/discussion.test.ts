@@ -51,6 +51,7 @@ test('merges a session into one thread, moves its anchor and keeps the first tit
   f.works.get(id).close();
   expect(await f.success('getThread', params)).toEqual({
     thread: reply.thread,
+    handoff: null,
     messages: [first, second, reply].map(({ message, selections }) => ({ message, selections })),
     archived_items: [],
     permissions: [],

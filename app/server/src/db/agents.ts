@@ -84,11 +84,12 @@ function insertAgent(h: WorkHandle, fields: Pick<Agent, 'kind' | 'name'>, notify
   notify({ type: 'agent.updated', payload: agent });
   return agent;
 }
+export function getOrCreateAgent(h: WorkHandle, fields: RequestOf<'createAgent'>['body'], notify: Notify) {
+  const row = h.db.prepare('SELECT id FROM agents WHERE kind=?').get(fields.kind);
+  return row ? getAgent(h, String(row.id)) : insertAgent(h, fields, notify);
+}
 export function createAgent(h: WorkHandle, fields: RequestOf<'createAgent'>['body']) {
-  return mutation(h, (notify) => {
-    const row = h.db.prepare('SELECT id FROM agents WHERE kind=?').get(fields.kind);
-    return row ? getAgent(h, String(row.id)) : insertAgent(h, fields, notify);
-  });
+  return mutation(h, (notify) => getOrCreateAgent(h, fields, notify));
 }
 export function pendingExternal(h: WorkHandle) {
   return mutation(h, (notify) => {
@@ -141,24 +142,28 @@ export function patchSessionModel(h: WorkHandle, id: string, choice: ModelChoice
     return changed;
   });
 }
+// The owning mutation publishes session.updated once the initial state is complete.
+export function insertSession(h: WorkHandle, agent: Agent, title: string, choice?: Partial<ModelChoice>) {
+  if (agent.kind === 'external' && (choice?.model || choice?.effort)) fail(409, '模型由 agent 自己決定');
+  const time = now();
+  const session = sessionSchema.parse({
+    ...defaultModelChoice,
+    ...choice,
+    id: ulid(),
+    agent_id: agent.id,
+    native_session_id: null,
+    title,
+    writer_mode: 'idle',
+    lease_id: null,
+    created_at: time,
+    updated_at: time,
+  });
+  insert(h.db, 'sessions', { ...session, agent_dir: h.agentDir });
+  return session;
+}
 export function createSession(h: WorkHandle, agentId: string, choice?: Partial<ModelChoice>) {
   return mutation(h, (notify) => {
-    const agent = getAgent(h, agentId);
-    if (agent.kind === 'external' && (choice?.model || choice?.effort)) fail(409, '模型由 agent 自己決定');
-    const time = now();
-    const session = sessionSchema.parse({
-      ...defaultModelChoice,
-      ...choice,
-      id: ulid(),
-      agent_id: agentId,
-      native_session_id: null,
-      title: DEFAULT_SESSION_TITLE,
-      writer_mode: 'idle',
-      lease_id: null,
-      created_at: time,
-      updated_at: time,
-    });
-    insert(h.db, 'sessions', { ...session, agent_dir: h.agentDir });
+    const session = insertSession(h, getAgent(h, agentId), DEFAULT_SESSION_TITLE, choice);
     notify({ type: 'session.updated', payload: session });
     return session;
   });

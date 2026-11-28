@@ -1,5 +1,6 @@
 import { ulid } from 'ulid';
 import {
+  AGENT_INFO,
   DEFAULT_SESSION_TITLE,
   MESSAGE_PREVIEW_LENGTH,
   titleOf,
@@ -11,12 +12,15 @@ import {
   type Message,
   type RequestOf,
   type Thread,
+  type TransferSessionBody,
+  type TransferSessionResult,
 } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';
 import { sessionPermissions } from './permissions-ask.js';
-import { getSession } from './agents.js';
+import { getAgent, getOrCreateAgent, getSession, insertSession } from './agents.js';
+import { handoffSource, readHandoff } from './handoff-summary.js';
 import { withMessageFiles } from './message-files.js';
 import { mutation, type Notify } from './events.js';
 import { decode, getItem, insert, now, update } from './records.js';
@@ -89,7 +93,13 @@ export function threadDetail(h: WorkHandle, id: string, messageId?: string) {
     WHERE m.thread_id=? AND i.archived_at IS NOT NULL`,
     )
     .all(id);
-  return { thread, messages, archived_items, permissions: sessionPermissions(h, thread.session_id) };
+  return {
+    thread,
+    messages,
+    archived_items,
+    permissions: sessionPermissions(h, thread.session_id),
+    handoff: readHandoff(h, thread.session_id, messageId),
+  };
 }
 export function threadSummaries(h: WorkHandle, id?: string) {
   return h.db
@@ -136,6 +146,7 @@ export function patchThread(h: WorkHandle, id: string, fields: RequestOf<'patchT
     return thread;
   });
 }
+const sessionTitle = (title: string) => Array.from(title.trim()).slice(0, 16).join('');
 function recordMessage(
   h: WorkHandle,
   thread: Thread,
@@ -151,7 +162,7 @@ function recordMessage(
   }
   update(h.db, 'sessions', thread.session_id, {
     updated_at: message.created_at,
-    ...(rename ? { title: Array.from(message.text.trim()).slice(0, 16).join('') } : {}),
+    ...(rename ? { title: sessionTitle(message.text) } : {}),
   });
   notify({ type: 'session.updated', payload: getSession(h, thread.session_id) });
   notify({ type: 'thread.updated', payload: threadSummaries(h, thread.id)[0] });
@@ -165,7 +176,43 @@ function previousMessage(h: WorkHandle, key: string) {
   const { thread, messages } = threadDetail(h, String(row.thread_id));
   return { thread, ...messages.find((m) => m.message.id === row.id)! };
 }
-export async function createMessage(h: WorkHandle, body: RequestOf<'createMessage'>['body']) {
+type NewMessage = RequestOf<'createMessage'>['body'];
+function enqueueMessage(h: WorkHandle, body: Omit<NewMessage, 'selections'>, notify: Notify) {
+  const session = getSession(h, body.session_id);
+  const existing = h.db.prepare('SELECT id FROM threads WHERE session_id=?').get(session.id);
+  const time = now();
+  const id = existing ? String(existing.id) : ulid();
+  const changes = { hidden: false, updated_at: time };
+  if (body.keep_anchor) {
+    if (!existing) fail(404, '找不到要回覆的留言串');
+    update(h.db, 'threads', id, changes);
+  } else {
+    const binding = itemAnchor(h, body, body.anchor_item_id);
+    const position = {
+      anchor_x: body.anchor_x,
+      anchor_y: body.anchor_y,
+      ...(binding ?? { anchor_item_id: null, anchor_u: null, anchor_v: null }),
+      ...changes,
+    };
+    if (existing) update(h.db, 'threads', id, position);
+    else insert(h.db, 'threads', { id, session_id: session.id, unread: false, created_at: time, ...position });
+  }
+  const thread = getThread(h, id);
+  const message: Message = {
+    id: ulid(),
+    thread_id: id,
+    role: 'user',
+    author: null,
+    text: body.text,
+    status: 'queued',
+    claimed_at: null,
+    created_at: time,
+  };
+  recordMessage(h, thread, message, notify, !existing && session.title === DEFAULT_SESSION_TITLE);
+  insert(h.db, 'message_keys', { client_key: body.client_key, message_id: message.id });
+  return { thread, message };
+}
+export async function createMessage(h: WorkHandle, body: NewMessage) {
   const previous = previousMessage(h, body.client_key);
   if (previous) return previous;
   getSession(h, body.session_id);
@@ -173,40 +220,66 @@ export async function createMessage(h: WorkHandle, body: RequestOf<'createMessag
   return withMessageFiles(h, (notify, pending) => {
     const prior = previousMessage(h, body.client_key);
     if (prior) return prior;
-    const session = getSession(h, body.session_id);
-    const existing = h.db.prepare('SELECT id FROM threads WHERE session_id=?').get(session.id);
-    const time = now();
-    const id = existing ? String(existing.id) : ulid();
-    const changes = { hidden: false, updated_at: time };
-    if (body.keep_anchor) {
-      if (!existing) fail(404, '找不到要回覆的留言串');
-      update(h.db, 'threads', id, changes);
-    } else {
-      const binding = itemAnchor(h, body, body.anchor_item_id);
-      const position = {
-        anchor_x: body.anchor_x,
-        anchor_y: body.anchor_y,
-        ...(binding ?? { anchor_item_id: null, anchor_u: null, anchor_v: null }),
-        ...changes,
-      };
-      if (existing) update(h.db, 'threads', id, position);
-      else insert(h.db, 'threads', { id, session_id: session.id, unread: false, created_at: time, ...position });
-    }
-    const thread = getThread(h, id);
-    const message: Message = {
-      id: ulid(),
-      thread_id: id,
-      role: 'user',
-      author: null,
-      text: body.text,
-      status: 'queued',
-      claimed_at: null,
-      created_at: time,
-    };
-    recordMessage(h, thread, message, notify, !existing && session.title === DEFAULT_SESSION_TITLE);
-    insert(h.db, 'message_keys', { client_key: body.client_key, message_id: message.id });
+    const { thread, message } = enqueueMessage(h, body, notify);
     const selections = saveSelections(h, message.id, shots, pending);
     return { thread, message, selections };
+  });
+}
+
+function previousTransfer(h: WorkHandle, sourceId: string, key: string): TransferSessionResult | undefined {
+  const row = h.db
+    .prepare(
+      `SELECT k.message_id,s.from_session_id,s.session_id FROM message_keys k
+    LEFT JOIN session_handoffs s ON s.first_message_id=k.message_id WHERE k.client_key=?`,
+    )
+    .get(key);
+  if (!row) return;
+  if (row.from_session_id !== sourceId) fail(409, '這個送出識別碼已用於其他留言或交接');
+  const session = getSession(h, String(row.session_id));
+  const message = messageSchema.parse(h.db.prepare('SELECT * FROM messages WHERE id=?').get(row.message_id));
+  return { session, message, agent: getAgent(h, session.agent_id), thread: getThread(h, message.thread_id) };
+}
+export function transferSession(h: WorkHandle, sourceId: string, body: TransferSessionBody): TransferSessionResult {
+  return mutation(h, (notify) => {
+    const prior = previousTransfer(h, sourceId, body.client_key);
+    if (prior) return prior;
+    const source = handoffSource(h, sourceId);
+    const anchor = getThread(h, source.threadId);
+    const agent = body.target_agent_id
+      ? getAgent(h, body.target_agent_id)
+      : getOrCreateAgent(h, { kind: body.target_agent_kind!, name: AGENT_INFO[body.target_agent_kind!].name }, notify);
+    const choice = agent.kind === 'external' ? undefined : { model: body.model ?? null, effort: body.effort ?? null };
+    const session = insertSession(
+      h,
+      agent,
+      sessionTitle(`接手：${source.session.title.replace(/^(?:接手：)+/u, '')}`),
+      choice,
+    );
+    const { thread, message } = enqueueMessage(
+      h,
+      {
+        session_id: session.id,
+        client_key: body.client_key,
+        text: body.note?.trim() || '請接手這段工作，先閱讀交班單確認目前進度後繼續處理。',
+        anchor_item_id: anchor.anchor_item_id ?? undefined,
+        anchor_x: anchor.anchor_x + 44,
+        anchor_y: anchor.anchor_y + 44,
+      },
+      notify,
+    );
+    insert(h.db, 'session_handoffs', {
+      session_id: session.id,
+      from_session_id: source.session.id,
+      from_thread_id: source.threadId,
+      from_agent_id: source.agent.id,
+      from_agent_name: source.agent.name,
+      from_agent_kind: source.agent.kind,
+      from_title: source.session.title,
+      summary: body.summary,
+      first_message_id: message.id,
+      created_at: message.created_at,
+    });
+    return { agent, session: getSession(h, session.id), thread, message };
   });
 }
 export function replyActor(h: WorkHandle, id: string, author?: string): Actor {

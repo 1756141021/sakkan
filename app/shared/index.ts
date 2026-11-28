@@ -8,6 +8,7 @@ export { bounds, intersection, itemToWorld, titleOf, worldToItem } from './selec
 export * from './schemas/work.js';
 export * from './schemas/models.js';
 export * from './schemas/commands.js';
+export * from './schemas/handoff.js';
 export * from './schemas/progress.js';
 export * from './schemas/item.js';
 export { strokeDataSchema, type StrokeData } from './schemas/stroke.js';

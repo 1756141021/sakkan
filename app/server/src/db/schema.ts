@@ -193,6 +193,13 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
     )
       db.exec('ALTER TABLE sessions ADD COLUMN agent_dir TEXT');
   },
+  `CREATE TABLE IF NOT EXISTS session_handoffs(
+    session_id TEXT PRIMARY KEY REFERENCES sessions,
+    from_session_id TEXT NOT NULL REFERENCES sessions, from_thread_id TEXT REFERENCES threads,
+    from_agent_id TEXT NOT NULL REFERENCES agents, from_agent_name TEXT NOT NULL, from_agent_kind TEXT NOT NULL,
+    from_title TEXT NOT NULL, summary TEXT NOT NULL, first_message_id TEXT NOT NULL UNIQUE REFERENCES messages,
+    created_at TEXT NOT NULL
+  );`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -77,6 +77,7 @@ test('065: publishing a follow-up fails without changing a hidden bubble, its an
   expect(result.statusCode).toBe(500);
   expect(await f.success('getThread', params)).toEqual({
     thread: hidden,
+    handoff: null,
     messages: [{ message, selections: [] }],
     archived_items: [],
     permissions: [],

@@ -28,11 +28,13 @@ export async function turnInput(
 ): Promise<AgentInput> {
   const {
     thread,
+    handoff,
     messages: [{ message, selections }],
   } = threadDetail(h, threadId, messageId);
   const trimmed = message.text.trimStart();
   // The terminal bridge uses the leading JSON paragraph for pi batch receipts.
-  const isSlashCommand = sakkanPlaces && trimmed.startsWith('/');
+  // A handoff note is prose accompanying the summary, even when it starts with '/'.
+  const isSlashCommand = !handoff && sakkanPlaces && trimmed.startsWith('/');
   if (isSlashCommand && !selections.length) return { text: trimmed, isSlashCommand, rawText: trimmed, images: [] };
   const position = commentPosition(h, messageAnchor(h, thread, message.id));
   const images: AgentInput['images'] = [];
@@ -60,8 +62,18 @@ export async function turnInput(
     message_id: messageId,
     position,
     ...(sakkanPlaces && { place_here: placeHere }),
+    ...(handoff && {
+      handoff: {
+        from_agent: handoff.from_agent_name,
+        from_session_id: handoff.from_session_id,
+        from_thread_id: handoff.from_thread_id,
+      },
+    }),
     selections: context,
   });
   if (isSlashCommand) return { text: `${trimmed}\n\n${contextJson}`, isSlashCommand, rawText: trimmed, images };
-  return { text: `${contextJson}\n\n${message.text}`, rawText: message.text, images };
+  const brief = handoff
+    ? `--- 交接摘要（來自 ${handoff.from_agent_name}）---\n${handoff.summary}\n--- 交接摘要結束 ---\n\n`
+    : '';
+  return { text: `${contextJson}\n\n${brief}${message.text}`, rawText: message.text, images };
 }

@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   workSchema,
+  threadHandoffSchema,
+  handoffOptionsSchema,
+  transferSessionBodySchema,
   workSummarySchema,
   fileSchema,
   agentSchema,
@@ -23,7 +26,18 @@ import {
 } from '../index.js';
 import * as f from './fixtures.js';
 
+const handoff = {
+  from_session_id: f.id,
+  from_thread_id: null,
+  from_agent_id: f.id,
+  from_agent_name: f.agent.name,
+  from_agent_kind: f.agent.kind,
+  from_title: f.session.title,
+  summary: '交班單',
+  created_at: f.now,
+};
 const records: [string, z.ZodType, unknown, unknown][] = [
+  ['session handoffs', threadHandoffSchema, handoff, { ...handoff, from_agent_kind: 'other' }],
   ['works', workSchema, f.work, { ...f.work, created_at: 'yesterday' }],
   ['work summaries', workSummarySchema, f.workSummary, { ...f.workSummary, unread_count: -1 }],
   ['files', fileSchema, f.file, { ...f.file, sha: 'a.png' }],
@@ -74,6 +88,23 @@ it.each([
 ] as const)('checks stroke data %o', (data_json, valid) => {
   expect(strokeDataSchema.safeParse(data_json).success).toBe(valid);
   expect(itemSchema.safeParse({ ...f.item, kind: 'stroke', data_json }).success).toBe(valid);
+});
+it('defaults each summary section to enabled and requires a target and nonblank handoff', () => {
+  expect(handoffOptionsSchema.parse({ include_notes: false })).toEqual({
+    include_notes: false,
+    include_messages: true,
+    include_assets: true,
+  });
+  const body = { client_key: f.id, summary: '  ## 保留排版\n' };
+  expect(transferSessionBodySchema.parse({ ...body, target_agent_kind: 'pi' }).summary).toBe(body.summary);
+  for (const extra of [
+    {},
+    { target_agent_kind: 'external' },
+    { target_agent_id: f.id, summary: ' \n' },
+    { target_agent_id: f.id, model: '--flag' },
+  ]) {
+    expect(transferSessionBodySchema.safeParse({ ...body, ...extra }).success).toBe(false);
+  }
 });
 // Reject absolute paths in both conventions, regardless of the OS running the test.
 it.each(['../a.png', win32.join('C:\\', 'images', 'a.png'), posix.join('/', 'images', 'a.png'), 'images/../a.png'])(

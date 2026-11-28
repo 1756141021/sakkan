@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { BUILTIN_AGENT_KINDS } from '../constants.js';
 import { commandCatalogSchema } from '../schemas/commands.js';
+import {
+  handoffOptionsSchema,
+  handoffPreviewSchema,
+  transferSessionBodySchema,
+  transferSessionResultSchema,
+} from '../schemas/handoff.js';
 import { modelCatalogSchema, modelChoiceSchema } from '../schemas/models.js';
 import { agentSchema, sessionSchema } from '../schemas/work.js';
 import { emptyRequest, endpoint, idRequest } from './base.js';
@@ -70,6 +76,18 @@ export const agentEndpoints = {
     'bearer',
   ),
   handoff: endpoint('POST', `${sessionPath}/handoff`, sessionRequest, z.strictObject({ command: z.string().min(1) })),
+  handoffSummary: endpoint(
+    'POST',
+    `${sessionPath}/handoff-summary`,
+    sessionRequest.extend({ body: handoffOptionsSchema.prefault({}) }),
+    handoffPreviewSchema,
+  ),
+  transferSession: endpoint(
+    'POST',
+    `${sessionPath}/transfer`,
+    sessionRequest.extend({ body: transferSessionBodySchema }),
+    transferSessionResultSchema,
+  ),
   installedAgents: endpoint('GET', '/api/agents/installed', emptyRequest, z.array(builtin)),
   externalPrompt: endpoint(
     'POST',
