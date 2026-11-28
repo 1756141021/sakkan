@@ -273,7 +273,7 @@ it('renames the user, uploads both faces and resets them across the open thread,
   await name.fill('  春禾  ');
   await name.press('Tab');
   await expect.poll(() => settings.user_name).toBe('春禾');
-  expect(await pair.locator('.av-user').textContent()).toBe('春');
+  await expect.poll(() => pair.locator('.av-user').textContent()).toBe('春');
   await changeAvatar('user', '使用者', '#e7a965');
   await changeAvatar('pi', 'pi', '#51b395');
   await shot('02-profile-custom');
