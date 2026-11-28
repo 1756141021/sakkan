@@ -6,18 +6,50 @@ import {
   type Dispatch,
   type SetStateAction,
   type MouseEvent,
-  type PointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, Copy, Download, Eye, EyeOff, Layers, Package, Pin, RotateCcw } from 'lucide-react';
-import { between, titleOf, type RequestOf } from '@sakkan/shared';
-import { api } from '../api/client';
-import { applyItems, patch, run, select, useSpace } from '../api/workspace';
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Folder as FolderIcon,
+  Layers,
+  LayoutGrid,
+  Pin,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
+import { titleOf } from '@sakkan/shared';
+import { run, select, useSpace } from '../api/workspace';
 import type { Size } from '../comments/model';
 import { clampEdge, useUiScale, viewportLayoutSize } from '../ui/scale';
-import { byZ, opacityOf, type Point, type Tile } from './geometry';
+import { opacityOf, type Point, type Tile } from './geometry';
 import { imageUrl } from './layerAssets';
-import { blendLabel, blendModes, blendOf, noPreview, type Cluster, type OverlapPreview } from './overlapLayers';
+import {
+  blendLabel,
+  blendModes,
+  blendOf,
+  noPreview,
+  type BlendMode,
+  type Cluster,
+  type OverlapPreview,
+} from './overlapLayers';
+import {
+  compsOf,
+  compStates,
+  snapshot,
+  useLayerActions,
+  keyOf,
+  ownHidden,
+  useRows,
+  useEyes,
+  type Comp,
+  type Entry,
+  type LayerActions,
+} from './overlapTree';
 import './psd/psd-panel.css';
 import './overlap-panel.css';
 
@@ -31,30 +63,24 @@ type Props = {
   preview: OverlapPreview;
   setPreview: Dispatch<SetStateAction<OverlapPreview>>;
 };
-type Fields = Omit<RequestOf<'patchItem'>['body'], 'rev'>;
-type Bounds = 'base' | 'union';
 type Menu = { id: string; at: Point };
-type Action = { label: string; perform: () => void; disabled?: boolean };
-
+type Action = { label: string; perform: () => unknown; disabled?: boolean };
+const transfer = 'application/x-sakkan-overlap-layer';
+const nameOf = (r: Entry) => ('members' in r ? r.group.name : titleOf(r));
 function usePlacement(box: Cluster['box'], size: Size) {
   const ref = useRef<HTMLElement>(null),
     zoom = useUiScale(),
     view = useSpace((s) => s.view);
   useLayoutEffect(() => {
     const el = ref.current!;
-    const rect = new DOMRect(
-      view.x + box.x * view.scale,
-      view.y + box.y * view.scale,
-      box.w * view.scale,
-      box.h * view.scale,
-    );
     const place = () => {
       const width = el.offsetWidth,
-        height = el.offsetHeight;
-      const right = rect.right + 14;
-      const x = right + width * zoom <= size.width ? right : rect.left - 14 - width * zoom;
+        height = el.offsetHeight,
+        left = view.x + box.x * view.scale,
+        right = left + box.w * view.scale + 14;
+      const x = right + width * zoom <= size.width ? right : left - 14 - width * zoom;
       el.style.left = `${clampEdge(x / zoom, width, size.width / zoom)}px`;
-      el.style.top = `${clampEdge(rect.top / zoom, height, size.height / zoom)}px`;
+      el.style.top = `${clampEdge((view.y + box.y * view.scale) / zoom, height, size.height / zoom)}px`;
     };
     const ro = new ResizeObserver(place);
     ro.observe(el);
@@ -62,6 +88,30 @@ function usePlacement(box: Cluster['box'], size: Size) {
     return () => ro.disconnect();
   }, [box.x, box.y, box.w, box.h, size.width, size.height, view, zoom]);
   return ref;
+}
+function Rename({ value, label, finish }: { value: string; label: string; finish: (s?: string) => void }) {
+  const cancel = useRef(false);
+  return (
+    <input
+      className="psd-comp-rename"
+      autoFocus
+      aria-label={label}
+      maxLength={512}
+      defaultValue={value}
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={(e) => finish(cancel.current ? undefined : e.currentTarget.value.trim() || undefined)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (!e.nativeEvent.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
+          e.preventDefault();
+          cancel.current = e.key === 'Escape';
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
 }
 function Opacity({
   value,
@@ -76,46 +126,44 @@ function Opacity({
 }) {
   const zoom = useUiScale(),
     [draft, edit] = useState<string | null>(null),
-    cancel = useRef(false),
-    input = useRef<HTMLInputElement>(null);
+    cancel = useRef(false);
   const drag = useRef<{ id: number; x: number; start: number; value: number; moved: boolean } | null>(null);
   const pct = Math.round(value * 100),
     open = () => {
       cancel.current = false;
       edit(String(pct));
     };
-  useLayoutEffect(() => {
-    if (draft !== null && document.activeElement !== input.current) input.current?.select();
-  }, [draft]);
-  return draft !== null ? (
-    <label className="psd-scrub editing">
-      <span>不透明度</span>
-      <input
-        ref={input}
-        type="number"
-        aria-label="不透明度"
-        min={0}
-        max={100}
-        value={draft}
-        onChange={(e) => edit(e.target.value)}
-        onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
-            e.preventDefault();
-            cancel.current = e.key === 'Escape';
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={() => {
-          if (!disabled && !cancel.current && draft.trim() && Number.isFinite(Number(draft)))
-            commit(Math.min(100, Math.max(0, Number(draft))) / 100);
-          edit(null);
-        }}
-      />{' '}
-      %
-    </label>
-  ) : (
+  if (draft !== null)
+    return (
+      <label className="psd-scrub editing">
+        <span>不透明度</span>
+        <input
+          type="number"
+          autoFocus
+          onFocus={(e) => e.currentTarget.select()}
+          aria-label="不透明度"
+          min={0}
+          max={100}
+          value={draft}
+          onChange={(e) => edit(e.target.value)}
+          onKeyDown={(e) => {
+            if (!e.nativeEvent.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {
+              e.preventDefault();
+              cancel.current = e.key === 'Escape';
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={() => {
+            if (!disabled && !cancel.current && draft.trim() && Number.isFinite(Number(draft)))
+              commit(Math.min(100, Math.max(0, Number(draft))) / 100);
+            edit(null);
+          }}
+        />{' '}
+        %
+      </label>
+    );
+  return (
     <button
-      type="button"
       className="psd-scrub"
       aria-label={`不透明度 ${pct}%`}
       title="左右拖曳調整，Shift 精調；點一下輸入百分比"
@@ -208,18 +256,16 @@ function ContextMenu({ at, actions, close }: { at: Point; actions: Action[]; clo
         }
       }}
     >
-      {actions.map((a, i) => (
+      {actions.map((a) => (
         <button
           key={a.label}
           role="menuitem"
-          className={i === 4 ? 'overlap-menu-divider' : undefined}
           disabled={a.disabled}
           onClick={() => {
             close();
-            a.perform();
+            run(async () => a.perform());
           }}
         >
-          {i === 4 ? <ArrowUp size={13} /> : i === 5 ? <ArrowDown size={13} /> : null}
           {a.label}
         </button>
       ))}
@@ -227,146 +273,306 @@ function ContextMenu({ at, actions, close }: { at: Point; actions: Action[]; clo
     document.body,
   );
 }
-function useEyeSweep(rows: Tile[], hide: (t: Tile, v: boolean) => void, solo: (id: string) => void) {
-  const gesture = useRef<{ pointer: number; hidden: boolean; last: number; seen: Set<string> } | null>(null);
-  useEffect(() => {
-    const ac = new AbortController(),
-      done = () => {
-        gesture.current = null;
-      };
-    for (const ev of ['pointerup', 'pointercancel', 'blur'])
-      window.addEventListener(ev, done, { capture: true, signal: ac.signal });
-    return () => ac.abort();
-  }, []);
-  return {
-    down(e: PointerEvent<HTMLButtonElement>, i: number) {
-      if (!e.isPrimary || e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-      const t = rows[i];
-      if (e.altKey) {
-        gesture.current = null;
-        solo(t.id);
-        return;
-      }
-      gesture.current = { pointer: e.pointerId, hidden: !t.hidden, last: i, seen: new Set([t.id]) };
-      hide(t, !t.hidden);
+type ListProps = {
+  work: string;
+  rows: Entry[];
+  a: LayerActions;
+  selection: ReturnType<typeof useRows>;
+  solo: string | null;
+  setSolo: (id: string) => void;
+  closed: Set<string>;
+  fold: (key: string) => void;
+  menu: (e: MouseEvent, id: string) => void;
+  editing: string | null;
+  endEdit: () => void;
+  edit: (id: string) => void;
+};
+function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu, editing, endEdit, edit }: ListProps) {
+  const toggle = (r: Entry, h: boolean) => {
+      'members' in r ? run(() => a.folderEdit(r, { hidden: h })) : a.hide(r, h);
     },
-    enter(e: PointerEvent<HTMLButtonElement>, i: number) {
-      const g = gesture.current;
-      if (g?.pointer !== e.pointerId || !(e.buttons & 1)) return;
-      for (const t of rows.slice(Math.min(i, g.last), Math.max(i, g.last) + 1))
-        if (!g.seen.has(t.id)) {
-          g.seen.add(t.id);
-          hide(t, g.hidden);
-        }
-      g.last = i;
-    },
-  };
+    eyes = useEyes(rows, toggle, setSolo);
+  return (
+    <div className="psd-tree psd-list" role="tree" aria-label="畫布圖層" aria-multiselectable="true">
+      {rows.map((r, i) => {
+        const f = 'members' in r ? r : undefined,
+          t = 'id' in r ? r : undefined,
+          key = keyOf(r),
+          parent = t && a.tree.parent.get(t.id),
+          name = nameOf(r),
+          own = solo && t ? t.id === solo : !ownHidden(r),
+          shown = own && (!parent?.group.hidden || !!solo),
+          g = f?.group,
+          mode = t ? blendOf(t) : (g?.blend_mode ?? 'pass through'),
+          opacity = t ? opacityOf(t) : (g?.opacity ?? 1),
+          sha = t?.current_version?.poster_sha ?? t?.current_version?.blob_sha,
+          locked = f ? f.members.some((v) => v.locked) : t?.locked;
+        return (
+          <div
+            key={key}
+            className={'psd-row' + (shown ? '' : ' off')}
+            role="treeitem"
+            tabIndex={0}
+            aria-label={name}
+            title={f ? '拖入外部圖層可加入資料夾；將子圖層拖到資料夾列可移出' : undefined}
+            aria-level={parent ? 2 : 1}
+            aria-selected={f ? selection.focus === key : selection.ids.includes(key)}
+            aria-expanded={f ? !closed.has(key) : undefined}
+            draggable={!!t && !locked && !a.busy}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(transfer, key);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(transfer)) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const id = e.dataTransfer.getData(transfer),
+                from = useSpace.getState().scene?.items.find((v) => v.id === id);
+              if (from && !a.busy) a.reorder(from, t ?? f!.members.at(-1)!, f);
+            }}
+            onClick={(e) => selection.pick(e, r)}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                selection.only(r);
+                if (t) select(t.id);
+              }
+            }}
+            onContextMenu={(e) => {
+              if (f || !selection.ids.includes(key)) selection.only(r);
+              menu(e, key);
+            }}
+          >
+            {parent && <span aria-hidden="true" className="psd-indent" style={{ width: 12 }} />}
+            {t?.data_json.clipping === true && (
+              <span className="psd-clip psd-clip-arrow" title="剪裁至下方基底圖層">
+                ↳
+              </span>
+            )}
+            {f ? (
+              <>
+                <button
+                  className="psd-fold"
+                  aria-label={`${closed.has(key) ? '展開' : '收合'}${name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fold(key);
+                  }}
+                >
+                  {closed.has(key) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                </button>
+                <FolderIcon size={15} />
+              </>
+            ) : (
+              <span className="psd-thumb">
+                {sha && <img alt="" draggable={false} loading="lazy" src={imageUrl(work, sha, 320)} />}
+              </span>
+            )}
+            <div className="psd-row-info">
+              <div className="psd-name-line">
+                {f && editing === key ? (
+                  <Rename
+                    label="資料夾名稱"
+                    value={name}
+                    finish={(s) => {
+                      endEdit();
+                      if (s) run(() => a.folderEdit(f, { name: s }));
+                    }}
+                  />
+                ) : (
+                  <span
+                    className={'psd-name' + (t && a.tree.clips.has(t.id) ? ' clip-base psd-clip-base' : '')}
+                    title={name}
+                    onDoubleClick={() => {
+                      if (f && !locked) edit(key);
+                    }}
+                  >
+                    {name}
+                  </span>
+                )}
+                {g?.radio && <small className="radio">單選</small>}
+                {g?.blend_mode === 'pass through' && <small>穿透</small>}
+              </div>
+              {(opacity < 1 || (mode !== 'normal' && mode !== 'pass through')) && (
+                <small className="psd-sub">
+                  {[
+                    mode !== 'normal' && mode !== 'pass through' && blendLabel(mode),
+                    opacity < 1 && `${Math.round(opacity * 100)}%`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              )}
+            </div>
+            <button
+              className={'psd-eye' + (solo === key ? ' solo' : '')}
+              title="按住滑掃開關，Alt+點擊獨奏"
+              aria-label={`${name}可見度`}
+              aria-pressed={own}
+              disabled={a.busy || locked}
+              onPointerDown={(e) => eyes.down(e, i)}
+              onPointerEnter={(e) => eyes.enter(e, i)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!e.detail) toggle(r, !ownHidden(r));
+              }}
+            >
+              {own ? <Eye size={14} /> : <EyeOff size={14} />}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
-function useRows(rows: Tile[], selected: string | null) {
-  const [selection, set] = useState({ ids: selected ? [selected] : [], anchor: selected, focus: selected });
-  const inCluster = rows.some((t) => t.id === selected);
-  useEffect(() => {
-    if (selected && inCluster) set({ ids: [selected], anchor: selected, focus: selected });
-  }, [selected, inCluster]);
-  const ids = selection.ids.filter((id) => rows.some((t) => t.id === id));
-  const active =
-    rows.find((t) => t.id === selection.focus && ids.includes(t.id)) ?? rows.find((t) => t.id === ids.at(-1));
-  function pick(e: MouseEvent, id: string) {
-    const add = e.ctrlKey || e.metaKey;
-    if (e.shiftKey && selection.anchor) {
-      const a = rows.findIndex((t) => t.id === selection.anchor),
-        b = rows.findIndex((t) => t.id === id);
-      if (a >= 0) {
-        set({
-          ...selection,
-          focus: id,
-          ids: [...new Set([...(add ? ids : []), ...rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((t) => t.id)])],
-        });
-        return;
-      }
-    }
-    if (add) {
-      const next = ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id];
-      set({ ids: next, anchor: id, focus: next.includes(id) ? id : (next.at(-1) ?? null) });
-    } else {
-      set({ ids: [id], anchor: id, focus: id });
-      select(id);
-    }
-  }
-  return { ids, active, pick, only: (id: string) => set({ ids: [id], anchor: id, focus: id }) };
-}
-function useActions({ workId, cluster, setPreview }: Props, bounds: Bounds) {
-  const queue = useRef<Promise<unknown>>(Promise.resolve()),
-    [busy, setBusy] = useState(false),
-    locked = useRef(false);
-  function update(t: Tile, fields: (latest: Tile) => Fields | null) {
-    const next = queue.current.then(async () => {
-      const scene = useSpace.getState().scene,
-        latest = scene?.items.find((v) => v.id === t.id);
-      if (scene?.work.id !== workId || !latest) return;
-      const body = fields(latest);
-      if (body) await patch(workId, t.id, { ...body, rev: latest.rev });
-    });
-    queue.current = next.catch(() => {});
-    return next;
-  }
-  function reorder(t: Tile, target: Tile) {
-    if (t === target || t.locked) return;
-    run(() =>
-      update(t, () => {
-        const all = (useSpace.getState().scene?.items ?? []).filter((v) => v.id !== t.id).sort(byZ);
-        const at = all.findIndex((v) => v.id === target.id);
-        if (at < 0) return null;
-        const after = byZ(t, target) < 0,
-          i = at + (after ? 1 : 0);
-        return { z: between(all[i - 1]?.z, all[i]?.z) };
-      }),
-    );
-  }
-  function output(mode: 'flatten' | 'psd' | 'export', sources: Tile[], replace = false) {
-    if (locked.current || sources.length < 2 || sources.length > 64) return;
-    locked.current = true;
-    setBusy(true);
-    run(async () => {
-      try {
-        await queue.current;
-        const params = { id: workId },
-          item_ids = sources.map((t) => t.id);
-        if (mode === 'export') {
-          const bytes = await api('exportCanvasStack', { params, body: { item_ids, bounds } }),
-            url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
-          try {
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${titleOf(cluster.layers[0])} · 組合.png`;
-            a.click();
-          } finally {
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }
-        } else {
-          const r = await api('stackCanvasImages', { params, body: { item_ids, bounds, mode, replace } });
-          if (useSpace.getState().scene?.work.id !== workId) return;
-          applyItems([r.item]);
-          // An undo can archive the result via SSE before the POST response arrives.
-          // applyItems rejects that stale revision; selection must respect it as well.
-          if ((mode === 'psd' || replace) && useSpace.getState().scene?.items.some((t) => t.id === r.item.id))
-            select(r.item.id);
+function CompStrip({
+  a,
+  base,
+  rows,
+  solo,
+  menu,
+}: {
+  a: LayerActions;
+  base: Tile;
+  rows: Tile[];
+  solo: string | null;
+  menu: (e: MouseEvent, id: string) => void;
+}) {
+  const [editing, edit] = useState<string | null>(null),
+    [chosen, choose] = useState<string | null>(null),
+    states = snapshot(rows),
+    cs = compsOf(base);
+  return (
+    <div className="psd-comps">
+      <div className="psd-comp-strip" aria-label="圖層組合">
+        {[undefined, ...cs].map((c: Comp | undefined) => {
+          const id = c?.id ?? null,
+            name = c?.name ?? '原始狀態',
+            saved = chosen === id ? compStates(rows, a.tree.folders, c) : {},
+            active =
+              !solo &&
+              chosen === id &&
+              rows.every((t) => {
+                const s = states[t.id],
+                  v = saved[t.id];
+                return (
+                  v &&
+                  s.hidden === v.hidden &&
+                  s.opacity === v.opacity &&
+                  s.blend_mode === v.blend_mode &&
+                  s.clipping === v.clipping &&
+                  !!s.group_hidden === !!v.group_hidden &&
+                  (s.group_opacity ?? 1) === (v.group_opacity ?? 1) &&
+                  (s.group_blend_mode ?? 'pass through') === (v.group_blend_mode ?? 'pass through')
+                );
+              });
+          return c && editing === id ? (
+            <Rename
+              key={id}
+              label="組合名稱"
+              value={name}
+              finish={(s) => {
+                edit(null);
+                if (s) run(() => a.saveComps((cs) => cs.map((v) => (v.id === id ? { ...v, name: s } : v))));
+              }}
+            />
+          ) : (
+            <button
+              key={id ?? 'original'}
+              className="psd-comp"
+              title={c ? `${name} · 雙擊改名，右鍵刪除` : name}
+              disabled={a.busy}
+              aria-pressed={active}
+              onClick={() => {
+                choose(id);
+                run(() => a.applyComp(c));
+              }}
+              onDoubleClick={() => {
+                if (c && !base.locked) edit(id);
+              }}
+              onContextMenu={(e) => menu(e, id ?? 'original')}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      <button
+        className="psd-add"
+        title="新增自訂組合"
+        aria-label="新增自訂組合"
+        disabled={a.busy || base.locked || cs.length >= 128}
+        onClick={() =>
+          run(async () => {
+            await a.addComp();
+            const latest = useSpace.getState().scene?.items.find((t) => t.id === base.id);
+            if (latest) choose(compsOf(latest).at(-1)?.id ?? null);
+          })
         }
-      } finally {
-        locked.current = false;
-        setBusy(false);
-      }
-    });
+      >
+        <Plus size={13} />
+      </button>
+    </div>
+  );
+}
+function rowMenu(
+  r: Entry | undefined,
+  a: LayerActions,
+  layers: Tile[],
+  ids: string[],
+  edit: (key: string) => void,
+): Action[] {
+  if (!r) return [];
+  const merge = (label: string, rows: Tile[]): Action => ({
+    label,
+    disabled: rows.length < 2 || rows.length > 64 || rows.some((t) => t.locked),
+    perform: () => a.output('flatten', rows, true),
+  });
+  if ('members' in r) {
+    const locked = r.members.some((t) => t.locked);
+    return [
+      {
+        label: r.group.radio ? '取消單選資料夾' : '設為互斥單選資料夾',
+        disabled: locked,
+        perform: () => a.folderEdit(r, { radio: !r.group.radio }),
+      },
+      { label: '重新命名資料夾', disabled: locked, perform: () => edit(r.key) },
+      merge('合併群組', r.members),
+      { label: '解散資料夾', disabled: locked, perform: () => a.folderEdit(r, null) },
+    ];
   }
-  function hide(t: Tile, hidden: boolean) {
-    if (t.locked) return;
-    setPreview((p) => ({ ...p, solo: null }));
-    run(() => update(t, (latest) => (latest.hidden === hidden ? null : { hidden })));
-  }
-  return { busy, update, reorder, output, hide };
+  const i = layers.indexOf(r),
+    lo = layers[i - 1],
+    hi = layers[i + 1],
+    chosen = layers.filter((t) => ids.includes(t.id)),
+    locked = chosen.some((t) => t.locked),
+    clipped = r.data_json.clipping === true;
+  return [
+    { label: '建立圖層資料夾', disabled: locked, perform: () => a.createFolder(ids, false) },
+    ...(chosen.length > 1
+      ? [{ label: '建立單選差分組', disabled: locked, perform: () => a.createFolder(ids, true) }]
+      : []),
+    ...(clipped || a.tree.lower.has(r.id)
+      ? [
+          {
+            label: clipped ? '釋放剪裁遮色片' : '建立剪裁遮色片',
+            disabled: r.locked,
+            perform: () => a.update(r, (t) => ({ data_json: { ...t.data_json, clipping: !clipped } })),
+          },
+        ]
+      : []),
+    merge('向下合併', lo ? [lo, r] : []),
+    merge('向上合併', hi ? [r, hi] : []),
+    merge('合併所選圖層', chosen),
+    merge(
+      '合併可見圖層',
+      layers.filter((t) => !t.hidden && !a.tree.parent.get(t.id)?.group.hidden),
+    ),
+    { label: '上移一層', disabled: !hi || r.locked, perform: () => a.reorder(r, hi) },
+    { label: '下移一層', disabled: !lo || r.locked, perform: () => a.reorder(r, lo) },
+  ];
 }
 function Footer({ disabled, output }: { disabled: boolean; output: (mode: 'flatten' | 'psd' | 'export') => void }) {
   return (
@@ -380,11 +586,11 @@ function Footer({ disabled, output }: { disabled: boolean; output: (mode: 'flatt
         <button
           className="psd-icon"
           disabled={disabled}
-          title="打包為 PSD 圖層"
-          aria-label="打包為 PSD 圖層"
+          title="打包為 PSD 圖層檔"
+          aria-label="打包為 PSD 圖層檔"
           onClick={() => output('psd')}
         >
-          <Package size={15} />
+          <LayoutGrid size={15} />
         </button>
         <button
           className="psd-icon"
@@ -399,219 +605,129 @@ function Footer({ disabled, output }: { disabled: boolean; output: (mode: 'flatt
     </>
   );
 }
-const transfer = 'application/x-sakkan-overlap-layer';
-type ListProps = {
-  work: string;
-  rows: Tile[];
-  solo: string | null;
-  selection: ReturnType<typeof useRows>;
-  actions: ReturnType<typeof useActions>;
-  toggleSolo: (id: string) => void;
-  menu: (m: Menu) => void;
-};
-function LayerList({ work, rows, solo, selection, actions, toggleSolo, menu }: ListProps) {
-  const sweep = useEyeSweep(rows, actions.hide, toggleSolo);
-  return (
-    <div className="psd-tree psd-list" role="tree" aria-label="畫布圖層" aria-multiselectable="true">
-      {rows.map((t, i) => {
-        const name = titleOf(t),
-          mode = blendOf(t),
-          shown = solo ? t.id === solo : !t.hidden,
-          sha = t.current_version?.poster_sha ?? t.current_version?.blob_sha;
-        return (
-          <div
-            key={t.id}
-            className={`psd-row${shown ? '' : ' off'}`}
-            role="treeitem"
-            aria-label={name}
-            aria-selected={selection.ids.includes(t.id)}
-            tabIndex={0}
-            draggable={!t.locked && !actions.busy}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(transfer, t.id);
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragOver={(e) => {
-              if (e.dataTransfer.types.includes(transfer)) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const from = rows.find((v) => v.id === e.dataTransfer.getData(transfer));
-              if (from && !actions.busy) actions.reorder(from, t);
-            }}
-            onClick={(e) => selection.pick(e, t.id)}
-            onKeyDown={(e) => {
-              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                e.preventDefault();
-                selection.only(t.id);
-                select(t.id);
-              }
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              if (!selection.ids.includes(t.id)) selection.only(t.id);
-              menu({ id: t.id, at: { x: e.clientX, y: e.clientY } });
-            }}
-          >
-            <span className="psd-thumb">
-              {sha && <img draggable={false} loading="lazy" src={imageUrl(work, sha, 320)} alt="" />}
-            </span>
-            <div className="psd-row-info">
-              <div className="psd-name-line">
-                <span className="psd-name" title={name}>
-                  {name}
-                </span>
-                {i === rows.length - 1 && <small>底圖</small>}
-              </div>
-              <small className="psd-sub">
-                {mode !== 'normal' && `${blendLabel(mode)} · `}
-                {Math.round(opacityOf(t) * 100)}%
-              </small>
-            </div>
-            <button
-              className={`psd-eye${solo === t.id ? ' solo' : ''}`}
-              title="按住滑掃開關，Alt+點擊獨奏"
-              aria-label={`${name}可見度`}
-              aria-pressed={shown}
-              disabled={actions.busy}
-              onPointerDown={(e) => sweep.down(e, i)}
-              onPointerEnter={(e) => sweep.enter(e, i)}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!e.detail) actions.hide(t, !t.hidden);
-              }}
-            >
-              {shown ? <Eye size={14} /> : <EyeOff size={14} />}
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-function menuActions(t: Tile, layers: Tile[], ids: string[], a: ReturnType<typeof useActions>): Action[] {
-  const i = layers.indexOf(t),
-    lower = layers[i - 1],
-    upper = layers[i + 1];
-  const merge = (label: string, rows: Tile[]): Action => ({
-    label,
-    disabled: a.busy || rows.length < 2 || rows.length > 64 || rows.some((r) => r.locked),
-    perform: () => a.output('flatten', rows, true),
-  });
-  return [
-    merge('向下合併', lower ? [lower, t] : []),
-    merge('向上合併', upper ? [t, upper] : []),
-    merge(
-      '合併所選圖層',
-      layers.filter((r) => ids.includes(r.id)),
-    ),
-    merge(
-      '合併可見圖層',
-      layers.filter((r) => !r.hidden),
-    ),
-    { label: '上移一層', disabled: a.busy || !upper || t.locked, perform: () => a.reorder(t, upper) },
-    { label: '下移一層', disabled: a.busy || !lower || t.locked, perform: () => a.reorder(t, lower) },
-  ];
-}
-function Header({
-  count,
-  pin,
-  pinned,
-  canReset,
-  reset,
-}: Pick<Props, 'pin' | 'pinned'> & { count: number; canReset: boolean; reset: () => void }) {
-  return (
-    <header className="psd-head">
-      <Layers size={14} />
-      <span>圖層</span>
-      <small>{count} 層</small>
-      <i />
-      <button
-        className="psd-icon"
-        title={pinned ? '取消釘選' : '釘選面板'}
-        aria-label="釘選面板"
-        aria-pressed={pinned}
-        onClick={pin}
-      >
-        <Pin size={14} />
-      </button>
-      <button
-        className="psd-icon"
-        title="重設目前圖層：顯示、正常、100%"
-        aria-label="重設目前圖層"
-        disabled={!canReset}
-        onClick={reset}
-      >
-        <RotateCcw size={14} />
-      </button>
-    </header>
-  );
-}
-function BoundsStrip({ value, change }: { value: Bounds; change: (b: Bounds) => void }) {
-  return (
-    <div className="psd-comps" role="group" aria-label="合成範圍">
-      <div className="psd-comp-strip">
-        {(['base', 'union'] as const).map((b, i) => (
-          <button key={b} className="psd-comp" aria-pressed={value === b} onClick={() => change(b)}>
-            {i ? '保留全部範圍' : '按底圖範圍'}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-const defaultAppearance = (t: Tile) => !t.hidden && blendOf(t) === 'normal' && opacityOf(t) === 1;
-function resetAppearance(t: Tile): Fields | null {
-  return defaultAppearance(t)
-    ? null
-    : { hidden: false, data_json: { ...t.data_json, blend_mode: 'normal', opacity: 1 } };
-}
-export function OverlapLayerPanel(props: Props) {
-  const { workId, cluster, selected, pinned, pin, size, preview, setPreview } = props;
-  const [bounds, setBounds] = useState<Bounds>('base'),
-    [menu, setMenu] = useState<Menu | null>(null);
-  const ref = usePlacement(cluster.box, size),
-    rows = [...cluster.layers].reverse(),
-    selection = useRows(rows, selected),
-    active = selection.active;
-  const a = useActions(props, bounds),
-    menuRow = cluster.layers.find((t) => t.id === menu?.id);
-  const disabled = a.busy || !active || active.locked;
-  const solo = cluster.layers.some((t) => t.id === preview.solo) ? preview.solo : null;
+export function OverlapLayerPanel({ workId, cluster, selected, pinned, pin, size, preview, setPreview }: Props) {
+  const [bounds, setBounds] = useState<'base' | 'union'>('base'),
+    [menu, setMenu] = useState<Menu | null>(null),
+    [editing, edit] = useState<string | null>(null),
+    [closed, setClosed] = useState(new Set<string>());
+  const a = useLayerActions(workId, cluster, bounds, () => setPreview((p) => ({ ...p, solo: null }))),
+    layers = cluster.layers,
+    base = layers[0],
+    ref = usePlacement(cluster.box, size);
+  const rows = [...a.tree.roots]
+    .reverse()
+    .flatMap((n): Entry[] => ('members' in n ? [n, ...(closed.has(n.key) ? [] : [...n.members].reverse())] : [n]));
+  const selection = useRows(rows, selected),
+    active = rows.find((r) => keyOf(r) === selection.focus),
+    folder = active && 'members' in active ? active : undefined,
+    t = active && 'id' in active ? active : undefined,
+    disabled = a.busy || !active || !!(folder ? folder.members.some((t) => t.locked) : t?.locked),
+    control = folder ? `group:${folder.group.id}` : t?.id;
+  const mode = folder?.group.blend_mode ?? (t ? blendOf(t) : 'normal'),
+    opacity =
+      control && preview.opacity?.id === control
+        ? preview.opacity.value
+        : (folder?.group.opacity ?? (t ? opacityOf(t) : 1));
+  const solo = layers.some((t) => t.id === preview.solo) ? preview.solo : null;
   useEffect(() => () => setPreview(noPreview), [setPreview]);
-  const scrub = (n: number | null) =>
-    setPreview((p) => ({ ...p, opacity: active && n !== null ? { id: active.id, value: n } : null }));
+  const open = (e: MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ id, at: { x: e.clientX, y: e.clientY } });
+  };
+  const scrub = (v: number | null) =>
+    setPreview((p) => ({ ...p, opacity: control && v !== null ? { id: control, value: v } : null }));
+  const cs = compsOf(base),
+    comp = cs.find((c) => c.id === menu?.id),
+    row = rows.find((r) => keyOf(r) === menu?.id);
+  const actions: Action[] = [
+    ...(comp
+      ? [
+          {
+            label: '刪除組合',
+            disabled: base.locked,
+            perform: () => a.saveComps((cs) => cs.filter((c) => c.id !== comp.id)),
+          },
+        ]
+      : rowMenu(row, a, layers, selection.ids, edit)),
+    { label: '按底圖範圍', perform: () => setBounds('base') },
+    { label: '保留全部範圍', perform: () => setBounds('union') },
+    { label: '打包為 PSD 圖層檔', disabled: layers.length > 64, perform: () => a.output('psd', layers) },
+    ...(cs.length
+      ? [
+          {
+            label: '批次平鋪所有組合到畫布',
+            disabled: layers.length > 64 || layers.some((t) => t.locked),
+            perform: a.tileComps,
+          },
+        ]
+      : []),
+  ];
+  function change(field: { blend_mode?: BlendMode | 'pass through'; opacity?: number }) {
+    return folder
+      ? a.folderEdit(folder, field)
+      : t
+        ? a.update(t, (v) => ({ data_json: { ...v.data_json, ...field } }))
+        : Promise.resolve();
+  }
   return (
     <section
       ref={ref}
       className="glass panel psd-layer-panel overlap-layer-panel"
       aria-label="重疊圖層面板"
       aria-busy={a.busy}
+      onContextMenu={(e) => open(e, 'panel')}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) e.stopPropagation();
       }}
     >
-      <Header
-        count={rows.length}
-        {...{ pinned, pin }}
-        canReset={!!active && !disabled && (!!solo || !defaultAppearance(active))}
-        reset={() => {
-          setPreview(noPreview);
-          if (active) run(() => a.update(active, resetAppearance));
-        }}
-      />
-      <BoundsStrip value={bounds} change={setBounds} />
+      <header className="psd-head" title={`合成範圍：${bounds === 'base' ? '按底圖範圍' : '保留全部範圍'}（右鍵切換）`}>
+        <Layers size={14} />
+        <span>圖層</span>
+        <small>{layers.length} 層</small>
+        <i />
+        <button
+          className="psd-icon"
+          aria-label="釘選面板"
+          title={pinned ? '取消釘選' : '釘選面板'}
+          aria-pressed={pinned}
+          onClick={pin}
+        >
+          <Pin size={14} />
+        </button>
+        <button
+          className="psd-icon"
+          title="重設目前圖層"
+          aria-label="重設目前圖層"
+          disabled={disabled}
+          onClick={() => {
+            setPreview(noPreview);
+            if (folder) run(() => a.folderEdit(folder, { hidden: false, blend_mode: 'pass through', opacity: 1 }));
+            else if (t)
+              run(() =>
+                a.update(t, (v) => ({
+                  hidden: false,
+                  data_json: { ...v.data_json, blend_mode: 'normal', opacity: 1 },
+                })),
+              );
+          }}
+        >
+          <RotateCcw size={14} />
+        </button>
+      </header>
+      <CompStrip {...{ a, base, solo }} rows={layers} menu={open} />
       <div className="psd-controls">
         <div className="psd-active-line">
           <select
             aria-label="混合模式"
             disabled={disabled}
-            value={active ? blendOf(active) : 'normal'}
+            value={mode}
             onChange={(e) => {
-              const blend_mode = e.target.value;
-              if (active) run(() => a.update(active, (t) => ({ data_json: { ...t.data_json, blend_mode } })));
+              const blend_mode = e.target.value as typeof mode;
+              run(() => change({ blend_mode }));
             }}
           >
+            {folder && <option value="pass through">穿透</option>}
             {blendModes.map((m) => (
               <option key={m} value={m}>
                 {blendLabel(m)}
@@ -619,22 +735,17 @@ export function OverlapLayerPanel(props: Props) {
             ))}
           </select>
           <Opacity
-            key={active?.id}
-            value={active ? (preview.opacity?.id === active.id ? preview.opacity.value : opacityOf(active)) : 1}
+            key={control}
+            value={opacity}
             disabled={disabled}
             preview={scrub}
-            commit={(opacity) => {
-              if (!active) return;
-              scrub(opacity);
+            commit={(v) => {
+              scrub(v);
               run(async () => {
                 try {
-                  await a.update(active, (t) =>
-                    opacityOf(t) === opacity ? null : { data_json: { ...t.data_json, opacity } },
-                  );
+                  await change({ opacity: v });
                 } finally {
-                  setPreview((p) =>
-                    p.opacity?.id === active.id && p.opacity.value === opacity ? { ...p, opacity: null } : p,
-                  );
+                  scrub(null);
                 }
               });
             }}
@@ -643,16 +754,23 @@ export function OverlapLayerPanel(props: Props) {
       </div>
       <LayerList
         work={workId}
-        {...{ rows, selection, solo }}
-        actions={a}
-        menu={setMenu}
-        toggleSolo={(id) => setPreview((p) => ({ ...p, solo: p.solo === id ? null : id }))}
+        {...{ rows, a, selection, solo, closed, editing, edit }}
+        menu={open}
+        endEdit={() => edit(null)}
+        setSolo={(id) => setPreview((p) => ({ ...p, solo: p.solo === id ? null : id }))}
+        fold={(key) =>
+          setClosed((old) => {
+            const next = new Set(old);
+            if (!next.delete(key)) next.add(key);
+            return next;
+          })
+        }
       />
-      <Footer disabled={a.busy || rows.length > 64} output={(mode) => a.output(mode, cluster.layers)} />
-      {menu && menuRow && (
+      <Footer disabled={a.busy || layers.length > 64} output={(mode) => a.output(mode, layers)} />
+      {menu && (
         <ContextMenu
           at={menu.at}
-          actions={menuActions(menuRow, cluster.layers, selection.ids, a)}
+          actions={a.busy ? actions.map((v) => ({ ...v, disabled: true })) : actions}
           close={() => setMenu(null)}
         />
       )}

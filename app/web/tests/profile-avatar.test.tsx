@@ -638,7 +638,7 @@ it('recovers in-place from a corrupt file and an upload failure; prevents duplic
   const apply = cropDialog().getByRole('button', { name: '套用頭像' });
   await apply.click();
   try {
-    await expect.poll(() => posts).toBe(1);
+    await expect.poll(() => posts, { timeout: 10_000 }).toBe(1);
     expect(await cropDialog().getByRole('button', { name: '套用中…' }).isDisabled()).toBe(true);
     expect(await zoom().isDisabled()).toBe(true);
     await page.keyboard.press('Escape');

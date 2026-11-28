@@ -1,5 +1,6 @@
 import { bounds, PSD_BLEND_LABELS } from '@sakkan/shared';
-import { byZ, type Tile } from './geometry';
+import { byZ, opacityOf as opacityOfTile, type Scene, type Tile } from './geometry';
+import { layerTree, groupOf, type CanvasLayerGroup } from './overlapTree';
 import type { TilePosition } from './media/session';
 
 export const blendModes = [
@@ -31,9 +32,11 @@ export function compositeOp(t: Tile): GlobalCompositeOperation {
   const mode = blendOf(t);
   return mode === 'normal' ? 'source-over' : mode;
 }
-// This flag belongs only to the drawing projection; never copy it into data_json or a PATCH.
-export type RenderTile = Tile & { inOverlapUpper?: boolean };
-export const cutout = (t: RenderTile) => !!t.inOverlapUpper || blendOf(t) !== 'normal';
+// These flags belong only to the drawing projection; never copy them into data_json or a PATCH.
+export type PaintUnit = { base: Tile; clips: Tile[] };
+export type PaintStack = { units: PaintUnit[]; group?: CanvasLayerGroup };
+export type RenderTile = Tile & { inOverlapUpper?: boolean; stackOnlyHit?: boolean; paintStack?: PaintStack };
+export const cutout = (t: RenderTile) => !!t.stackOnlyHit || !!t.inOverlapUpper || blendOf(t) !== 'normal';
 export type Cluster = { layers: Tile[]; box: ReturnType<typeof bounds> };
 export type OverlapPreview = { solo: string | null; opacity: { id: string; value: number } | null };
 export const noPreview: OverlapPreview = { solo: null, opacity: null };
@@ -80,3 +83,86 @@ export function overlapIndex(items: Tile[], positions?: ReadonlyMap<string, Tile
   for (const group of groups.values()) if (group.layers.length > 1) for (const t of group.layers) byId.set(t.id, group);
   return { byId, upper };
 }
+
+/** Keep structural clipping order stable during a drag. The painter gets live transforms from MediaSession;
+ * spatial intersections only control panel placement, never rebind a mask mid-gesture. */
+export function overlapProjection(
+  scene: Scene,
+  index: ReturnType<typeof overlapIndex>,
+  cluster: Cluster | undefined,
+  local: OverlapPreview,
+): Scene {
+  const result = new Map<string, RenderTile>();
+  const members = new Set(cluster?.layers.map((t) => t.id));
+  const solo = local.solo && members.has(local.solo) ? local.solo : null;
+  const soloBase =
+    solo && cluster && [...layerTree(cluster.layers).clips].find(([, clips]) => clips.some((t) => t.id === solo))?.[0];
+  const project = (t: Tile): RenderTile => {
+    const g = groupOf(t),
+      member = members.has(t.id),
+      preview = member ? local.opacity : null;
+    const hidden = member && solo ? t.id !== solo && t.id !== soloBase : t.hidden || !!g?.hidden;
+    const opacity = preview?.id === t.id ? preview.value : undefined;
+    return index.upper.has(t.id) || hidden !== t.hidden || opacity !== undefined || g || t.data_json.clipping === true
+      ? {
+          ...t,
+          hidden,
+          inOverlapUpper: index.upper.has(t.id) || !!g,
+          ...(opacity !== undefined && { data_json: { ...t.data_json, opacity } }),
+        }
+      : t;
+  };
+  function paintRun(items: Tile[], g?: CanvasLayerGroup) {
+    const rows = items.map(project),
+      units: PaintUnit[] = [];
+    if (g && local.opacity?.id === `group:${g.id}` && members.has(rows[0].id))
+      g = { ...g, opacity: local.opacity.value };
+    let unit: PaintUnit | undefined;
+    for (const t of rows) {
+      if (t.data_json.clipping === true) {
+        unit?.clips.push(t);
+        result.set(t.id, { ...t, stackOnlyHit: true, hidden: t.hidden || !!unit?.base.hidden });
+      } else {
+        unit = { base: t, clips: [] };
+        units.push(unit);
+        result.set(t.id, t);
+      }
+    }
+    if (g && g.blend_mode !== 'pass through') {
+      const anchor = rows.find((t) => !result.get(t.id)?.hidden);
+      for (const t of rows)
+        result.set(t.id, {
+          ...result.get(t.id)!,
+          stackOnlyHit: true,
+          ...(t === anchor && { paintStack: { units, group: g } }),
+        });
+    } else
+      for (const u of units) {
+        const t = u.base,
+          opacity = opacityForGroup(t, g);
+        if (u.clips.length) result.set(t.id, { ...t, stackOnlyHit: true, paintStack: { units: [u], group: g } });
+        else if (opacity !== opacityOfTile(t)) result.set(t.id, { ...t, data_json: { ...t.data_json, opacity } });
+      }
+  }
+  const visited = new Set<Cluster>();
+  for (const t of scene.items) {
+    const component = index.byId.get(t.id);
+    if (!component) {
+      if (t.kind === 'image' && (groupOf(t) || t.data_json.clipping === true)) paintRun([t], groupOf(t));
+      continue;
+    }
+    if (visited.has(component)) continue;
+    visited.add(component);
+    let free: Tile[] = [];
+    for (const n of layerTree(component.layers).roots) {
+      if ('members' in n) {
+        if (free.length) paintRun(free);
+        free = [];
+        paintRun(n.members, n.group);
+      } else free.push(n);
+    }
+    if (free.length) paintRun(free);
+  }
+  return result.size ? { ...scene, items: scene.items.map((t) => result.get(t.id) ?? t) } : scene;
+}
+const opacityForGroup = (t: Tile, g?: CanvasLayerGroup) => opacityOfTile(t) * (g?.opacity ?? 1);

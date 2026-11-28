@@ -17,6 +17,7 @@ const { writePsdBuffer } = serverRequire('ag-psd') as typeof import('../../serve
 const sharp = serverRequire('sharp') as typeof import('../../server/node_modules/sharp');
 type Layer = import('../../server/node_modules/ag-psd').Layer;
 const root = fileURLToPath(new URL('..', import.meta.url));
+const multiMod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const evidence = process.env.SAKKAN_PSD_EVIDENCE;
 let server: Awaited<ReturnType<typeof createServer>>, origin: string, dir: string, browser: Browser, page: Page;
 let files: Map<string, string | Uint8Array>, errors: string[], source: Buffer, large: Buffer;
@@ -193,7 +194,7 @@ afterEach(async () => {
 afterAll(async () => {
   await browser?.close();
 });
-async function drop(psb = false, x = 120, y = 122) {
+async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source) {
   const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST');
   await page.evaluate(
     ({ b64, name, x, y }) => {
@@ -207,7 +208,7 @@ async function drop(psb = false, x = 120, y = 122) {
           new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }),
         );
     },
-    { b64: (psb ? large : source).toString('base64'), name: psb ? '色票.PSB' : '暮光研究.PSD', x, y },
+    { b64: bytes.toString('base64'), name: psb ? '色票.PSB' : '暮光研究.PSD', x, y },
   );
   const res = await done;
   expect(res.status(), await res.text()).toBe(200);
@@ -279,10 +280,10 @@ async function doc(base: string) {
 async function reset() {
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/psd/reset') && r.status() === 200),
-    btn('還原原檔').click(),
+    btn('還原原始圖層').click(),
   ]);
   await expect.poll(() => panel().getAttribute('aria-busy')).toBe('false');
-  await expect.poll(() => btn('還原原檔').isDisabled()).toBe(true);
+  await expect.poll(() => btn('還原原始圖層').isDisabled()).toBe(true);
 }
 async function visibleInViewport(el: Locator) {
   const b = await el.boundingBox(),
@@ -473,12 +474,103 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   await row('星光').click();
   await row('暖邊光').click({ modifiers: ['Shift'] });
   expect(await panel().locator('[role="treeitem"][aria-selected="true"]').count()).toBe(3);
-  await row('暖邊光').click({ modifiers: ['Control'] });
+  await row('暖邊光').click({ modifiers: [multiMod] });
   expect(await panel().locator('[role="treeitem"][aria-selected="true"]').count()).toBe(2);
   await verifyMerge('合併所選圖層', '薄雲');
   await verifyMerge('合併群組', '天體色票');
   await verifyMerge('合併可見圖層', '星光');
 }, 90_000);
+
+it('organizes flat siblings into an exclusive folder, toggles clips and renames inline, then restores the original PSD', async () => {
+  const { base, x, y } = await drop(),
+    original = await doc(base);
+  await selectAt();
+  await row('薄雲').click();
+  await row('星光').click({ modifiers: [multiMod] });
+  await menu('薄雲', '建立單選差分組');
+  await row('新群組').getByText('單選', { exact: true }).waitFor();
+  expect(await pressed('薄雲')).toBe('false');
+  expect(await pressed('星光')).toBe('true');
+  await btn('收合新群組').click();
+  expect(await row('星光').count()).toBe(0);
+  await btn('展開新群組').click();
+  await eye('薄雲').click();
+  expect(await pressed('薄雲')).toBe('true');
+  expect(await pressed('星光')).toBe('false');
+  await colorAt(x + 38, y + 40, sky).toBeLessThanOrEqual(2);
+  // Commit the current eye switches even when the debounced PATCH has not yet fired.
+  await menu('新群組', '重新命名');
+  const name = panel().getByRole('textbox', { name: '圖層名稱' });
+  await name.fill('天空差分');
+  await name.press('Enter');
+  await row('天空差分').waitFor();
+  await row('星光').locator('.psd-name').dblclick();
+  await name.fill('星點');
+  await name.press('Tab');
+  await row('星點').waitFor();
+  await row('星點').locator('.psd-name').dblclick();
+  await name.fill('不保存');
+  await name.press('Escape');
+  expect(await row('星點').count()).toBe(1);
+  await menu('星點', '建立剪裁遮色片');
+  await row('星點').getByText('↳', { exact: true }).waitFor();
+  await shot('09-radio-clipping');
+  await menu('星點', '釋放剪裁遮色片');
+  await row('星點').locator('.psd-clip').waitFor({ state: 'detached' });
+  await menu('天空差分', '解散資料夾');
+  await row('天空差分').waitFor({ state: 'detached' });
+  expect(await row('星點').getAttribute('aria-level')).toBe('1');
+  expect(await pressed('星點')).toBe('false');
+  await menu('星點', '建立圖層資料夾');
+  await row('新群組').waitFor();
+  expect(await row('新群組').locator('.radio').count()).toBe(0);
+  page.on('dialog', (d) => d.accept());
+  await reset();
+  expect(await doc(base)).toEqual(original);
+  await row('星光').waitFor();
+  await colorAt(x + 38, y + 40, star).toBeLessThanOrEqual(4);
+}, 45_000);
+
+it('renders a clipping-only edit after reload even without embedded merged data or state overrides', async () => {
+  const fill = (color: string, width = W) => art(`<rect width="${width}" height="${H}" fill="${color}"/>`);
+  const bytes = writePsdBuffer(
+    {
+      width: W,
+      height: H,
+      children: [
+        { name: '底色', imageData: await fill('#409080') },
+        { name: '剪裁基底', imageData: await fill('#224488', 60) },
+        { name: '紅色', imageData: await fill('#c84840') },
+      ],
+      imageResources: {
+        versionInfo: { hasRealMergedData: false, fileVersion: 1, readerName: 'test', writerName: 'test' },
+      },
+    },
+    { noBackground: true },
+  );
+  const { base, x, y } = await drop(false, 120, 122, bytes),
+    original = await doc(base);
+  expect(original.manifest.hasCompositePreview).toBe(false);
+  const sample = (color: number[]) => colorAt(x + 125, y + 95, color);
+  await selectAt();
+  await sample([200, 72, 64, 255]).toBeLessThanOrEqual(4);
+  await row('底色').click({ button: 'right' });
+  expect(await page.getByRole('menuitem', { name: '建立剪裁遮色片' }).isDisabled()).toBe(true);
+  await page.keyboard.press('Escape');
+  await menu('紅色', '建立剪裁遮色片');
+  await sample([64, 144, 128, 255]).toBeLessThanOrEqual(1);
+  const clipped = await doc(base);
+  expect(clipped.state).toEqual(original.state);
+  expect(clipped.manifest_modified).toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await sample([64, 144, 128, 255]).toBeLessThanOrEqual(1);
+  await selectAt();
+  expect(await btn('還原原始圖層').isEnabled()).toBe(true);
+  page.on('dialog', (d) => d.accept());
+  await reset();
+  expect(await doc(base)).toEqual(original);
+  await sample([200, 72, 64, 255]).toBeLessThanOrEqual(4);
+}, 45_000);
 
 it.each([50, 150])(
   'keeps the panel, bottom actions and context menu inside the viewport at %i%% UI scale',

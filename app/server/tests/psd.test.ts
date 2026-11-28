@@ -379,6 +379,200 @@ it('bakes all five merge operations, rejects cross-group selection and resets ex
     expect((await f.call('downloadItem', d.params)).rawPayload).toEqual(d.bytes);
   }
 });
+it('groups non-contiguous siblings in paint order, preserves descendants, rejects invalid targets and resets exact source bytes', async ({
+  f,
+}) => {
+  const d = await upload(
+    f,
+    source(
+      [
+        { name: 'set', blendMode: 'pass through', children: [pixel('in', solid(30))] },
+        pixel('unselected', solid(60)),
+        pixel('upper', solid(90), { left: 1 }),
+        pixel('foreground', solid(40)),
+      ],
+      2,
+    ),
+  );
+  const [set, other, upper, fg] = d.manifest.layers;
+  const organize = (body: unknown) => f.success('organizePsdLayers', d.params, body);
+  for (const body of [
+    { op: 'group', layer_ids: [upper.id, set.children![0].id] },
+    { op: 'group', layer_ids: [set.id, 'missing'] },
+    { op: 'rename', layer_id: 'missing', name: 'new' },
+    { op: 'ungroup', layer_id: upper.id },
+  ])
+    expect((await f.call('organizePsdLayers', d.params, body)).statusCode).toBe(400);
+  const grouped = await organize({ op: 'group', layer_ids: [upper.id, set.id] }),
+    folder = grouped.manifest.layers[1];
+  expect(folder).toMatchObject({
+    id: expect.stringMatching(/^grp_/),
+    name: '新群組',
+    kind: 'group',
+    isRadioGroup: false,
+    visible: true,
+    opacity: 1,
+    fillOpacity: 1,
+    blendMode: 'pass through',
+    clipping: false,
+    transparencyShapesLayer: true,
+    blendClippedElements: true,
+    bbox: { left: 0, top: 0, right: 2, bottom: 1 },
+    children: [set, upper],
+  });
+  expect(grouped.manifest.layers).toEqual([other, folder, fg]);
+  expect(grouped.manifest_modified).toBe(true);
+  const named = await organize({ op: 'rename', layer_id: folder.id, name: ' 色票 ' });
+  expect(named.manifest.layers[1].name).toBe('色票');
+  const renamed = await organize({ op: 'rename', layer_id: upper.id, name: 'lit' });
+  expect(renamed.manifest.layers[1].children?.[1].name).toBe('lit');
+  const popped = await organize({ op: 'ungroup', layer_id: folder.id });
+  expect(popped.manifest.layers.map((l) => l.name)).toEqual(['unselected', 'set', 'lit', 'foreground']);
+  expect(await f.success('getPsdManifest', d.params)).toEqual(popped);
+  expect(await f.success('resetPsd', d.params)).toEqual({
+    version_id: d.version.id,
+    manifest: d.manifest,
+    state: d.state,
+  });
+  expect((await f.call('downloadItem', d.params)).rawPayload).toEqual(d.bytes);
+});
+it('normalizes radio children against the active comp and state; ungroup prunes references without losing child edits', async ({
+  f,
+}) => {
+  const d = await upload(
+    f,
+    source(
+      [
+        pixel('a', solid(3)),
+        pixel('b', solid(5), { hidden: true }),
+        pixel('c', solid(7), { comps: { settings: [{ compList: [17], enabled: false }] } }),
+      ],
+      1,
+      {
+        imageData: solid(7),
+        imageResources: { versionInfo: versionInfo(true), layerComps: { list: [comp(17, 'no c')] } },
+      },
+    ),
+  );
+  const [a, b, c] = d.manifest.layers;
+  const grouped = await f.success('organizePsdLayers', d.params, {
+    op: 'group',
+    layer_ids: [b.id, c.id, a.id],
+    name: '差分',
+    radio: true,
+    state: { ...d.state, activeCompId: '17', overrides: { [a.id]: { opacity: 0.8 }, [b.id]: { visible: true } } },
+  });
+  const g = grouped.manifest.layers[0];
+  expect(g).toMatchObject({ name: '差分', isRadioGroup: true, children: [a, b, c] });
+  expect(grouped.state.radioGroups).toEqual({ [g.id]: true });
+  expect(grouped.state.useOriginalComposite).toBe(false);
+  expect(grouped.state.overrides).toEqual({ [a.id]: { opacity: 0.8, visible: false }, [b.id]: { visible: true } });
+  expect((await exportPixels(f, d.params)).rgba).toEqual(gray(5));
+  const result = await f.success('organizePsdLayers', d.params, {
+    op: 'ungroup',
+    layer_id: g.id,
+    state: {
+      ...grouped.state,
+      overrides: { ...grouped.state.overrides, [g.id]: { visible: false } },
+      userComps: [
+        {
+          id: 'u',
+          name: 'group',
+          source: 'sakkan-user',
+          layerOverrides: { [g.id]: { visible: false }, [a.id]: { visible: true } },
+        },
+      ],
+    },
+  });
+  expect(result.manifest).toEqual(d.manifest);
+  expect(result.manifest_modified).toBeUndefined();
+  expect(result.state.radioGroups).toEqual({});
+  expect(result.state.overrides).toEqual(grouped.state.overrides);
+  expect(result.state.userComps[0].layerOverrides).toEqual({ [a.id]: { visible: true } });
+});
+it('creates and releases clipping, refuses a bottom clip, and restores the original embedded composite and state', async ({
+  f,
+}) => {
+  const d = await upload(
+    f,
+    source([pixel('base', solid(10)), pixel('top', rgba(gray(20), gray(40)))], 2, {
+      imageData: rgba(gray(80), gray(90)),
+      imageResources: { versionInfo: versionInfo(true) },
+    }),
+  );
+  const [base, top] = d.manifest.layers,
+    clip = (layer_id: string, clipping: boolean) => ({ op: 'clip', layer_id, clipping });
+  expect((await f.call('organizePsdLayers', d.params, clip(base.id, true))).statusCode).toBe(400);
+  const result = await f.success('organizePsdLayers', d.params, clip(top.id, true));
+  expect(result.manifest.layers[1].clipping).toBe(true);
+  expect(result.state.useOriginalComposite).toBe(false);
+  expect((await exportPixels(f, d.params)).rgba).toEqual([...gray(20), ...gray(0, 0)]);
+  await f.success('organizePsdLayers', d.params, clip(top.id, false));
+  expect((await exportPixels(f, d.params)).rgba).toEqual([...gray(20), ...gray(40)]);
+  const savedComp = {
+    id: 'packed',
+    name: '保留未剪裁',
+    source: 'sakkan-user',
+    layerOverrides: { [top.id]: { clipping: false } },
+  };
+  const edited = await f.success('organizePsdLayers', d.params, {
+    ...clip(top.id, true),
+    state: {
+      ...d.state,
+      activeCompId: 'packed',
+      userComps: [savedComp],
+      overrides: { [top.id]: { opacity: 1 } },
+    },
+  });
+  expect(edited.state.overrides[top.id]).toEqual({ opacity: 1, clipping: true });
+  expect(edited.state.userComps).toEqual([savedComp]);
+  expect((await exportPixels(f, d.params)).rgba).toEqual([...gray(20), ...gray(0, 0)]);
+  expect((await exportPixels(f, d.params, { comp_id: 'packed' })).rgba).toEqual([...gray(20), ...gray(40)]);
+  expect(await f.success('resetPsd', d.params)).toEqual({
+    version_id: d.version.id,
+    manifest: d.manifest,
+    state: d.state,
+  });
+  expect((await exportPixels(f, d.params)).rgba).toEqual([...gray(80), ...gray(90)]);
+});
+it('refuses to wrap a group or leaf beyond 32 nested folders and leaves the last valid tree intact', async ({ f }) => {
+  const leaf = pixel('leaf', solid(10));
+  let nested = leaf;
+  for (let i = 0; i < 31; i++) nested = { name: `folder ${i}`, children: [nested] };
+  const d = await upload(f, source([nested]));
+  const root = await f.success('organizePsdLayers', d.params, { op: 'group', layer_ids: [d.manifest.layers[0].id] });
+  let node = root.manifest.layers[0];
+  while (node.children) node = node.children[0];
+  for (const n of [root.manifest.layers[0], node]) {
+    expect((await f.call('organizePsdLayers', d.params, { op: 'group', layer_ids: [n.id] })).statusCode).toBe(400);
+  }
+  expect(await f.success('getPsdManifest', d.params)).toEqual(root);
+});
+it('organizes a Sakkan-packed PSD through the same endpoint and restores its exact original manifest and bytes', async ({
+  f,
+}) => {
+  const { id } = await f.success('createWork', {}, {});
+  async function tile(name: string, color: number) {
+    const png = await sharp(Buffer.from(gray(color)), { raw: { width: 1, height: 1, channels: 4 } })
+      .png()
+      .toBuffer();
+    const r = await f.upload(id, png, `${name}.png`, 'file', { x: '0', y: '0' });
+    return rest.upload.response.parse(r.json()).item.id;
+  }
+  const item_ids = [await tile('base', 30), await tile('top', 160)];
+  const packed = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' });
+  const params = { id, item_id: packed.item.id },
+    original = await f.success('getPsdManifest', params),
+    bytes = (await f.call('downloadItem', params)).rawPayload;
+  const [a, b] = original.manifest.layers;
+  const grouped = await f.success('organizePsdLayers', params, { op: 'group', layer_ids: [a.id, b.id], radio: true });
+  expect(grouped.manifest.layers[0].children).toEqual([a, b]);
+  expect(grouped.state.overrides[a.id]).toEqual({ visible: false });
+  const clipped = await f.success('organizePsdLayers', params, { op: 'clip', layer_id: b.id, clipping: true });
+  expect(clipped.manifest.layers[0].children?.[1].clipping).toBe(true);
+  expect(await f.success('resetPsd', params)).toEqual(original);
+  expect((await f.call('downloadItem', params)).rawPayload).toEqual(bytes);
+});
 it('copies PSD documents into independent versions and does not publish a partial item on failure', async ({ f }) => {
   const d = await upload(f, source([pixel('a', solid(4)), pixel('b', solid(6))]));
   await f.success('mergePsdLayers', d.params, { op: 'merge-visible' });

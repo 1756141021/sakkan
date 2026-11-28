@@ -6,12 +6,7 @@
   position: relative;
   margin-bottom: 1px;
 }
-.overlap-context-menu .overlap-menu-divider {
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  margin-top: 3px;
-}
-.overlap-context-menu svg {
-  vertical-align: middle;
-  margin-inline-end: 5px;
+.overlap-layer-panel .psd-row input.psd-comp-rename {
+  min-width: 0;
+  flex: 1;
 }

@@ -100,6 +100,120 @@ test('packs a genuine layered PSD, including a hidden rotated layer with a negat
   const fromPsd = await f.call('exportCanvasStack', { id }, { item_ids: [d.item.id, over.id] });
   expect(fromPsd.statusCode).toBe(200);
 });
+test('keeps soft base alpha, hidden clipping bases, folder opacity, native children and remapped radio/comp IDs', async ({
+  f,
+}) => {
+  const { id } = await f.success('createWork', {}, {});
+  const bytes = Buffer.alloc(12 * 8 * 4);
+  for (let y = 0; y < 8; y++)
+    for (let x = 0; x < 8; x++) bytes.set([96, 144, 192, x < 4 ? 255 : 128], (y * 12 + x) * 4);
+  const base = rest.upload.response.parse(
+    (
+      await f.upload(
+        id,
+        await sharp(bytes, { raw: { width: 12, height: 8, channels: 4 } })
+          .png()
+          .toBuffer(),
+        'base.png',
+      )
+    ).json(),
+  ).item;
+  const over = await tile(f, id, 'over', '#e0a060', 12, 8, base.x, base.y);
+  const spare = await tile(f, id, 'spare', '#ff0000', 12, 8, base.x, base.y);
+  const g = { id: 'expression', name: '表情差分', radio: true, blend_mode: 'pass through', opacity: 0.5 };
+  const item_ids = [base.id, over.id, spare.id];
+  const saved = {
+    id: 'blue',
+    name: '無剪裁',
+    overrides: {
+      [base.id]: { hidden: true, opacity: 1, blend_mode: 'normal', clipping: false, group_hidden: false },
+      [over.id]: { hidden: false, opacity: 1, blend_mode: 'screen', clipping: false, group_hidden: false },
+      [spare.id]: { hidden: true, opacity: 1, blend_mode: 'normal', clipping: true, group_hidden: false },
+    },
+  };
+  const current = [];
+  for (const t of [base, over, spare])
+    current.push(
+      await f.success(
+        'patchItem',
+        { id, item_id: t.id },
+        {
+          rev: t.rev,
+          hidden: t === spare,
+          data_json: {
+            ...t.data_json,
+            layer_group: g,
+            clipping: t !== base,
+            blend_mode: t === over ? 'multiply' : 'normal',
+            ...(t === base && { layer_comps: [saved] }),
+          },
+        },
+      ),
+    );
+  const exported = async () => pixels((await f.call('exportCanvasStack', { id }, { item_ids })).rawPayload);
+  const png = await exported();
+  expect(png.at(1, 2)).toEqual([84, 90, 72, 128]);
+  expect(png.at(6, 2)).toEqual([84, 90, 72, 64]);
+  expect(png.at(10, 2)[3]).toBe(0);
+  const flat = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'flatten' });
+  expect((await pixels((await f.call('downloadItem', { id, item_id: flat.item.id })).rawPayload)).at(6, 2)).toEqual(
+    png.at(6, 2),
+  );
+  const packed = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' }),
+    params = { id, item_id: packed.item.id };
+  const raw = readPsd((await f.call('downloadItem', params)).rawPayload, {
+    skipCompositeImageData: true,
+    skipLayerImageData: true,
+    skipThumbnail: true,
+  });
+  expect(raw.children).toHaveLength(1);
+  expect(raw.children![0]).toMatchObject({
+    name: '表情差分',
+    opened: true,
+    blendMode: 'pass through',
+    children: [
+      { name: 'base.png' },
+      { name: 'over.png', clipping: true },
+      { name: 'spare.png', hidden: true, clipping: true },
+    ],
+  });
+  const { manifest, state } = await f.success('getPsdManifest', params),
+    folder = manifest.layers[0],
+    [b, u, s] = folder.children!;
+  expect(folder).toMatchObject({ kind: 'group', visible: true, isRadioGroup: true });
+  expect(Math.abs(folder.opacity - 0.5)).toBeLessThan(1 / 255);
+  expect(state.radioGroups).toEqual({ [folder.id]: true });
+  expect(state.userComps).toMatchObject([
+    {
+      id: 'blue',
+      name: '無剪裁',
+      layerOverrides: {
+        [b.id]: { visible: false },
+        [u.id]: { visible: true, clipping: false, blendMode: 'screen' },
+        [s.id]: { visible: false },
+        [folder.id]: { visible: true },
+      },
+    },
+  ]);
+  expect(
+    (await pixels((await f.call('exportPsdPng', params, { comp_id: 'blue' })).rawPayload)).at(10, 2)[3],
+  ).toBeGreaterThan(120);
+  await f.success('patchItem', { id, item_id: base.id }, { rev: current[0].rev, hidden: true });
+  expect((await exported()).at(1, 2)[3]).toBe(0);
+  for (const t of current)
+    await f.success(
+      'patchItem',
+      { id, item_id: t.id },
+      {
+        rev: t.rev + (t.id === base.id ? 1 : 0),
+        hidden: t.id === spare.id,
+        data_json: { ...t.data_json, layer_group: { ...g, hidden: true } },
+      },
+    );
+  expect((await exported()).at(1, 2)[3]).toBe(0);
+  const hidden = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' });
+  expect((await f.success('getPsdManifest', { id, item_id: hidden.item.id })).manifest.layers[0].visible).toBe(false);
+});
 test('replaces at the base z in one undoable step, retaining unrelated images and rejecting locked/invalid sources', async ({
   f,
 }) => {

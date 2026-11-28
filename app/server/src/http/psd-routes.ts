@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { ulid } from 'ulid';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -44,16 +45,24 @@ function document(h: WorkHandle, id: string) {
       h.db.prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?').get(item.current_version_id, id) ??
       fail(404, '目前版本沒有 PSD 圖層');
   const version_id = String(row.version_id),
-    manifest = psdManifestSchema.parse(JSON.parse(String(row.manifest_json))),
+    json = String(row.manifest_json),
+    initial = String(row.initial_manifest_json),
+    manifest = psdManifestSchema.parse(JSON.parse(json)),
     state = psdViewStateSchema.parse(JSON.parse(String(row.state_json)));
   return {
     h,
     item,
     dir: psdDir(h.dir, version_id),
-    initial: String(row.initial_manifest_json),
+    initial,
     stamp: String(row.updated_at),
-    result: { version_id, manifest, state },
+    result: { version_id, manifest, state, ...modified(json, initial, manifest) },
   };
+}
+function modified(json: string, initial: string, manifest: PsdManifest) {
+  // Both columns use compact JSON. Packed PSDs may insert optional fields in a different key order from Zod.
+  const equal =
+    json === initial || (json.length === initial.length && isDeepStrictEqual(manifest, JSON.parse(initial)));
+  return equal ? {} : { manifest_modified: true as const };
 }
 type Doc = ReturnType<typeof document>;
 function checkedState(m: PsdManifest, s: PsdViewState) {
@@ -82,12 +91,14 @@ function save(doc: Doc, manifest: PsdManifest, state: PsdViewState) {
   requireAvailable(h, 'user', liveItem(h, item.id));
   return mutation(h, (notify) => {
     // A render may have yielded to a state edit, a version switch or a reset. Do not overwrite it.
+    const json = JSON.stringify(manifest);
+    if (Buffer.byteLength(json) > 8 * 1024 ** 2) fail(413, 'PSD 圖層資料超過安全上限');
     const res = h.db
       .prepare(
         `UPDATE psd_documents SET manifest_json=?,state_json=?,updated_at=? WHERE version_id=? AND updated_at=? AND EXISTS(SELECT 1 FROM items WHERE id=? AND current_version_id=? AND archived_at IS NULL)`,
       )
       .run(
-        JSON.stringify(manifest),
+        json,
         JSON.stringify(state),
         new Date(Math.max(Date.now(), Date.parse(doc.stamp) + 1)).toISOString(),
         version_id,
@@ -98,7 +109,7 @@ function save(doc: Doc, manifest: PsdManifest, state: PsdViewState) {
     if (!res.changes) fail(409, 'PSD 已更新，請重新讀取後再試');
     const version = versionSchema.parse(decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(version_id)!));
     notify({ type: 'version.updated', payload: version });
-    return { version_id, manifest, state };
+    return { version_id, manifest, state, ...modified(json, doc.initial, manifest) };
   });
 }
 function assetNames(m: PsdManifest) {
@@ -208,6 +219,107 @@ function prune(m: PsdManifest, s: PsdViewState) {
   updateBounds(m.layers);
   m.capabilitiesReport = capabilities(m.layers);
   s.useOriginalComposite = false;
+}
+type Organize = RequestOf<'organizePsdLayers'>['body'];
+function activeComp(m: PsdManifest, s: PsdViewState) {
+  return [...m.layerComps, ...s.userComps].find((c) => c.id === s.activeCompId);
+}
+function checkTreeBudget(layers: PsdLayerNode[]) {
+  let count = 0;
+  function visit(nodes: PsdLayerNode[], depth: number) {
+    if (depth > 32) fail(400, 'PSD 資料夾最多可巢狀 32 層');
+    for (const node of nodes) {
+      if (++count > 4096) fail(413, 'PSD 圖層數超過安全上限');
+      if (node.children) visit(node.children, depth + 1);
+    }
+  }
+  visit(layers, 0);
+}
+function groupLayers(
+  m: PsdManifest,
+  s: PsdViewState,
+  siblings: PsdLayerNode[],
+  body: Extract<Organize, { op: 'group' }>,
+) {
+  const selected = new Set(body.layer_ids),
+    chosen = siblings.filter((l) => selected.has(l.id));
+  if (chosen.length !== selected.size) fail(400, '請選取同一個資料夾內的圖層');
+  const top = chosen.at(-1)!,
+    i = siblings.indexOf(top),
+    id = `grp_${ulid()}`;
+  const group: PsdLayerNode = {
+    id,
+    kind: 'group',
+    name: body.name ?? '新群組',
+    visible: true,
+    opacity: 1,
+    fillOpacity: 1,
+    blendMode: 'pass through',
+    clipping: false,
+    transparencyShapesLayer: true,
+    blendClippedElements: true,
+    isRadioGroup: body.radio ?? false,
+    bbox: boundsOf(chosen),
+    children: chosen,
+  };
+  const comp = activeComp(m, s);
+  const clipped = (l: PsdLayerNode) =>
+    s.overrides[l.id]?.clipping ?? comp?.layerOverrides[l.id]?.clipping ?? l.clipping;
+  // A contiguous Pass Through folder preserves the embedded composite unless it splits a clipping stack.
+  if (
+    i - siblings.indexOf(chosen[0]) + 1 !== chosen.length ||
+    clipped(chosen[0]) ||
+    (siblings[i + 1] && clipped(siblings[i + 1]))
+  )
+    s.useOriginalComposite = false;
+  if (body.radio) {
+    s.radioGroups[id] = true;
+    const visible = chosen.filter(
+      (l) => s.overrides[l.id]?.visible ?? comp?.layerOverrides[l.id]?.visible ?? l.visible,
+    );
+    for (const l of visible.slice(0, -1)) {
+      s.overrides[l.id] = { ...s.overrides[l.id], visible: false };
+      s.useOriginalComposite = false;
+    }
+  }
+  siblings.splice(
+    0,
+    siblings.length,
+    ...siblings.flatMap((l) => (l === top ? [group] : selected.has(l.id) ? [] : [l])),
+  );
+  checkTreeBudget(m.layers);
+}
+function organize(doc: Doc, body: Organize) {
+  const m = doc.result.manifest,
+    s = checkedState(m, body.state ?? doc.result.state),
+    target = body.op === 'group' ? body.layer_ids[0] : body.layer_id,
+    siblings = findParent(m.layers, target) ?? fail(400, '找不到指定的 PSD 圖層'),
+    i = siblings.findIndex((l) => l.id === target),
+    node = siblings[i];
+  switch (body.op) {
+    case 'group':
+      groupLayers(m, s, siblings, body);
+      break;
+    case 'ungroup':
+      if (node.kind !== 'group') fail(400, '請選取要解散的資料夾');
+      siblings.splice(i, 1, ...(node.children ?? []));
+      prune(m, s);
+      break;
+    case 'rename':
+      node.name = body.name;
+      break;
+    case 'clip': {
+      if (body.clipping && !i) fail(400, '最底層下方沒有剪裁基底');
+      node.clipping = body.clipping;
+      // A packed comp may override this property. Show the edit now, but keep the saved comp untouched.
+      const current = s.overrides[node.id]?.clipping ?? activeComp(m, s)?.layerOverrides[node.id]?.clipping;
+      if (current !== undefined && current !== body.clipping)
+        s.overrides[node.id] = { ...s.overrides[node.id], clipping: body.clipping };
+      s.useOriginalComposite = false;
+      break;
+    }
+  }
+  return save(doc, m, s);
 }
 async function merge(doc: Doc, body: Merge) {
   requireAvailable(doc.h, 'user', doc.item);
@@ -346,6 +458,7 @@ export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnai
     const h = works.get(p.id);
     return renderJob(h, () => merge(document(h, p.item_id), body));
   });
+  register(app, 'organizePsdLayers', ({ params: p, body }) => organize(document(works.get(p.id), p.item_id), body));
   register(app, 'resetPsd', ({ params: p }) => {
     const h = works.get(p.id);
     return renderJob(h, async () => {

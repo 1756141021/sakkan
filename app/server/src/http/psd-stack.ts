@@ -12,6 +12,9 @@ import {
   psdManifestSchema,
   psdViewStateSchema,
   visibleLayers,
+  psdLayerCompSchema,
+  psdKeySchema,
+  type PsdViewState,
   type PsdLayerNode,
   type PsdManifest,
   type Item,
@@ -28,8 +31,8 @@ import { requireAvailable } from '../db/protection.js';
 import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { listLayers } from '../db/layer-records.js';
 import { renderLayers } from '../blobs/layer-image.js';
-import { composePng, psdAssetPath, psdDir, psdJob } from '../blobs/psd-composite.js';
-import { capabilities } from '../blobs/psd-parse.js';
+import { boundsOf, composePng, psdAssetPath, psdDir, psdJob } from '../blobs/psd-composite.js';
+import { capabilities, psdForVersion } from '../blobs/psd-parse.js';
 
 type Stack = RequestOf<'stackCanvasImages'>['body'];
 type Export = RequestOf<'exportCanvasStack'>['body'];
@@ -155,7 +158,7 @@ async function transform(h: WorkHandle, dir: string, source: Source, size: Retur
     visible: !item.hidden,
     opacity: typeof item.data_json.opacity === 'number' ? Math.max(0, Math.min(1, item.data_json.opacity)) : 1,
     fillOpacity: 1,
-    clipping: false,
+    clipping: item.data_json.clipping === true,
     transparencyShapesLayer: true,
     blendClippedElements: true,
     blendMode: modes.has(mode) ? mode : 'normal',
@@ -167,6 +170,7 @@ async function transform(h: WorkHandle, dir: string, source: Source, size: Retur
         ...bbox,
         name: node.name,
         hidden: item.hidden,
+        clipping: node.clipping,
         opacity: node.opacity,
         blendMode: node.blendMode as Layer['blendMode'],
         imageData: imageData(transformed.data, width, height),
@@ -174,20 +178,119 @@ async function transform(h: WorkHandle, dir: string, source: Source, size: Retur
     : undefined;
   return { node, layer };
 }
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+function groupOf(item: Item) {
+  const g = item.data_json.layer_group;
+  if (!record(g) || typeof g.id !== 'string' || !g.id) return;
+  const mode = String(g.blend_mode).replaceAll('-', ' ');
+  return {
+    id: g.id,
+    name: typeof g.name === 'string' ? g.name : '群組',
+    radio: g.radio === true,
+    visible: g.hidden !== true,
+    opacity: typeof g.opacity === 'number' ? Math.max(0, Math.min(1, g.opacity)) : 1,
+    blendMode: modes.has(mode) ? mode : 'pass through',
+  };
+}
+async function buildTree(h: WorkHandle, dir: string, rows: Source[], size: ReturnType<typeof layout>, pack: boolean) {
+  const layers: PsdLayerNode[] = [],
+    children: Layer[] = [];
+  let run: { id: string; node: PsdLayerNode; folder: Layer } | undefined;
+  for (const source of rows) {
+    const g = groupOf(source.item);
+    if (run?.id !== g?.id) run = undefined;
+    if (g && !run) {
+      const node: PsdLayerNode = {
+        id: `folder_${layers.length}`,
+        kind: 'group',
+        name: g.name,
+        visible: g.visible,
+        opacity: g.opacity,
+        fillOpacity: 1,
+        blendMode: g.blendMode,
+        isRadioGroup: g.radio,
+        clipping: false,
+        transparencyShapesLayer: true,
+        blendClippedElements: true,
+        bbox: boundsOf([]),
+        children: [],
+      };
+      const folder: Layer = {
+        name: g.name,
+        hidden: !g.visible,
+        opened: true,
+        opacity: g.opacity,
+        blendMode: g.blendMode as Layer['blendMode'],
+        children: [],
+      };
+      layers.push(node);
+      if (pack) children.push(folder);
+      run = { id: g.id, node, folder };
+    }
+    // A hidden base still owns its clipping stack. Never filter hidden rows out of the tree.
+    const { node, layer } = await transform(h, dir, source, size, pack);
+    (run?.node.children ?? layers).push(node);
+    if (layer) (run?.folder.children ?? children).push(layer);
+  }
+  for (const n of layers) if (n.children) n.bbox = boundsOf(n.children);
+  return { layers, children };
+}
+// Native import assigns fresh layer IDs. Match identical sibling positions, not non-unique names.
+function installPackedState(h: WorkHandle, sha: string, tree: PsdLayerNode[], base: Item) {
+  const { manifest, state } = psdForVersion(h, sha);
+  const keys = new Map<string, { id: string; folder?: string }>();
+  function match(nodes: PsdLayerNode[], native: PsdLayerNode[], folder?: string) {
+    if (nodes.length !== native.length) fail(400, '打包的 PSD 圖層數不符');
+    nodes.forEach((n, i) => {
+      const target = native[i];
+      if (n.children) {
+        target.isRadioGroup = !!n.isRadioGroup;
+        if (n.isRadioGroup) state.radioGroups[target.id] = true;
+        match(n.children, target.children ?? [], target.id);
+      } else keys.set(n.id, { id: target.id, folder });
+    });
+  }
+  match(tree, manifest.layers);
+  const comps = base.data_json.layer_comps;
+  if (!Array.isArray(comps)) return;
+  for (const c of comps.slice(0, 128)) {
+    if (!record(c) || !psdKeySchema.safeParse(c.id).success || !record(c.overrides)) continue;
+    const layerOverrides: PsdViewState['overrides'] = {};
+    for (const [key, v] of Object.entries(c.overrides)) {
+      const target = keys.get(key);
+      if (!target || !record(v)) continue;
+      const mode = String(v.blend_mode ?? 'normal').replaceAll('-', ' ');
+      layerOverrides[target.id] = {
+        visible: v.hidden !== true,
+        opacity: typeof v.opacity === 'number' ? v.opacity : 1,
+        blendMode: (modes.has(mode) ? mode : 'normal') as NonNullable<PsdViewState['overrides'][string]['blendMode']>,
+        clipping: v.clipping === true,
+      };
+      if (target.folder && typeof v.group_hidden === 'boolean') {
+        const blend = String(v.group_blend_mode ?? 'pass through').replaceAll('-', ' ');
+        layerOverrides[target.folder] = {
+          visible: !v.group_hidden,
+          ...(typeof v.group_opacity === 'number' && { opacity: v.group_opacity }),
+          ...(typeof v.group_blend_mode === 'string' && {
+            blendMode: (modes.has(blend) ? blend : 'pass through') as NonNullable<
+              PsdViewState['overrides'][string]['blendMode']
+            >,
+          }),
+        };
+      }
+    }
+    const result = psdLayerCompSchema.safeParse({ id: c.id, name: c.name, source: 'sakkan-user', layerOverrides });
+    if (result.success && !state.userComps.some((x) => x.id === result.data.id))
+      state.userComps.push({ ...result.data, source: 'sakkan-user' });
+  }
+}
 async function render(h: WorkHandle, body: Export, pack: boolean) {
   return psdJob(async () => {
     const rows = sources(h, body.item_ids),
       size = layout(rows, body.bounds);
     const dir = await mkdtemp(join(h.dir, '.stack-'));
     try {
-      const layers: PsdLayerNode[] = [],
-        children: Layer[] = [];
-      for (const source of rows) {
-        if (!pack && source.item.hidden) continue;
-        const { node, layer } = await transform(h, dir, source, size, pack);
-        layers.push(node);
-        if (layer) children.push(layer);
-      }
+      const { layers, children } = await buildTree(h, dir, rows, size, pack);
       const { width, height } = size;
       const m: PsdManifest = {
         schemaVersion: 1,
@@ -204,7 +307,7 @@ async function render(h: WorkHandle, body: Export, pack: boolean) {
         capabilitiesReport: capabilities(layers),
       };
       const png = await composePng(dir, m, initialPsdState(m));
-      if (!pack) return { bytes: png, rows, size };
+      if (!pack) return { bytes: png, rows, size, layers };
       const pixels = await sharp(png).ensureAlpha().raw().toBuffer();
       const bytes = writePsdBuffer(
         {
@@ -218,7 +321,7 @@ async function render(h: WorkHandle, body: Export, pack: boolean) {
         },
         { compress: true, noBackground: true },
       );
-      return { bytes, rows, size };
+      return { bytes, rows, size, layers };
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -242,7 +345,7 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
   try {
     const pack = body.mode === 'psd';
     // stagePsd itself queues a psdJob: release the render slot before entering the native import pipeline.
-    const { bytes, size, rows } = await render(h, body, pack),
+    const { bytes, size, rows, layers } = await render(h, body, pack),
       base = rows[0].item;
     const input = pack ? { filename: 'stack.psd', stream: Readable.from([bytes]) } : bytes;
     return await withStagedFile(h, input, { kind: 'upload', original: pack ? 'stack.psd' : 'stack.png' }, (publish) => {
@@ -260,6 +363,8 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
       const { file, meta } = publish(),
         rect = size.rect,
         title = body.title ?? `${titleOf(base)} · ${pack ? 'PSD 圖層' : '合併圖層'}`;
+      // Decorate the staged document before writeVersion inserts it, in the same history transaction.
+      if (pack) installPackedState(h, file.sha, layers, base);
       const placed = body.replace
         ? editCanvas(h, 'user', 'edit', (s) => {
             const stamp = archiveStamp(h.db);

@@ -18,6 +18,7 @@ export interface PsdDocument {
   itemId: string;
   versionId: string;
   manifest: PsdManifest | null;
+  manifestModified: boolean;
   state: PsdViewState | null;
   /** Effective layers, in paint order (bottom to top), including transient solo. */
   layers: PsdLayerNode[];
@@ -34,6 +35,7 @@ type Identity = Pick<PsdDocument, 'workId' | 'itemId' | 'versionId'>;
 type Overrides = PsdViewState['overrides'];
 type Override = Overrides[string];
 export type PsdMerge = RequestOf<'mergePsdLayers'>['body'];
+export type PsdOrganize = RequestOf<'organizePsdLayers'>['body'];
 const message = (e: unknown) => (e instanceof Error ? e.message : 'PSD 操作失敗');
 const key = ({ workId, itemId, versionId }: Identity) => `${workId}/${itemId}/${versionId}`;
 const params = ({ workId: id, itemId: item_id }: Identity) => ({ id, item_id });
@@ -77,8 +79,7 @@ function effective(d: PsdDocument): PsdLayerNode[] {
   isolate(layers);
   return layers;
 }
-// Embedded composites are authoritative until explicitly compared/edited. If the source had no merged
-// data, its initial poster is still the backend's exact reconstruction; merged manifests need a fresh render.
+// An unchanged document can show its poster. Structural edits need a fresh render even without an embedded preview.
 function needsCanvas(d: PsdDocument) {
   const s = d.state,
     m = d.manifest;
@@ -87,10 +88,7 @@ function needsCanvas(d: PsdDocument) {
     d.soloLayerId ||
     d.maskPreviewLayerId ||
     (!s.useOriginalComposite &&
-      (m.hasCompositePreview ||
-        s.activeCompId !== null ||
-        Object.keys(s.overrides).length ||
-        [...walk(m.layers)].some((l) => l.id.startsWith('merged_'))))
+      (m.hasCompositePreview || d.manifestModified || s.activeCompId !== null || Object.keys(s.overrides).length))
   );
 }
 function exportState(d: PsdDocument) {
@@ -129,6 +127,7 @@ class Entry {
     this.doc = {
       ...id,
       manifest: null,
+      manifestModified: false,
       state: null,
       layers: [],
       soloLayerId: null,
@@ -198,6 +197,7 @@ class Entry {
     this.change({
       state: doc.state,
       manifest: doc.manifest,
+      manifestModified: doc.manifest_modified === true,
       loading: false,
       error: null,
       soloLayerId: null,
@@ -509,6 +509,15 @@ export const mergeLayers = (doc: PsdDocument, body: PsdMerge) =>
     doc,
     async (e) => {
       e.install(await api('mergePsdLayers', { params: params(doc), body: { ...body, state: exportState(e.doc) } }));
+    },
+    true,
+  );
+export const organizeLayers = (doc: PsdDocument, body: PsdOrganize) =>
+  command(
+    doc,
+    async (e) => {
+      // Solo and mask previews are transient; never persist them into an organized tree.
+      e.install(await api('organizePsdLayers', { params: params(doc), body }));
     },
     true,
   );

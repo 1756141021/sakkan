@@ -52,7 +52,9 @@ export const psdLayerNodeSchema: z.ZodType<PsdLayerNode> = base.extend({
 });
 const overrides = z.record(
   psdKeySchema,
-  z.strictObject({ ...properties, blendMode: z.enum([...PSD_BLEND_MODES, 'pass through']) }).partial(),
+  z
+    .strictObject({ ...properties, blendMode: z.enum([...PSD_BLEND_MODES, 'pass through']), clipping: z.boolean() })
+    .partial(),
 );
 export const psdLayerCompSchema = z.strictObject({
   id: psdKeySchema,

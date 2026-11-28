@@ -5,7 +5,7 @@ import { itemSchema, versionSchema } from '../schemas/item.js';
 import { psdAssetNameSchema, psdManifestSchema, psdKeySchema, psdViewStateSchema } from '../schemas/psd.js';
 const path = `${itemPath}/psd` as const;
 const stateResult = z.strictObject({ version_id: id, state: psdViewStateSchema });
-const result = stateResult.extend({ manifest: psdManifestSchema });
+const result = stateResult.extend({ manifest: psdManifestSchema, manifest_modified: z.literal(true).optional() });
 const bytes = z.instanceof(Uint8Array).refine((b) => b.byteLength > 0);
 const state = { state: psdViewStateSchema.optional() };
 const target = psdKeySchema;
@@ -21,6 +21,22 @@ const merge = z.discriminatedUnion('op', [
     ...state,
   }),
   z.strictObject({ op: z.literal('merge-visible'), ...state }),
+]);
+const organize = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('group'),
+    layer_ids: target
+      .array()
+      .min(1)
+      .max(4096)
+      .refine((ids) => new Set(ids).size === ids.length),
+    name: label.optional(),
+    radio: z.boolean().default(false),
+    ...state,
+  }),
+  z.strictObject({ op: z.literal('ungroup'), layer_id: target, ...state }),
+  z.strictObject({ op: z.literal('rename'), layer_id: target, name: label, ...state }),
+  z.strictObject({ op: z.literal('clip'), layer_id: target, clipping: z.boolean(), ...state }),
 ]);
 const stack = z.strictObject({
   item_ids: id
@@ -75,5 +91,6 @@ export const psdEndpoints = {
     z.strictObject({ items: itemSchema.array() }),
   ),
   mergePsdLayers: endpoint('POST', `${path}/merge`, itemRequest.extend({ body: merge }), result),
+  organizePsdLayers: endpoint('POST', `${path}/organize`, itemRequest.extend({ body: organize }), result),
   resetPsd: endpoint('POST', `${path}/reset`, itemRequest.extend({ body: z.strictObject({}).optional() }), result),
 };

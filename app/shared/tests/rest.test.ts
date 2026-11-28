@@ -85,6 +85,12 @@ const examples: Examples = {
     psdResult,
     {},
   ],
+  organizePsdLayers: [
+    { ...byItem, body: { op: 'group', layer_ids: ['1', '2'], name: '差分', radio: true, state: psdState } },
+    { ...byItem, body: { op: 'group', layer_ids: ['1', '1'] } },
+    { ...psdResult, manifest_modified: true },
+    { ...psdResult, manifest_modified: false },
+  ],
   resetPsd: [byItem, byId, psdResult, {}],
   getFolders: [{}, badId, { agent_dir: '', works_dir: '', source: 'setup', can_pick: true }, {}],
   checkFolder: [{ body: { which: 'agent', path: '/tmp' } }, {}, { ok: true }, {}],
@@ -339,6 +345,7 @@ it.each([
   ['restoreItem', 'POST', 'items/:item_id/restore'],
   ['ungroup', 'POST', 'groups/:group_id/ungroup'],
   ['arrangeGroup', 'POST', 'groups/:group_id/arrange'],
+  ['organizePsdLayers', 'POST', 'items/:item_id/psd/organize'],
   ['listVersions', 'GET', 'items/:item_id/versions'],
   ['createVersion', 'POST', 'items/:item_id/versions'],
   ['createSession', 'POST', 'agents/:agent_id/sessions'],
@@ -356,6 +363,31 @@ it.each([
   for (const incomplete of [{ id: workId }, resourceOnly]) {
     expect(route.request.safeParse({ ...examples[name][0], params: incomplete }).success).toBe(false);
   }
+});
+it('accepts each PSD organization command and rejects incomplete or ambiguous operations', () => {
+  const parse = (body: unknown) => rest.organizePsdLayers.request.safeParse({ ...byItem, body });
+  const group = { op: 'group', layer_ids: ['a'] };
+  expect(parse(group).data?.body).toEqual({ ...group, radio: false });
+  for (const body of [
+    { op: 'ungroup', layer_id: 'g' },
+    { op: 'rename', layer_id: 'a', name: '底色' },
+    { op: 'clip', layer_id: 'a', clipping: false },
+  ])
+    expect(parse({ ...body, state: psdState }).success).toBe(true);
+  for (const body of [
+    { ...group, layer_ids: [] },
+    { ...group, layer_ids: Array.from({ length: 4097 }, (_, i) => String(i)) },
+    { ...group, radio: 1 },
+    { ...group, name: ' ' },
+    { op: 'ungroup', layer_ids: ['a'] },
+    { op: 'rename', layer_id: 'a', name: ' ' },
+    { op: 'clip', layer_id: 'a' },
+    { op: 'clip', layer_id: 'a', clipping: 'true' },
+    { op: 'ungroup', layer_id: 'a', name: '底色' },
+    { op: 'rename', layer_id: 'prototype', name: '底色' },
+    { op: 'edit', layer_id: 'a' },
+  ])
+    expect(parse(body).success).toBe(false);
 });
 it('requires Bearer authentication for agent routes and cookies for browser routes', () => {
   for (const name of Object.keys(rest) as Endpoint[]) {

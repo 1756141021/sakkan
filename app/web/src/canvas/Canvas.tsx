@@ -1,6 +1,6 @@
 import { useBackgroundDraft } from '../api/background';
 import { OverlapLayerPanel } from './OverlapLayerPanel';
-import { noPreview, overlapIndex, type OverlapPreview } from './overlapLayers';
+import { noPreview, overlapIndex, overlapProjection, type OverlapPreview } from './overlapLayers';
 import { useStore } from 'zustand';
 import { LayerPanel } from './LayerPanel';
 import { PsdLayerPanel } from './psd/PsdLayerPanel';
@@ -188,7 +188,11 @@ function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string 
 }
 function useCanvasOverlap(scene: Scene, media: MediaSession) {
   const positions = useStore(media.state, (s) => s.positions);
-  const overlaps = useMemo(() => overlapIndex(scene.items, positions), [scene.items, positions]);
+  const stable = useMemo(() => overlapIndex(scene.items), [scene.items]);
+  const overlaps = useMemo(
+    () => (positions.size ? overlapIndex(scene.items, positions) : stable),
+    [scene.items, positions, stable],
+  );
   const [pin, setPin] = useState<string | null>(null);
   const focus = useSpace((s) => s.selected);
   const chosen = scene.items.find((t) => t.id === focus);
@@ -197,21 +201,7 @@ function useCanvasOverlap(scene: Scene, media: MediaSession) {
     if (pin && !overlaps.byId.has(pin)) setPin(null);
   }, [pin, overlaps]);
   const [local, setLocal] = useState<OverlapPreview>(noPreview);
-  const displayScene = useMemo(() => {
-    const solo = cluster?.layers.some((t) => t.id === local.solo) && local.solo;
-    if (!overlaps.upper.size && !local.opacity && !solo) return scene;
-    return {
-      ...scene,
-      items: scene.items.map((t) => {
-        const upper = overlaps.upper.has(t.id);
-        const hidden = solo && overlaps.byId.get(t.id) === cluster ? t.id !== solo : t.hidden;
-        const opacity = cluster && local.opacity?.id === t.id ? local.opacity.value : null;
-        return upper || hidden !== t.hidden || opacity !== null
-          ? { ...t, hidden, inOverlapUpper: upper, ...(opacity !== null && { data_json: { ...t.data_json, opacity } }) }
-          : t;
-      }),
-    };
-  }, [scene, overlaps, local, cluster]);
+  const displayScene = useMemo(() => overlapProjection(scene, stable, cluster, local), [scene, stable, local, cluster]);
   return { cluster, pin, setPin, local, setLocal, displayScene };
 }
 function CanvasLayers({

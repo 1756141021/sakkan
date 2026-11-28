@@ -7,6 +7,8 @@ import { NoteLinks } from './AgentNote';
 import { animationSlots } from './media/animated';
 import { mediaKey, tileMedia, useMediaSession } from './media/session';
 import { useStore } from 'zustand';
+import { StackPicture } from './overlapClip';
+import type { RenderTile } from './overlapLayers';
 import { TileNode } from './TileNode';
 import { useNoteDensity } from './NoteMarkdown';
 import type { NoteMeasure } from './noteLayout';
@@ -85,6 +87,18 @@ function Tiles({
   const children = [];
   const margin = view.scale <= 0.25 ? 220 : 50;
   for (const t of drawing.tiles) {
+    const stack = (t as RenderTile).paintStack;
+    if (stack?.units.some(({ base }) => !base.hidden && visible(base, view, size.width, size.height, margin)))
+      children.push(
+        <StackPicture
+          key={'paint:' + t.id}
+          work={id}
+          stack={stack}
+          scale={rasterScale}
+          stacks={drawing.stacks}
+          tiles={drawing.tiles}
+        />,
+      );
     const activePage = !!page && page === mediaKey(t);
     if (!activePage && !visible(t, view, size.width, size.height, margin)) continue;
     const focused = t.id === selected;

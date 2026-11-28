@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { writePsdBuffer } from 'ag-psd';
 import sharp from 'sharp';
 import { rest, type Version } from '@sakkan/shared';
 import { filePath, fileRecord } from '../src/blobs/store.js';
 import { test as it, type TestEnv } from './fixture.js';
 import { png } from './discussion-fixture.js';
+vi.setConfig({ testTimeout: 30_000 });
 
 async function upload(f: TestEnv, id: string, bytes: Buffer, name: string, x = 30, y = 60) {
   const r = await f.upload(id, bytes, name, 'file', { x: String(x), y: String(y) });

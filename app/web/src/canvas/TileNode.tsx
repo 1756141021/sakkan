@@ -1,7 +1,7 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import Konva from 'konva';
-import { Group, Rect } from 'react-konva';
-import { cutout } from './overlapLayers';
+import { Group, Rect, Transformer } from 'react-konva';
+import { cutout, type RenderTile } from './overlapLayers';
 import { MediaPicture, RasterCard, tileBackdrop } from './media/MediaPicture';
 import { isRaster, mediaKey, tileMedia, useMediaSession } from './media/session';
 import { MediaControls, MediaFlash } from './media/MediaControls';
@@ -34,6 +34,10 @@ function previewResize(s: Konva.Rect, g: Konva.Group, scaleContent: boolean) {
   const origin = s.getAbsolutePosition();
   s.position({ x: 0, y: 0 });
   g.setAbsolutePosition(origin);
+  if (s.rotation()) {
+    g.rotation(g.rotation() + s.rotation());
+    s.rotation(0);
+  }
   // Notes reflow their Markdown at the new width; only media should stretch its pixels.
   if (!scaleContent) return;
   for (const child of g.getChildren()) {
@@ -70,11 +74,53 @@ export function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group,
         y,
         w,
         h,
+        ...(t.kind === 'image' &&
+          g.rotation?.() !== undefined &&
+          g.rotation() !== t.rotation && { rotation: g.rotation() }),
         rev: t.rev,
         ...(note && { data_json: { ...t.data_json, note_size: 'fixed' } }),
       });
       if (trace && w === t.w && h === t.h && x === t.x && y === t.y) return '大小沒有改變';
     }, trace?.end),
+  );
+}
+// The normal canvas transformer only resizes. Clipped members also need a rotation handle even
+// where their pixels are completely masked. Bind the same hit rect so drag/resize/rotation all
+// publish the live transform through MediaSession, then persist it with one patch on release.
+function StackSelection({
+  shape,
+  t,
+  scale,
+  accent,
+  white,
+}: {
+  shape: RefObject<Konva.Rect | null>;
+  t: Tile;
+  scale: number;
+  accent: string;
+  white: string;
+}) {
+  const tr = useRef<Konva.Transformer>(null);
+  useLayoutEffect(() => {
+    if (tr.current && shape.current) tr.current.nodes([shape.current]);
+  }, [shape, t.id]);
+  return (
+    <Transformer
+      ref={tr}
+      resizeEnabled={!t.locked}
+      rotateEnabled={!t.locked}
+      rotateAnchorOffset={24}
+      flipEnabled={false}
+      ignoreStroke
+      padding={4}
+      enabledAnchors={['top-left', 'top-right', 'bottom-left', 'bottom-right']}
+      anchorSize={8}
+      anchorCornerRadius={2}
+      anchorFill={white}
+      anchorStroke={accent}
+      borderStroke={accent}
+      boundBoxFunc={(old, next) => (next.width < 8 * scale || next.height < 8 * scale ? old : next)}
+    />
   );
 }
 interface TileProps {
@@ -252,7 +298,7 @@ export const TileNode = memo(function TileNode({
             resizeTrace.current = undefined;
           }}
         />
-        {cached ? (
+        {(t as RenderTile).stackOnlyHit ? null : cached ? (
           <RasterCard {...{ id, t, quality, scale }} {...palette} />
         ) : (
           <TileContent
@@ -289,16 +335,21 @@ export const TileNode = memo(function TileNode({
         {outlined && !selected && !activePage && opacity === 1 && <SelectionOutline t={t} accent={palette.accent} />}
       </Group>
       {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
-      {(selected || (outlined && opacity !== 1)) && !activePage && (
-        <Selection
-          shape={shape}
-          t={t}
-          scale={scale}
-          accent={palette.accent}
-          white={palette.white}
-          snap={selected ? snap : undefined}
-          handles={selected}
-        />
+      {selected && !activePage && (t as RenderTile).stackOnlyHit ? (
+        <StackSelection {...{ shape, t, scale }} accent={palette.accent} white={palette.white} />
+      ) : (
+        (selected || (outlined && opacity !== 1)) &&
+        !activePage && (
+          <Selection
+            shape={shape}
+            t={t}
+            scale={scale}
+            accent={palette.accent}
+            white={palette.white}
+            snap={selected ? snap : undefined}
+            handles={selected}
+          />
+        )
       )}
     </>
   );

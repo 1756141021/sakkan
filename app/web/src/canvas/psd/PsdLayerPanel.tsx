@@ -42,11 +42,10 @@ import { layerPosition } from '../layerPosition';
 import { tileMedia, useTilePosition } from '../media/session';
 import {
   applyLayerComp,
-  deleteLayerComp,
   downloadCurrentPng,
   materializeComps,
   materializeCurrent,
-  mergeLayers,
+  organizeLayers,
   renameLayerComp,
   resetDocument,
   saveLayerComp,
@@ -56,15 +55,12 @@ import {
   setLayerVisibility,
   toggleMaskPreview,
   toggleOriginalComposite,
-  toggleRadioGroup,
   toggleSolo,
   usePsdDocument,
   type PsdDocument,
-  type PsdMerge,
 } from './psdStore';
+import { flatten, menuActions, type Row, type Ready, type Menu, type MenuAction } from './psdMenu';
 import './psd-panel.css';
-
-type Ready = PsdDocument & { manifest: NonNullable<PsdDocument['manifest']>; state: NonNullable<PsdDocument['state']> };
 type Mode = keyof typeof PSD_BLEND_LABELS;
 const rowHeight = 39,
   listHeight = 310,
@@ -72,39 +68,6 @@ const rowHeight = 39,
 const special = new Set<string>(PSD_SPECIAL_8_MODES);
 const percent = (v: number) => Math.round(v * 100);
 const act = (fn: () => unknown) => run(async () => fn());
-type Row = {
-  node: PsdLayerNode;
-  depth: number;
-  parent?: string;
-  siblings: PsdLayerNode[];
-  index: number;
-  base: boolean;
-  shown: boolean;
-  expandedPath: boolean;
-};
-function flatten(layers: PsdLayerNode[], closed: Set<string>) {
-  const all: Row[] = [];
-  function visit(siblings: PsdLayerNode[], depth: number, parent?: string, visible = true, expandedPath = true) {
-    // Manifest siblings are in paint order, but painters read the stack from the top down.
-    for (let i = siblings.length - 1; i >= 0; i--) {
-      const node = siblings[i],
-        shown = visible && node.visible;
-      all.push({
-        node,
-        depth,
-        parent,
-        siblings,
-        index: i,
-        base: !node.clipping && !!siblings[i + 1]?.clipping,
-        shown,
-        expandedPath,
-      });
-      if (node.children) visit(node.children, depth + 1, node.id, shown, expandedPath && !closed.has(node.id));
-    }
-  }
-  visit(layers, 0);
-  return all;
-}
 function usePlacement(t: Tile, size: Size) {
   const ref = useRef<HTMLElement>(null),
     zoom = useUiScale(),
@@ -272,8 +235,6 @@ function ActiveBar({ doc, layer, disabled }: { doc: Ready; layer?: PsdLayerNode;
   );
 }
 
-type Menu = { at: Point; layer: string } | { at: Point; comp: string };
-type MenuAction = { label: string; action: () => unknown; disabled?: boolean; title?: string };
 function ContextMenu({ at, actions, close }: { at: Point; actions: MenuAction[]; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null),
     zoom = useUiScale();
@@ -533,6 +494,45 @@ function flipFolder(n: PsdLayerNode, closed: Set<string>, recursive: boolean) {
   flip(n);
   return next;
 }
+function LayerNameInput({
+  doc,
+  n,
+  done,
+  disabled,
+}: {
+  doc: Ready;
+  n: PsdLayerNode;
+  done: () => void;
+  disabled: boolean;
+}) {
+  const cancel = useRef(false);
+  return (
+    <input
+      className="psd-comp-rename"
+      aria-label="圖層名稱"
+      style={{ flex: '0 1 112px', minWidth: 0 }}
+      disabled={disabled}
+      defaultValue={n.name}
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (!e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
+          e.preventDefault();
+          cancel.current = e.key === 'Escape';
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={(e) => {
+        const name = e.currentTarget.value.trim();
+        done();
+        if (!disabled && !cancel.current && name && n.name !== name)
+          act(() => organizeLayers(doc, { op: 'rename', layer_id: n.id, name }));
+      }}
+    />
+  );
+}
 type TreeProps = {
   doc: Ready;
   disabled: boolean;
@@ -541,9 +541,44 @@ type TreeProps = {
   choose: (s: Selection) => void;
   closed: Set<string>;
   fold: (n: PsdLayerNode, recursive: boolean) => void;
+  editing: string | null;
+  rename: (id: string | null) => void;
   menu: (m: Menu) => void;
 };
-function Tree({ doc, disabled, rows, selection, choose, closed, fold, menu }: TreeProps) {
+type NameProps = Pick<TreeProps, 'doc' | 'disabled' | 'editing' | 'rename'> & { row: Row };
+function RowInfo({ doc, row, disabled, editing, rename }: NameProps) {
+  const n = row.node,
+    group = n.kind === 'group';
+  const info = [
+    n.blendMode !== 'normal' &&
+      n.blendMode !== 'pass through' &&
+      (PSD_BLEND_LABELS[n.blendMode as Mode] ?? n.blendMode),
+    n.opacity < 1 && `${percent(n.opacity)}%`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="psd-row-info">
+      <div className="psd-name-line">
+        {editing === n.id ? (
+          <LayerNameInput doc={doc} n={n} done={() => rename(null)} disabled={disabled} />
+        ) : (
+          <span
+            className={'psd-name' + (row.base ? ' clip-base' : '')}
+            title={n.name}
+            onDoubleClick={() => !disabled && rename(n.id)}
+          >
+            {n.name}
+          </span>
+        )}
+        {group && (doc.state.radioGroups[n.id] ?? n.isRadioGroup) && <small className="radio">單選</small>}
+        {group && n.blendMode === 'pass through' && <small>穿透</small>}
+      </div>
+      {info && <small className="psd-sub">{info}</small>}
+    </div>
+  );
+}
+function Tree({ doc, disabled, rows, selection, choose, closed, fold, menu, editing, rename }: TreeProps) {
   const [scroll, setScroll] = useState(0),
     sweep = useSweep(doc, rows, disabled);
   const start = Math.max(0, Math.min(Math.floor(scroll / rowHeight), rows.length - 1) - overscan);
@@ -560,15 +595,7 @@ function Tree({ doc, disabled, rows, selection, choose, closed, fold, menu }: Tr
         {rows.slice(start, end).map((r, offset) => {
           const i = start + offset,
             n = r.node,
-            group = n.kind === 'group',
-            info = [
-              n.blendMode !== 'normal' &&
-                n.blendMode !== 'pass through' &&
-                (PSD_BLEND_LABELS[n.blendMode as Mode] ?? n.blendMode),
-              n.opacity < 1 && `${percent(n.opacity)}%`,
-            ]
-              .filter(Boolean)
-              .join(' · ');
+            group = n.kind === 'group';
           return (
             <div
               key={n.id}
@@ -615,16 +642,7 @@ function Tree({ doc, disabled, rows, selection, choose, closed, fold, menu }: Tr
                 </button>
               )}
               <Swatch doc={doc} node={n} disabled={doc.busy} />
-              <div className="psd-row-info">
-                <div className="psd-name-line">
-                  <span className={'psd-name' + (r.base ? ' clip-base' : '')} title={n.name}>
-                    {n.name}
-                  </span>
-                  {group && (doc.state.radioGroups[n.id] ?? n.isRadioGroup) && <small className="radio">單選</small>}
-                  {group && n.blendMode === 'pass through' && <small>穿透</small>}
-                </div>
-                {info && <small className="psd-sub">{info}</small>}
-              </div>
+              <RowInfo row={r} {...{ doc, disabled, editing, rename }} />
               <button
                 className={'psd-eye' + (doc.soloLayerId === n.id ? ' solo' : '')}
                 title="按住滑掃開關，Alt+點擊獨奏"
@@ -647,45 +665,6 @@ function Tree({ doc, disabled, rows, selection, choose, closed, fold, menu }: Tr
     </div>
   );
 }
-function menuActions(doc: Ready, m: Menu, all: Row[], ids: string[], disabled: boolean): MenuAction[] {
-  if ('comp' in m) return [{ label: '刪除自訂組合', disabled, action: () => deleteLayerComp(doc, m.comp) }];
-  const r = all.find((r) => r.node.id === m.layer);
-  if (!r) return [];
-  const n = r.node,
-    radio = doc.state.radioGroups[n.id] ?? n.isRadioGroup;
-  const merge = (label: string, body: PsdMerge, ok: boolean, title?: string) => ({
-    label,
-    action: () => mergeLayers(doc, body),
-    disabled: disabled || !ok,
-    title,
-  });
-  const siblings = ids.every((id) => r.siblings.some((n) => n.id === id));
-  return [
-    merge('向下合併', { op: 'merge-down', layer_id: n.id }, r.index > 0),
-    merge('向上合併', { op: 'merge-up', layer_id: n.id }, r.index < r.siblings.length - 1),
-    merge(
-      '合併所選圖層',
-      { op: 'merge-selected', layer_ids: ids },
-      ids.length >= 2 && siblings,
-      !siblings ? '請選取同一個資料夾內的圖層' : undefined,
-    ),
-    ...(n.kind === 'group' ? [merge('合併群組', { op: 'merge-group', layer_id: n.id }, true)] : []),
-    merge(
-      '合併可見圖層',
-      { op: 'merge-visible' },
-      doc.layers.some((n) => n.visible),
-    ),
-    ...(n.kind === 'group'
-      ? [
-          {
-            label: radio ? '取消單選資料夾' : '設為互斥單選資料夾',
-            disabled,
-            action: () => toggleRadioGroup(doc, n.id),
-          },
-        ]
-      : []),
-  ];
-}
 function Footer({ doc }: { doc: Ready }) {
   const compIds = [...doc.manifest.layerComps, ...doc.state.userComps].map((c) => c.id);
   async function placeAll() {
@@ -694,7 +673,7 @@ function Footer({ doc }: { doc: Ready }) {
   }
   return (
     <>
-      <div className="psd-hint">Alt+點眼睛 獨奏 · 按住眼睛滑掃開關 · 右鍵可合併圖層</div>
+      <div className="psd-hint">Alt+點眼睛 獨奏 · 按住眼睛滑掃開關 · 右鍵整理圖層</div>
       <footer>
         <button className="psd-materialize" disabled={doc.busy} onClick={() => act(() => materializeCurrent(doc))}>
           <Copy size={13} />
@@ -725,6 +704,7 @@ function Footer({ doc }: { doc: Ready }) {
 function Body({ doc, locked, pin, pinned }: { doc: Ready; locked: boolean; pin: () => void; pinned: boolean }) {
   const [closed, setClosed] = useState<Set<string>>(() => new Set()),
     [selection, choose] = useState<Selection | null>(null),
+    [editing, rename] = useState<string | null>(null),
     [menu, setMenu] = useState<Menu | null>(null);
   const all = useMemo(() => flatten(doc.layers, closed), [doc.layers, closed]),
     rows = useMemo(() => all.filter((r) => r.expandedPath), [all]);
@@ -739,9 +719,8 @@ function Body({ doc, locked, pin, pinned }: { doc: Ready; locked: boolean; pin: 
     disabled = doc.busy || locked;
   const report = m.capabilitiesReport,
     warning = report.hasAdjustmentLayers || report.hasUnsupportedEffects || report.hasUnflattenedLinkedSmartObjects;
-  const merged = all.some((r) => r.node.id.startsWith('merged_'));
   const dirty =
-    merged ||
+    doc.manifestModified ||
     s.activeCompId !== null ||
     s.userComps.length ||
     Object.keys(s.overrides).length ||
@@ -767,11 +746,11 @@ function Body({ doc, locked, pin, pinned }: { doc: Ready; locked: boolean; pin: 
         </button>
         <button
           className="psd-icon"
-          title="還原原檔"
-          aria-label="還原原檔"
+          title="還原原始圖層"
+          aria-label="還原原始圖層"
           disabled={!dirty || disabled}
           onClick={() => {
-            if (!(s.userComps.length || merged) || window.confirm('還原原檔圖層與開關，並清除自訂組合？'))
+            if (!(s.userComps.length || doc.manifestModified) || window.confirm('還原原檔圖層與開關，並清除自訂組合？'))
               act(() => resetDocument(doc));
           }}
         >
@@ -797,13 +776,17 @@ function Body({ doc, locked, pin, pinned }: { doc: Ready; locked: boolean; pin: 
       <CompStrip doc={doc} disabled={disabled} menu={setMenu} />
       <ActiveBar key={focus} doc={doc} layer={rows.find((r) => r.node.id === focus)?.node} disabled={disabled} />
       <Tree
-        {...{ doc, disabled, rows, selection: current, choose, closed, menu: setMenu }}
+        {...{ doc, disabled, rows, selection: current, choose, closed, menu: setMenu, editing, rename }}
         fold={(n, recursive) => setClosed(flipFolder(n, closed, recursive))}
       />
       {!all.length && <small>原檔沒有可編輯的圖層</small>}
       <Footer doc={doc} />
       {menu && (
-        <ContextMenu at={menu.at} actions={menuActions(doc, menu, all, ids, disabled)} close={() => setMenu(null)} />
+        <ContextMenu
+          at={menu.at}
+          actions={menuActions(doc, menu, all, ids, disabled, rename)}
+          close={() => setMenu(null)}
+        />
       )}
     </>
   );

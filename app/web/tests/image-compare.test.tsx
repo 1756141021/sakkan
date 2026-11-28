@@ -17,6 +17,7 @@ import { illustration } from '../src/api/fixtures';
 const sharp = createRequire(new URL('../../server/package.json', import.meta.url))(
   'sharp',
 ) as typeof import('../../server/node_modules/sharp');
+const undoKey = process.platform === 'darwin' ? 'Meta+z' : 'Control+z';
 const evidence = process.env.SAKKAN_COMPARE_EVIDENCE;
 let files: Map<string, string | Uint8Array>, browser: Browser, page: Page;
 let server: Awaited<ReturnType<typeof createServer>>, sandbox: ReturnType<typeof createSandbox>, dir: string;
@@ -316,7 +317,7 @@ it('creates a version compare on canvas, operates its real sandbox canvas, then 
     .poll(async () => colorDistance(await canvasPixel(surface, patch.x, patch.y), finalPixel))
     .toBeLessThanOrEqual(2);
   await shot('03-escaped-canvas-frame');
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press(undoKey);
   await expect
     .poll(async () =>
       rest.getWork.response
