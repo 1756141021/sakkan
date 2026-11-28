@@ -33,10 +33,13 @@ export function splitArea(area: Rect, tiles: Tile[]): Mark[] {
         .map(({ hit, t }) => ({ kind: hit.whole ? 'element' : 'area', item_id: t.id, world_rect_json: hit.world }))
     : [{ kind: 'area', world_rect_json: area }];
 }
+const EDGE = 8;
 export function popupPosition(at: Point, size: Size, width: number, height: number) {
+  const maxX = Math.max(EDGE, size.width - EDGE - width);
+  const maxY = Math.max(EDGE, size.height - EDGE - height);
   return {
-    left: Math.max(0, Math.min(at.x + 6, size.width - width)),
-    top: Math.max(0, Math.min(at.y + 6, size.height - height)),
+    left: Math.max(EDGE, Math.min(at.x + 6, maxX)),
+    top: Math.max(EDGE, Math.min(at.y + 6, maxY)),
     width,
   };
 }
@@ -50,18 +53,47 @@ export function connector(p: Point, r: Rect) {
   return ratio > 1 ? { x: cx + dx / ratio, y: cy + dy / ratio } : p;
 }
 export function panelPosition(r: Rect, size: Size, height: number) {
-  const width = Math.min(300, size.width - 24),
+  const margin = 12;
+  const width = Math.min(300, Math.max(120, size.width - margin * 2)),
     right = r.x + r.w + 12,
     left = r.x - width - 12;
-  const useRight = right + width <= size.width - 12,
-    useLeft = left >= 12;
+  const useRight = right + width <= size.width - margin,
+    useLeft = left >= margin;
   const x = useRight ? right : useLeft ? left : r.x;
   const y = useRight || useLeft ? r.y : r.y + r.h + 12;
   return {
-    left: Math.max(12, Math.min(size.width - width - 12, x)),
-    top: Math.max(12, Math.min(size.height - height - 12, y)),
+    left: Math.max(margin, Math.min(size.width - width - margin, x)),
+    top: Math.max(margin, Math.min(size.height - height - margin, y)),
     width,
   };
+}
+export function editorPosition(r: Rect, size: Size, width: number, height: number) {
+  const gap = 8;
+  const clampX = (x: number) => Math.max(EDGE, Math.min(size.width - EDGE - width, x));
+  const clampY = (y: number) => Math.max(EDGE, Math.min(size.height - EDGE - height, y));
+  const overlapArea = (x: number, y: number) =>
+    Math.max(0, Math.min(x + width, r.x + r.w) - Math.max(x, r.x)) *
+    Math.max(0, Math.min(y + height, r.y + r.h) - Math.max(y, r.y));
+
+  // Preferred order: below (left-aligned) -> above -> right -> left. Never overlap when any side fits.
+  const candidates = [
+    { left: clampX(r.x), top: r.y + r.h + gap, fits: r.y + r.h + gap + height <= size.height - EDGE },
+    { left: clampX(r.x), top: r.y - gap - height, fits: r.y - gap - height >= EDGE },
+    { left: r.x + r.w + gap, top: clampY(r.y), fits: r.x + r.w + gap + width <= size.width - EDGE },
+    { left: r.x - gap - width, top: clampY(r.y), fits: r.x - gap - width >= EDGE },
+  ];
+  for (const c of candidates) {
+    if (c.fits) return { left: clampX(c.left), top: clampY(c.top), width };
+  }
+  // Fallback when item fills almost the whole viewport: pick clamped side with minimum overlap.
+  let best = { left: clampX(candidates[0].left), top: clampY(candidates[0].top), overlap: Infinity };
+  for (const c of candidates) {
+    const left = clampX(c.left);
+    const top = clampY(c.top);
+    const overlap = overlapArea(left, top);
+    if (overlap < best.overlap) best = { left, top, overlap };
+  }
+  return { left: best.left, top: best.top, width };
 }
 export function selectionLabel(
   n: number,

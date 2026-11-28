@@ -78,7 +78,13 @@ export function Composer({ scene, drawing: artwork, view, size, t }: ComposerPro
       ))}
       {drawing && <MarkBox n={marks.length + 1} r={drawing} view={view} mode="drawing" />}
       {anchor && !drawing && (
-        <Floating rect={screenRect(anchor, view)} size={size} at={draft?.release} width={picking ? 220 : undefined}>
+        <Floating
+          rect={screenRect(anchor, view)}
+          size={size}
+          at={draft?.release}
+          width={picking ? 220 : undefined}
+          mode={!draft && t ? 'editor' : 'default'}
+        >
           {(home) => (
             <>
               {draft && picking && <AgentMenu scene={scene} target={draft.target} context />}
@@ -100,6 +106,7 @@ export function Composer({ scene, drawing: artwork, view, size, t }: ComposerPro
                         key={`${draft.workId}:${draft.target.agentId}`}
                         scene={scene}
                         target={{ ...draft.target, agentId: draft.target.agentId }}
+                        menuId="composer"
                       />
                     )}
                   </PanelHandle>

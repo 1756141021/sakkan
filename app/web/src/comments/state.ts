@@ -25,7 +25,7 @@ type State = {
   drawing: Rect | null;
   picking: boolean;
   menu: boolean;
-  modelMenu: boolean;
+  modelMenu: string | null;
   threadId: string | null;
   detail: ResponseOf<'getThread'> | null;
   revision: number;
@@ -36,7 +36,7 @@ const initial: State = {
   hidden: false,
   drawing: null,
   menu: false,
-  modelMenu: false,
+  modelMenu: null,
   picking: false,
   threadId: null,
   detail: null,
@@ -161,7 +161,7 @@ export function beginDraft(
     },
     picking: !draft,
     menu: false,
-    modelMenu: false,
+    modelMenu: null,
     hidden: false,
     drawing: null,
   });
@@ -176,15 +176,21 @@ export function editDraft(
     (fields.target.agentId !== draft.target.agentId || fields.target.sessionId !== draft.target.sessionId);
   useComments.setState({
     draft: { ...draft, ...fields, ...(changed ? { id: ulid(), pending: undefined, modelChoice: undefined } : {}) },
-    ...(changed ? { modelMenu: false, sending: false } : {}),
+    ...(changed ? { modelMenu: null, sending: false } : {}),
   });
 }
 export function viewThread(threadId: string | null) {
   nextThreadSelection();
-  useComments.setState({ threadId, hidden: true, menu: false, modelMenu: false, detail: null });
+  useComments.setState({ threadId, hidden: true, menu: false, modelMenu: null, detail: null });
 }
 export function closeThread(threadId: string) {
-  if (useComments.getState().threadId === threadId) useComments.setState({ threadId: null, detail: null });
+  const s = useComments.getState();
+  if (s.threadId === threadId)
+    useComments.setState({
+      threadId: null,
+      detail: null,
+      ...(s.modelMenu === `thread:${threadId}` ? { modelMenu: null } : {}),
+    });
 }
 export function escapeComments() {
   const s = useComments.getState();
@@ -192,7 +198,7 @@ export function escapeComments() {
     useComments.setState({ picking: false, draft: null });
     return 'draft';
   }
-  if (s.modelMenu) useComments.setState({ modelMenu: false });
+  if (s.modelMenu) useComments.setState({ modelMenu: null });
   else if (s.menu) useComments.setState({ menu: false });
   else if ((!s.hidden && s.draft) || s.drawing) {
     if (!s.sending) useComments.setState({ draft: s.hidden ? s.draft : null, drawing: null });

@@ -1,6 +1,6 @@
 .thread-list {
   position: absolute;
-  z-index: 6;
+  z-index: 7;
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   border-radius: var(--radius-pop);

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Point } from '../canvas/geometry';
-import { useUiScale, layoutSize, layoutPoint, layoutRect } from '../ui/scale';
-import { popupPosition, panelPosition, type Rect, type Size } from './model';
+import { VIEWPORT_EDGE, useUiScale, layoutSize, layoutPoint, layoutRect } from '../ui/scale';
+import { editorPosition, popupPosition, panelPosition, type Rect, type Size } from './model';
+
 export function Floating({
   rect,
   size,
@@ -9,6 +10,7 @@ export function Floating({
   className = '',
   at,
   width = 300,
+  mode = 'default',
 }: {
   rect: Rect;
   size: Size;
@@ -16,6 +18,7 @@ export function Floating({
   className?: string;
   at?: Point;
   width?: number;
+  mode?: 'default' | 'editor';
 }) {
   const ref = useRef<HTMLDivElement>(null),
     [height, setHeight] = useState(0);
@@ -29,9 +32,12 @@ export function Floating({
   }, []);
   const zoom = useUiScale(),
     viewport = layoutSize(size, zoom);
+  const clampedWidth = Math.min(width, Math.max(120, viewport.width - VIEWPORT_EDGE * 2));
   const home = at
-    ? popupPosition(layoutPoint(at, zoom), viewport, Math.min(width, viewport.width - 24), height)
-    : panelPosition(layoutRect(rect, zoom), viewport, height);
+    ? popupPosition(layoutPoint(at, zoom), viewport, clampedWidth, height)
+    : mode === 'editor'
+      ? editorPosition(layoutRect(rect, zoom), viewport, clampedWidth, height)
+      : panelPosition(layoutRect(rect, zoom), viewport, height);
   return (
     <div className={'comment-stack ' + className} ref={ref} style={{ ...home, zoom }}>
       {children(home)}

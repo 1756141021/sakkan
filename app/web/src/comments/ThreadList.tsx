@@ -92,7 +92,8 @@ export function ThreadList({
   }, [close]);
   const zoom = useUiScale(),
     viewport = layoutSize(size, zoom);
-  const width = Math.min(280, viewport.width - 24);
+  const edge = 8;
+  const width = Math.min(280, Math.max(120, viewport.width - edge * 2));
   return (
     <div
       className="glass thread-list"
@@ -103,9 +104,9 @@ export function ThreadList({
       style={{
         width,
         zoom,
-        maxHeight: viewport.height - 24,
-        left: Math.min(at.x / zoom, viewport.width - width),
-        top: Math.min(at.y / zoom, viewport.height - height),
+        maxHeight: Math.max(80, viewport.height - edge * 2),
+        left: Math.max(edge, Math.min(at.x / zoom, viewport.width - edge - width)),
+        top: Math.max(edge, Math.min(at.y / zoom, viewport.height - edge - height)),
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

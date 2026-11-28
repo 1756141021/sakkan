@@ -58,16 +58,16 @@ export function AgentBadge({
         cornerRadius={10}
       />
       <Group x={t.w} scaleX={1 / scale} scaleY={1 / scale}>
-        <Rect x={-17} y={-9} width={25} height={18} fill={color} cornerRadius={9} />
+        <Rect x={-18} y={-10} width={27} height={20} fill={color} cornerRadius={10} />
         <Text
-          x={-17}
-          y={-9}
-          width={25}
-          height={18}
+          x={-18}
+          y={-10}
+          width={27}
+          height={20}
           text="新"
           align="center"
           verticalAlign="middle"
-          fontSize={11}
+          fontSize={12}
           fontStyle="bold"
           fontFamily={token('font-family')}
           fill={token('send-ink')}

@@ -29,14 +29,15 @@ async function settings(page: Page, tab?: string) {
   await button(page, '設定').click();
   if (tab) await button(page, tab).click();
 }
-async function scale(page: Page, tab: string, name: string, end: boolean) {
+async function scale(page: Page, tab: string, name: string, targetValue: number) {
   await settings(page, tab);
-  const slider = page.getByRole('slider', { name });
-  const target = await slider.getAttribute(end ? 'max' : 'min');
-  await slider.press(end ? 'End' : 'Home');
+  const input = page.getByRole('textbox', { name, exact: true });
+  await input.fill(String(targetValue));
+  await input.press('Enter');
   await page.waitForFunction(
-    (value) => document.querySelector('.settings-scale output')?.textContent === value,
-    target + '%',
+    ([label, value]) =>
+      document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.value === String(value),
+    [name, targetValue] as const,
   );
   await inViewport(page.locator('dialog'));
   await button(page, '關閉設定').click();
@@ -75,7 +76,7 @@ async function categories(page: Page) {
   await page.setViewportSize(viewport);
 }
 async function popups(page: Page, percent: number) {
-  await scale(page, '介面大小', '介面縮放', percent === 150);
+  await scale(page, '介面大小', '介面縮放', percent);
   const z = percent / 100;
   const x = 650,
     y = 386;
@@ -113,7 +114,7 @@ async function popups(page: Page, percent: number) {
 }
 async function bubbles(page: Page) {
   for (const percent of [70, 200]) {
-    await scale(page, '畫布', '氣泡大小', percent === 200);
+    await scale(page, '畫布', '氣泡大小', percent);
     const bubble = page.locator('.comment-bubble').first();
     const rect = await inViewport(bubble);
     expect(rect.height).toBeCloseTo((38 * percent) / 100, 0);

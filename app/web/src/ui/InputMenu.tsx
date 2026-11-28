@@ -76,19 +76,19 @@ function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowPro
         ) : (
           <span className="input-unset">沒有設定</span>
         )}
+        {!fixed && (
+          <button
+            type="button"
+            className="icon input-add"
+            title="加一個按法"
+            aria-label={`加一個按法：${name}`}
+            disabled={busy}
+            onClick={(e) => record(e.currentTarget)}
+          >
+            <Plus size={12} />
+          </button>
+        )}
       </div>
-      {!fixed && (
-        <button
-          type="button"
-          className="icon input-add"
-          title="加一個按法"
-          aria-label={`加一個按法：${name}`}
-          disabled={busy}
-          onClick={(e) => record(e.currentTarget)}
-        >
-          <Plus size={12} />
-        </button>
-      )}
     </div>
   );
 }

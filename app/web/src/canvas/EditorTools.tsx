@@ -47,7 +47,7 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
         label={t.locked ? '解除鎖定' : '鎖定'}
         onClick={() => run(() => update(scene, t, { locked: !t.locked }))}
       />
-      <IconButton icon={Crop} label="裁切" disabled />
+      {t.kind !== 'note' && <IconButton icon={Crop} label="裁切" disabled />}
       <ItemButton action="duplicate" scene={scene} t={t} />
       <FreezeButton id={scene.work.id} t={t} />
       <ItemButton action="delete" scene={scene} t={t} />

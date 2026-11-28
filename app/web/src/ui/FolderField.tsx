@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
+import { Folder } from 'lucide-react';
 import { checkFolder, pickFolder, type FolderKind, type FolderCheck } from '../api/folders';
 import './setup.css';
 
@@ -68,20 +69,23 @@ export function FolderField({ which, value, canPick, disabled, onChange, onCheck
       <label htmlFor={id}>{titles[which]}</label>
       <p id={id + '-help'}>{descriptions[which]}</p>
       <div className="folder-input">
-        <input
-          id={id}
-          value={value}
-          onChange={(e) => {
-            setEdited(true);
-            onChange(e.currentTarget.value);
-          }}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          placeholder="尚未設定"
-          aria-invalid={!!error}
-          aria-describedby={`${id}-help ${id}-error`}
-        />
+        <div className="folder-input-box">
+          <Folder size={14} aria-hidden="true" />
+          <input
+            id={id}
+            value={value}
+            onChange={(e) => {
+              setEdited(true);
+              onChange(e.currentTarget.value);
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={disabled}
+            placeholder="尚未設定"
+            aria-invalid={!!error}
+            aria-describedby={`${id}-help ${id}-error`}
+          />
+        </div>
         {canPick && (
           <button type="button" onClick={browse} disabled={disabled || picking}>
             瀏覽…

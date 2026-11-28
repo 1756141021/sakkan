@@ -26,7 +26,7 @@ export async function sendDraft(marks: Mark[], drawing: Drawing, media?: MediaSe
     toast(reason);
     return reason;
   }
-  useComments.setState({ sending: true, menu: false, modelMenu: false });
+  useComments.setState({ sending: true, menu: false, modelMenu: null });
   try {
     const modelSave = draft.target.sessionId && waitForModelSave(id, draft.target.sessionId);
     if (modelSave) await modelSave;

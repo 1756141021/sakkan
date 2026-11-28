@@ -3,11 +3,11 @@ import { useLayoutEffect, useRef } from 'react';
 import type { Point } from './geometry';
 import type { Size } from '../comments/model';
 const gap = 12;
-export function layerPosition(at: Point, size: Size, panel: Size, avoid: DOMRect[]) {
-  const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max));
+export function layerPosition(at: Point, size: Size, panel: Size, avoid: DOMRect[], edge = 8) {
+  const clamp = (v: number, max: number) => Math.max(edge, Math.min(v, Math.max(edge, max - edge)));
   const preferred = {
-    x: at.x + gap + panel.width <= size.width ? at.x + gap : at.x - panel.width - gap,
-    y: at.y + gap + panel.height <= size.height ? at.y + gap : at.y - panel.height - gap,
+    x: at.x + gap + panel.width <= size.width - edge ? at.x + gap : at.x - panel.width - gap,
+    y: at.y + gap + panel.height <= size.height - edge ? at.y + gap : at.y - panel.height - gap,
   };
   const xs = [
     preferred.x,
@@ -52,6 +52,7 @@ export function useLayerPosition(at: Point, size: Size) {
         size,
         { width: el.offsetWidth * zoom, height: el.offsetHeight * zoom },
         blocks.map((b) => b.getBoundingClientRect()),
+        8 * zoom,
       );
       el.style.left = x / zoom + 'px';
       el.style.top = y / zoom + 'px';

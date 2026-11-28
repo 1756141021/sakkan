@@ -6,6 +6,7 @@ import type { Agent, ThreadSummary } from '@sakkan/shared';
 import { useThread } from './useThread';
 import type { Scene, Tile, View } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
+import { ModelPicker } from './ModelPicker';
 import { SelectionMark } from './SelectionMark';
 import { MessageText } from './MessageText';
 import { Handoff } from './Handoff';
@@ -137,6 +138,16 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
           <ThreadStatus state={t.state} working_since={t.working_since} />
         </div>
         <div className="thread-reply">
+          <div className="thread-reply-model">
+            <ModelPicker
+              key={`${t.work_id}:${agent.id}:${t.session_id}`}
+              scene={scene}
+              target={{ agentId: agent.id, sessionId: t.session_id }}
+              menuId={`thread:${t.id}`}
+              disabled={session?.writer_mode === 'attached'}
+              disabledTitle="正在終端使用中，回到畫布後才能換"
+            />
+          </div>
           <CommentInput
             value={reply?.text ?? ''}
             onChange={(text) => setReplyText(t, text)}

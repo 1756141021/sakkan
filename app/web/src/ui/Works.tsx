@@ -145,13 +145,15 @@ export function Works() {
           editing={editing?.place === 'row' ? editing.id : null}
           {...{ close, choose, finish }}
           menuOpen={!!menu}
-          context={(w, e) =>
+          context={(w, e) => {
+            const vw = (document.documentElement.clientWidth || innerWidth) / zoom;
+            const vh = (document.documentElement.clientHeight || innerHeight) / zoom;
             setMenu({
               w,
-              x: Math.max(0, Math.min(innerWidth / zoom - 182, e.clientX / zoom)),
-              y: Math.max(0, Math.min(innerHeight / zoom - 112, e.clientY / zoom)),
-            })
-          }
+              x: Math.max(8, Math.min(vw - 8 - 174, e.clientX / zoom)),
+              y: Math.max(8, Math.min(vh - 8 - 110, e.clientY / zoom)),
+            });
+          }}
         />
       )}
       {menu && (

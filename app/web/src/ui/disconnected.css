@@ -11,9 +11,9 @@
   background: #c9373c;
   color: var(--white);
   text-align: center;
-  font-size: 15px;
+  font-size: 16px;
 }
 .disconnected-banner span {
-  font-size: 12px;
+  font-size: 13px;
   opacity: 0.85;
 }

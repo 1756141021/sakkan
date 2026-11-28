@@ -33,8 +33,8 @@ it('opens picker at release with selection; Escape discards both; no agents stil
   expect(get()).toMatchObject({ picking: true, draft: { marks: [mark], release } });
   expect(popupPosition(release, { width: 800, height: 600 }, 220, 100)).toEqual({ left: 78, top: 134, width: 220 });
   expect(popupPosition({ x: 790, y: 599 }, { width: 800, height: 600 }, 300, 130)).toEqual({
-    left: 500,
-    top: 470,
+    left: 492,
+    top: 462,
     width: 300,
   });
   escapeComments();

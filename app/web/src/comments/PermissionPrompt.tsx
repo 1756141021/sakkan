@@ -30,17 +30,18 @@ export function permissionPosition(
   height: number,
   threadOpen: boolean,
 ): Point & { width: number } {
-  const width = Math.min(340, size.width - 24);
+  const margin = 12;
+  const width = Math.min(340, Math.max(160, size.width - margin * 2));
   const thread = panelPosition(bubble, size, 0);
   const leftCandidate = bubble.x - width - 10;
   const rightCandidate = bubble.x + bubble.w + 10;
   const preferred = threadOpen ? (thread.left > bubble.x ? leftCandidate : rightCandidate) : rightCandidate;
   const alternative = preferred === rightCandidate ? leftCandidate : rightCandidate;
-  const fits = (left: number) => left >= 12 && left + width <= size.width - 12;
+  const fits = (left: number) => left >= margin && left + width <= size.width - margin;
   const left = fits(preferred) ? preferred : fits(alternative) ? alternative : preferred;
   return {
-    x: Math.max(12, Math.min(size.width - width - 12, left)),
-    y: Math.max(12, Math.min(size.height - height - 12, bubble.y + (bubble.h - height) / 2)),
+    x: Math.max(margin, Math.min(size.width - width - margin, left)),
+    y: Math.max(margin, Math.min(size.height - height - margin, bubble.y + (bubble.h - height) / 2)),
     width,
   };
 }

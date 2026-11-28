@@ -18,7 +18,7 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
-    const composerSelector = '.composer,.model-menu';
+    const composerSelector = '.composer,.model-menu,.model-effort-menu';
     const down = (e: PointerEvent) => {
       if (!e.isPrimary) return;
       cancel();
@@ -29,7 +29,9 @@ export function useOutsideComments() {
       const drag = onSurface ? pointerBinding(e, 'blank', 'drag') : null;
       if (drag?.binding.hold && isPan(drag.id)) return;
       const threadSelector =
-        click === 'primary' ? '.thread-card,.comment-bubble,.permission-card' : '.thread-card,.permission-card';
+        click === 'primary'
+          ? '.thread-card,.comment-bubble,.permission-card,.model-menu,.model-effort-menu'
+          : '.thread-card,.permission-card,.model-menu,.model-effort-menu';
       start = {
         track: trackPointer(e),
         longPress: isArea(drag?.id ?? null),
@@ -47,8 +49,13 @@ export function useOutsideComments() {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const s = useComments.getState();
       if (composer && s.draft && !s.picking && !s.hidden && !inside(el, composerSelector))
-        useComments.setState({ hidden: true, menu: false, modelMenu: false });
-      if (thread && s.threadId && !inside(el, threadSelector)) useComments.setState({ threadId: null, detail: null });
+        useComments.setState({ hidden: true, menu: false, modelMenu: null });
+      if (thread && s.threadId && !inside(el, threadSelector))
+        useComments.setState({
+          threadId: null,
+          detail: null,
+          ...(s.modelMenu === `thread:${s.threadId}` ? { modelMenu: null } : {}),
+        });
     };
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };

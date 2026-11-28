@@ -8,7 +8,7 @@ import { useCanvasMovement } from './useCanvasMovement';
 import { itemTree } from './groupGeometry';
 import { useAgentView } from '../api/agentView';
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { useNotePreview } from './NoteFontSlider';
+import { useNotePreview } from './NoteFontField';
 import type { NoteMeasure, NoteMeasurements } from './noteLayout';
 import { MediaContext, MediaSession } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';

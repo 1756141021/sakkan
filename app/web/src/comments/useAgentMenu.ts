@@ -84,7 +84,7 @@ export function useAgentMenu(scene: Scene, context: boolean) {
   const toggle = () => {
     if (useComments.getState().sending) return;
     setBranch(null);
-    useComments.setState({ menu: !menu, modelMenu: false });
+    useComments.setState({ menu: !menu, modelMenu: null });
   };
   return { menu, branch, setBranch, left, busy, ref, main, rows, choose, create, toggle, position };
 }

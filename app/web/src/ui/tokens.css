@@ -22,7 +22,7 @@
   --bubble-line: rgba(255, 255, 255, 0.12);
   --bubble-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   --send-ink: #16171a;
-  --size-input: 15px;
+  --size-input: 16px;
   --danger: #ff4d4f;
   --warn: #ffb547;
   --warn-fill: rgba(255, 181, 71, 0.14);
@@ -36,7 +36,7 @@
   --radius-menu: 12px;
   --radius-pill: 999px;
   --font-family: 'Noto Sans TC', sans-serif;
-  --font-size-small: 12px;
+  --font-size-small: 13px;
   --hover: rgba(255, 255, 255, 0.06);
   --hover-strong: rgba(255, 255, 255, 0.1);
   --line-bright: rgba(255, 255, 255, 0.18);
@@ -46,9 +46,9 @@
   --yellow: #ffd64a;
   --shadow-ink: #000;
   --placeholder: #1b2234;
-  --size-xs: 11px;
-  --size-body: 13px;
-  --size-md: 14px;
+  --size-xs: 12px;
+  --size-body: 14px;
+  --size-md: 15px;
   --radius-control: 8px;
   --radius-tile: 10px;
   --radius-thumb: 6px;

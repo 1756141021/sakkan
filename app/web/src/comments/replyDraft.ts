@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { ulid } from 'ulid';
 import type { ThreadSummary } from '@sakkan/shared';
 import { postMessage } from '../api/discussion';
+import { waitForModelSave } from './modelChoice';
 import { remainingText } from './model';
 
 type Reply = { text: string; busy: boolean; pending?: { key: string; text: string } };
@@ -23,6 +24,7 @@ export async function sendReply(t: ThreadSummary) {
   const pending = current.pending ?? { key: ulid(), text: current.text };
   update(id, { busy: true, pending });
   try {
+    await waitForModelSave(t.work_id, t.session_id)?.catch(() => undefined);
     await postMessage(t.work_id, {
       client_key: pending.key,
       text: pending.text,
