@@ -1,6 +1,7 @@
 // Mock 只用來展示畫面；交易、去重、權限／鎖定、交接和截圖失敗等行為以正式伺服器測試驗收。
 import {
   BUILTIN_AGENT_KINDS,
+  DEFAULT_DISPLAY_SETTINGS,
   mergeSettings,
   titleOf,
   intersection,
@@ -34,7 +35,7 @@ const items = new Map<string, Item>(),
 const seq = new Map<string, number>(),
   subscribers = new Map<string, Set<(e: CanvasEvent) => void>>(),
   workSubscribers = new Set<(event: { type: 'work.summary'; payload: (typeof works)[number] }) => void>();
-let settings: ResponseOf<'getSettings'> = { new_mark: 'click' };
+let settings: ResponseOf<'getSettings'> = { new_mark: 'click', ...DEFAULT_DISPLAY_SETTINGS };
 const working = new Map<string, Set<string>>();
 const history = new MockHistory(
   items,

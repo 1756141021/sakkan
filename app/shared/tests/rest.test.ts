@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { rest, type Endpoint, type RequestOf, type ResponseOf } from '../index.js';
+import { DEFAULT_DISPLAY_SETTINGS, rest, type Endpoint, type RequestOf, type ResponseOf } from '../index.js';
 import * as f from './fixtures.js';
 
 const params = { id: f.id };
@@ -45,8 +45,18 @@ const examples: Examples = {
   ],
   archiveLayer: [{ params: { ...params, layer_id: f.id } }, byId, f.layer, {}],
   composeLayers: [byItem, byId, f.version, {}],
-  getSettings: [{}, badId, { new_mark: 'click', debug: true }, { new_mark: 'click', debug: false }],
-  patchSettings: [{ body: { new_mark: 'seen' } }, { body: { new_mark: 'x' } }, { new_mark: 'seen' }, {}],
+  getSettings: [
+    {},
+    badId,
+    { new_mark: 'click', debug: true, ...DEFAULT_DISPLAY_SETTINGS },
+    { new_mark: 'click', debug: false },
+  ],
+  patchSettings: [
+    { body: { new_mark: 'seen' } },
+    { body: { new_mark: 'x' } },
+    { new_mark: 'seen', ...DEFAULT_DISPLAY_SETTINGS },
+    {},
+  ],
   putPresence: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
   markSeen: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
   listHistory: [{ params, query: { before: f.id, limit: '50' } }, { params, query: { limit: '-1' } }, [], {}],

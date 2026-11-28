@@ -10,6 +10,11 @@ export const IMAGE_BACKGROUND = {
   brightness: { min: 0.2, max: 1, initial: 0.45 },
   blur: { min: 0, max: 24, initial: 0 },
 } as const;
+export const DEFAULT_DISPLAY_SETTINGS = {
+  ui_scale: 100,
+  bubble_scale: 100,
+  placement: { side: 'left', gap: 24, offset: { x: 24, y: 0 } },
+} as const;
 export const PERMISSIONS = ['view', 'edit', 'full'] as const;
 export const AGENT_INFO = {
   'claude-code': { name: 'Claude Code', avatar: 'C', color: '#f5c27a', canHandoff: true },

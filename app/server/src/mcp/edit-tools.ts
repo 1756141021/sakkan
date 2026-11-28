@@ -8,8 +8,8 @@ import {
   cspDomainsSchema,
   messageTextSchema,
 } from '@sakkan/shared';
-import { addNote } from '../db/annotations.js';
-import { placeItem, patchItem, addVersion, archiveItem } from '../db/canvas.js';
+import { addNote, defaultAgentNoteWidth } from '../db/annotations.js';
+import { placeItem, placedMediaSize, patchItem, addVersion, archiveItem } from '../db/canvas.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';
 import { authorize } from '../db/permissions.js';
 import { liveItem } from '../db/item-writes.js';
@@ -39,7 +39,7 @@ function commentPlacement(
   h: WorkHandle,
   point: ReturnType<CommentPoint>,
   coords: { x?: number; y?: number },
-  width: number,
+  size: { w: number; h: number },
 ) {
   const { x, y } = coords;
   if (!point) return {};
@@ -47,8 +47,32 @@ function commentPlacement(
   const copiedPoint =
     x !== undefined && y !== undefined && Math.abs(x - point.x) <= 0.5 && Math.abs(y - point.y) <= 0.5;
   if (!omitted && !copiedPoint) return {};
-  const { placement } = getSettings(directPath(h.root, settingsName));
-  return { x: point.x - (placement === 'right' ? 0 : placement === 'below' ? width / 2 : width), y: point.y };
+  const {
+    placement: { side, gap, offset },
+  } = getSettings(directPath(h.root, settingsName));
+  if (side === 'custom') return { x: point.x + offset.x, y: point.y + offset.y };
+  return {
+    x: point.x + (side.endsWith('left') ? -gap - size.w : side.endsWith('right') ? gap : -size.w / 2),
+    y: point.y + (side.startsWith('top') ? -gap - size.h : side.startsWith('bottom') ? gap : 0),
+  };
+}
+
+// Match the browser's agent note box: 34px + 10px horizontal insets, 6px vertical padding,
+// 16/12 line height and at most eight lines. Glyph advances approximate plain-text wrapping.
+function estimatedNoteSize(text: string, w = defaultAgentNoteWidth, font = 12) {
+  const innerWidth = Math.max(1, w - 44);
+  let lines = 1,
+    used = 0;
+  for (const glyph of text.trimEnd().replace(/\r\n?/g, '\n')) {
+    const advance = glyph.codePointAt(0)! <= 0xff ? 0.55 * font : font;
+    if (glyph === '\n' || (used > 0 && used + advance > innerWidth)) {
+      lines++;
+      used = 0;
+      if (lines === 8) break;
+    }
+    if (glyph !== '\n') used += advance;
+  }
+  return { w, h: 12 + (lines * font * 16) / 12 };
 }
 
 function checkVersionTarget(h: WorkHandle, itemId: string, parentId?: string) {
@@ -80,7 +104,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
           const w = imported.file.mime === 'text/html' ? imported.width : options.w;
           return placeItem(h, actor, imported.file, {
             ...options,
-            ...commentPlacement(h, commentPoint(), options, w ?? design.width),
+            ...commentPlacement(h, commentPoint(), options, placedMediaSize(design, w)),
             title: options.title ?? imported.originalName,
             w,
             design,
@@ -95,7 +119,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   );
   tool(
     'update_item',
-    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item. A group can be moved, but its members determine its size and angle. Notes accept font_size (integer, 10–48 px). For agent notes, w (at least 80 px) sets the wrapping width; h (at least 32 px) fixes the height and clips overflow. Changing only w preserves automatic height or the existing fixed height.' +
+    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item. A group can be moved, but its members determine its size and angle. Notes accept font_size (integer, 6–400 px). For agent notes, w (at least 80 px) sets the wrapping width; h (at least 32 px) fixes the height and clips overflow. Changing only w preserves automatic height or the existing fixed height.' +
       protectedEdit,
     {
       item_id: id,
@@ -200,7 +224,7 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint)
   );
   tool(
     'add_note',
-    'Place a Markdown note at optional world x,y. Optional w sets its wrapping width (at least 80 px; default 220 px). Height follows the content up to eight lines. Optional font_size sets the text size in pixels (integer, 10–48; default 12). Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With no target and a prompt containing place_here, omit x and y to place the note beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
+    'Place a Markdown note at optional world x,y. Optional w sets its wrapping width (at least 80 px; default 220 px). Height follows the content up to eight lines. Optional font_size sets the text size (integer, 6–400 px); the default is 12 px. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With no target and a prompt containing place_here, omit x and y to place the note beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
     {
       text: messageTextSchema,
       ...position,
@@ -213,7 +237,8 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint)
       result(
         addNote(h, actor, {
           ...input,
-          ...(!input.item_id && commentPlacement(h, commentPoint(), input, input.w ?? 220)),
+          ...(!input.item_id &&
+            commentPlacement(h, commentPoint(), input, estimatedNoteSize(input.text, input.w, input.font_size))),
         }),
       ),
   );

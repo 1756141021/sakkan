@@ -1,5 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import { AGENT_COLORS, rest, type CanvasEvent, type Endpoint, type RequestOf, type ResponseOf } from '@sakkan/shared';
+import {
+  AGENT_COLORS,
+  DEFAULT_DISPLAY_SETTINGS,
+  rest,
+  type CanvasEvent,
+  type Endpoint,
+  type RequestOf,
+  type ResponseOf,
+} from '@sakkan/shared';
 import { arrangeDrawing } from '../src/canvas/pen/drawing';
 it('agent fixture: settings, seen, capture filtering, per-step history, 409 and status events match REST', async () => {
   vi.stubGlobal('location', { search: '?fixture=agent' });
@@ -21,9 +29,9 @@ it('agent fixture: settings, seen, capture filtering, per-step history, 409 and 
     expect(before.strokes.get(image.id)?.[0].data).toMatchObject({ color: AGENT_COLORS['claude-code'], width: 2 });
     expect(after.tiles).toEqual([image]);
     expect(after.strokes.size).toBe(0);
-    expect(await call('getSettings', {})).toEqual({ new_mark: 'click' });
+    expect(await call('getSettings', {})).toEqual({ new_mark: 'click', ...DEFAULT_DISPLAY_SETTINGS });
     await call('patchSettings', { body: { new_mark: 'seen' } });
-    expect(await call('getSettings', {})).toEqual({ new_mark: 'seen' });
+    expect(await call('getSettings', {})).toEqual({ new_mark: 'seen', ...DEFAULT_DISPLAY_SETTINGS });
     expect(image.new_by).toBeTruthy();
     await call('markSeen', { params, body: { item_ids: [image.id] } });
     expect(events.at(-1)).toMatchObject({ type: 'item.updated', payload: { new_by: null } });

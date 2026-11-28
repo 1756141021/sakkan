@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_DISPLAY_SETTINGS } from '../constants.js';
 import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
@@ -42,17 +43,41 @@ const itemIds = idRequest.extend({ body: z.strictObject({ item_ids: z.array(id) 
 const historyPath = '/api/works/:id/history' as const;
 const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend({ history_id: id }) });
 const snap = z.strictObject({ guides: z.boolean(), grid: z.boolean() });
-const settings = z.strictObject({
+function integerSetting(label: string, min: number, max: number) {
+  const error = `${label}須為 ${min}～${max} 的整數`;
+  return z.int({ error }).min(min, error).max(max, error);
+}
+const coordinate = integerSetting('自訂偏移', -10000, 10000);
+const offset = z.strictObject({ x: coordinate, y: coordinate });
+const placement = z.strictObject({
+  side: z.enum(['top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right', 'custom'], {
+    error: '請選擇八個方位之一或自訂位置',
+  }),
+  gap: integerSetting('距離', 0, 2000),
+  offset,
+});
+const settingFields = z.strictObject({
   new_mark: z.enum(['click', 'seen']),
-  bubble_scale: z.int().min(70).max(200).multipleOf(10).optional(),
-  ui_scale: z.int().min(80).max(150).multipleOf(10).optional(),
-  placement: z.enum(['left', 'right', 'below']).optional(),
+  bubble_scale: integerSetting('氣泡大小', 50, 400),
+  ui_scale: integerSetting('介面縮放', 50, 400),
+  placement,
   inputs: inputOverridesSchema.optional(),
   snap: snap.optional(),
 });
-const settingsPatch = settings
+const settings = settingFields.extend({
+  bubble_scale: settingFields.shape.bubble_scale.default(DEFAULT_DISPLAY_SETTINGS.bubble_scale),
+  ui_scale: settingFields.shape.ui_scale.default(DEFAULT_DISPLAY_SETTINGS.ui_scale),
+  placement: placement.default(DEFAULT_DISPLAY_SETTINGS.placement),
+});
+const hasChanges = (patch: object) => Object.values(patch).some((value) => value !== undefined);
+const settingsPatch = settingFields
   .partial()
   .extend({
+    placement: placement
+      .partial()
+      .extend({ offset: offset.partial().refine(hasChanges).optional() })
+      .refine(hasChanges)
+      .optional(),
     snap: snap
       .partial()
       .refine((part) => part.guides !== undefined || part.grid !== undefined)
@@ -60,14 +85,19 @@ const settingsPatch = settings
     // An empty array unbinds an action; null restores its defaults. Omitted IDs are untouched.
     inputs: z.record(z.string(), inputOverridesSchema.valueType.nullable()).optional(),
   })
-  .refine((patch) => Object.values(patch).some((value) => value !== undefined));
+  .refine(hasChanges);
 export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {
-  const { snap, inputs: inputPatch, ...fields } = patch;
+  const { placement, snap, inputs: inputPatch, ...fields } = patch;
   const next = { ...current };
   if (fields.new_mark !== undefined) next.new_mark = fields.new_mark;
   if (fields.bubble_scale !== undefined) next.bubble_scale = fields.bubble_scale;
   if (fields.ui_scale !== undefined) next.ui_scale = fields.ui_scale;
-  if (fields.placement !== undefined) next.placement = fields.placement;
+  if (placement)
+    next.placement = {
+      ...current.placement,
+      ...placement,
+      offset: { ...current.placement.offset, ...placement.offset },
+    };
   if (snap) next.snap = { guides: true, grid: false, ...current.snap, ...snap };
   if (inputPatch) {
     const inputs = new Map(Object.entries(current.inputs ?? {}));

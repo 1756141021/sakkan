@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { inputBindingSchema, inputOverridesSchema, rest } from '../index.js';
+import { DEFAULT_DISPLAY_SETTINGS, inputBindingSchema, inputOverridesSchema, rest } from '../index.js';
 
 const mods = { ctrl: false, shift: false, alt: false, meta: false };
 it('validates key, mouse and wheel bindings without discarding an unknown action ID or an empty override', () => {
@@ -13,7 +13,10 @@ it('validates key, mouse and wheel bindings without discarding an unknown action
   };
   expect(inputOverridesSchema.parse(inputs)).toEqual(inputs);
   expect(rest.patchSettings.request.parse({ body: { inputs } })).toEqual({ body: { inputs } });
-  expect(rest.getSettings.response.parse({ new_mark: 'click' })).toEqual({ new_mark: 'click' });
+  expect(rest.getSettings.response.parse({ new_mark: 'click' })).toEqual({
+    new_mark: 'click',
+    ...DEFAULT_DISPLAY_SETTINGS,
+  });
 });
 
 it('rejects malformed input binding shapes and an empty settings PATCH', () => {

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { expect } from 'vitest';
-import { rest } from '@sakkan/shared';
+import { DEFAULT_DISPLAY_SETTINGS, rest } from '@sakkan/shared';
 import { test } from './fixture.js';
 import { png } from './discussion-fixture.js';
 import { mp4 } from './video-fixture.js';
@@ -82,6 +82,7 @@ test('185/198: concurrent PATCHes merge only named switches and input IDs, prese
     save({ inputs: { duplicate: null, download: [key] }, snap: { guides: false } }),
   ]);
   const saved = {
+    ...DEFAULT_DISPLAY_SETTINGS,
     new_mark: 'click',
     inputs: { future: [key], undo: [], download: [key] },
     snap: { guides: false, grid: true },

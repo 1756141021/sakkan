@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ToggleLeft, ToggleRight } from 'lucide-react';
-import { useAgentView, saveMode, useDisplay, saveDisplay, type DisplaySettings } from '../api/agentView';
+import { useAgentView, saveMode, useDisplay, saveDisplay } from '../api/agentView';
 import { toggleSnap } from '../api/snapSettings';
 import { useSnapSettings } from '../api/snapState';
 import { run } from '../api/workspace';
@@ -38,7 +38,7 @@ export function ScaleSetting({ field }: { field: 'ui_scale' | 'bubble_scale' }) 
     </Field>
   );
 }
-const sides = { left: '左側', right: '右側', below: '下方' } as const;
+const sides = { left: '左側', right: '右側', bottom: '下方' } as const;
 export function CanvasSettings() {
   const placement = useDisplay((s) => s.placement),
     snap = useSnapSettings();
@@ -47,11 +47,11 @@ export function CanvasSettings() {
       <ScaleSetting field="bubble_scale" />
       <Field name="新產出的位置" help="agent 沒有指定座標時，新產出相對於留言的位置。">
         <div className="placement-choices">
-          {(Object.keys(sides) as DisplaySettings['placement'][]).map((side) => (
+          {(Object.keys(sides) as (keyof typeof sides)[]).map((side) => (
             <button
               key={side}
-              aria-pressed={placement === side}
-              onClick={() => run(() => saveDisplay({ placement: side }))}
+              aria-pressed={placement.side === side}
+              onClick={() => run(() => saveDisplay({ placement: { side } }))}
             >
               <svg width="60" height="29" viewBox="0 0 60 29" aria-hidden="true">
                 <rect x={side === 'left' ? 4 : side === 'right' ? 30 : 17} y="7" width="26" height="17" rx="3" />

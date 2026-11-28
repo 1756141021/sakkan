@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Actor, Agent, ResponseOf } from '@sakkan/shared';
+import { DEFAULT_DISPLAY_SETTINGS, type Actor, type Agent, type RequestOf, type ResponseOf } from '@sakkan/shared';
 import { api } from './client';
 import { setDebugReports } from '../debugReport';
 
@@ -18,14 +18,13 @@ export const useAgentView = create(() => ({
   conflict: null as { work: string; step: string } | null,
   hiddenWork: null as string | null,
 }));
-export type DisplaySettings = Required<Pick<ResponseOf<'getSettings'>, 'ui_scale' | 'bubble_scale' | 'placement'>>;
-const displayDefaults: DisplaySettings = { ui_scale: 100, bubble_scale: 100, placement: 'left' };
-export const useDisplay = create<DisplaySettings>(() => displayDefaults);
+export type DisplaySettings = Pick<ResponseOf<'getSettings'>, 'ui_scale' | 'bubble_scale' | 'placement'>;
+export const useDisplay = create<DisplaySettings>(() => DEFAULT_DISPLAY_SETTINGS);
 let displayRevision = 0;
-function applyDisplay({ ui_scale = 100, bubble_scale = 100, placement = 'left' }: ResponseOf<'getSettings'>) {
+function applyDisplay({ ui_scale, bubble_scale, placement }: ResponseOf<'getSettings'>) {
   useDisplay.setState({ ui_scale, bubble_scale, placement });
 }
-export async function saveDisplay(patch: Partial<DisplaySettings>) {
+export async function saveDisplay(patch: Pick<RequestOf<'patchSettings'>['body'], keyof DisplaySettings>) {
   const saved = await api('patchSettings', { body: patch });
   ++displayRevision;
   applyDisplay(saved);

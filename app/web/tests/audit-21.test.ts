@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mergeSettings, type InputOverrides, type RequestOf, type ResponseOf } from '@sakkan/shared';
+import {
+  DEFAULT_DISPLAY_SETTINGS,
+  mergeSettings,
+  type InputOverrides,
+  type RequestOf,
+  type ResponseOf,
+} from '@sakkan/shared';
 import { item, version, work } from '../src/api/fixtures';
 
 const id = '0'.repeat(26);
@@ -78,6 +84,7 @@ it('186: PATCH requests wait for the previous response to be applied; stale read
 it('198: each tab sends only changed/removed actions from its own edit baseline, even with another settings response pending', async () => {
   const savedBinding = { type: 'key' as const, key: 'KeyJ', shift: false, ctrl: true, meta: false, alt: false };
   let settings: ResponseOf<'patchSettings'> = {
+    ...DEFAULT_DISPLAY_SETTINGS,
     new_mark: 'click',
     inputs: { future: [savedBinding], download: [savedBinding], undo: [] },
   };

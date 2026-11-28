@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterEach, expect, test as base, vi } from 'vitest';
 import type { InjectOptions } from 'fastify';
-import { rest, type RequestOf } from '@sakkan/shared';
+import { DEFAULT_DISPLAY_SETTINGS, rest, type RequestOf } from '@sakkan/shared';
 import { chromium } from 'playwright-core';
 import { DebugLog } from '../src/debug-log.js';
 import { adapters } from '../src/agents/registry.js';
@@ -141,7 +141,10 @@ async function discussion(f: Awaited<ReturnType<typeof fixture>>, kind: 'pi' | '
 test('without --debug ordinary output is unchanged and no logs directory or browser reports', async ({ dir }) => {
   const f = await fixture(dir, false);
   try {
-    expect((await f.inject({ url: '/api/settings' })).json()).toEqual({ new_mark: 'click' });
+    expect((await f.inject({ url: '/api/settings' })).json()).toEqual({
+      new_mark: 'click',
+      ...DEFAULT_DISPLAY_SETTINGS,
+    });
     expect((await f.inject(report)).statusCode).toBe(404);
     expect(f.log).not.toHaveBeenCalled();
     await expect(readdir(f.logs)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -200,7 +203,11 @@ test('網頁錯誤 and 錯誤 share redaction, preserve stacks and truncate a li
     const bearer = 'synthetic-authorization-for-debug-test';
     const mcpToken = 'synthetic-named-mcp-token';
     sensitive = `${f.token} ${f.cookie} ${code}\nCookie: "another=initial"; extra=${additionalCookie}\nAuthorization: Bearer ${bearer}\nSAKKAN_MCP_TOKEN="${mcpToken}"`;
-    expect((await f.inject({ url: '/api/settings' })).json()).toEqual({ new_mark: 'click', debug: true });
+    expect((await f.inject({ url: '/api/settings' })).json()).toEqual({
+      new_mark: 'click',
+      debug: true,
+      ...DEFAULT_DISPLAY_SETTINGS,
+    });
     expect(
       (await f.inject({ ...report, headers: { cookie: '', authorization: `Bearer ${f.token}` } })).statusCode,
     ).toBe(401);

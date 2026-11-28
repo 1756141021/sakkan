@@ -177,6 +177,9 @@ export function addVersion(h: WorkHandle, actor: Actor, id: string, fields: Vers
     return { ...target, item, version };
   });
 }
+export function placedMediaSize(design: { width: number; height: number }, w = design.width) {
+  return { w, h: (design.height * w) / design.width };
+}
 export function placeItem(
   h: WorkHandle,
   actor: Actor,
@@ -213,9 +216,8 @@ export function placeItem(
         : undefined;
     if (sourceKind && (sourceKind === 'image' || file.mime !== 'image/png')) fail(400, '定格需要媒體來源和 PNG 圖片');
     if (options.at_sec !== undefined && sourceKind !== 'video') fail(400, '只有影片定格能指定時間');
-    const design = original ? file : (options.design ?? file),
-      w = original?.w ?? options.w ?? design.width,
-      height = (design.height * w) / design.width;
+    const design = original ? file : (options.design ?? file);
+    const { w, h: height } = placedMediaSize(design, original?.w ?? options.w);
     const topRight = options.x === undefined && options.y === undefined ? options.topRight : undefined;
     const y = original?.y ?? options.y ?? topRight?.y ?? 0,
       x = original

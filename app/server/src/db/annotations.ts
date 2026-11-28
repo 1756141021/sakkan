@@ -41,6 +41,7 @@ export function addMarks(h: WorkHandle, actor: Actor, id: string, inputs: MarkIn
     return { item, strokes };
   });
 }
+export const defaultAgentNoteWidth = 220;
 export function addNote(
   h: WorkHandle,
   actor: Actor,
@@ -61,7 +62,7 @@ export function addNote(
     const strokes = input.marks?.length ? marks(s, target ?? fail(400, '標記需要圖片、影片或網頁'), input.marks) : [];
     const box = target && bounds(target);
     if (input.w !== undefined && input.w < noteLimits.minWidth) fail(400, '備註寬度太小');
-    const size = { w: input.w ?? 220, h: 80 };
+    const size = { w: input.w ?? defaultAgentNoteWidth, h: 80 };
     const topRight = !target && input.x === undefined && input.y === undefined ? input.topRight : undefined;
     const visible =
       !target && !topRight && input.x === undefined && input.y === undefined ? visibleNotePosition(h, size) : undefined;

@@ -23,8 +23,9 @@ export function register<K extends Endpoint>(
       if (name === 'events' && req.headers['last-event-id'] !== undefined)
         fields.headers = { 'last-event-id': req.headers['last-event-id'] };
       if (name === 'getBlob' && req.headers.range !== undefined) fields.headers = { range: req.headers.range };
-      const input = contract.request.safeParse(fields);
-      if (!input.success) fail(400, '請求欄位或格式無效');
+      const invalid = '請求欄位或格式無效';
+      const input = contract.request.safeParse(fields, { error: () => invalid });
+      if (!input.success) fail(400, name === 'patchSettings' ? (input.error.issues[0]?.message ?? invalid) : invalid);
       const value = await handler(input.data as Input<K>, reply);
       if (reply.sent) return;
       return contract.response.parse(value);
