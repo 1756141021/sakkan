@@ -4,11 +4,12 @@ import { Settings, X } from 'lucide-react';
 import { useStore } from 'zustand';
 import { restarting } from '../api/connection';
 import { FolderSettings } from './FolderSettings';
+import { ProfileSettings } from './ProfileSettings';
 import { CanvasSettings, MarkSetting, ScaleSetting } from './DisplaySettings';
 import { InputPanel } from './InputMenu';
 import './settings.css';
 
-const categories = ['資料夾', '畫布', '介面大小', '「新」字', '快捷鍵和滑鼠'] as const;
+const categories = ['資料夾', '名稱與頭像', '畫布', '介面大小', '「新」字', '快捷鍵和滑鼠'] as const;
 function SettingsWindow({ dismiss }: { dismiss: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null),
     area = useRef<HTMLDivElement>(null);
@@ -67,6 +68,8 @@ function SettingsWindow({ dismiss }: { dismiss: () => void }) {
             <h2>{category}</h2>
             {category === '資料夾' ? (
               <FolderSettings />
+            ) : category === '名稱與頭像' ? (
+              <ProfileSettings />
             ) : category === '畫布' ? (
               <CanvasSettings />
             ) : category === '介面大小' ? (

@@ -16,6 +16,8 @@ it('validates key, mouse and wheel bindings without discarding an unknown action
   expect(rest.getSettings.response.parse({ new_mark: 'click' })).toEqual({
     new_mark: 'click',
     ...DEFAULT_DISPLAY_SETTINGS,
+    user_name: 'User',
+    avatars: {},
   });
 });
 

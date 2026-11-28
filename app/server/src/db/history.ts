@@ -10,7 +10,9 @@ import {
   type RequestOf,
 } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
-import { fail } from '../works/paths.js';
+import { directPath, fail } from '../works/paths.js';
+import { getSettings } from '../works/settings.js';
+import { settingsName } from '../works/storage-migration.js';
 import { mutation, latest, type Notify } from './events.js';
 import { getItem, insert, now, update } from './records.js';
 import { authorize, type Action } from './permissions.js';
@@ -215,7 +217,9 @@ function checkConflict(h: WorkHandle, step: HistoryStep) {
   if (!later) return;
   const [prefix, id, ...name] = String(later.actor).split(':');
   const agent =
-    prefix === 'user' ? '妹妹' : String(h.db.prepare('SELECT name FROM agents WHERE id=?').get(id!)?.name ?? 'agent');
+    prefix === 'user'
+      ? getSettings(directPath(h.root, settingsName)).user_name
+      : String(h.db.prepare('SELECT name FROM agents WHERE id=?').get(id!)?.name ?? 'agent');
   const who = name.length ? `${agent}（${name.join(':')}）` : agent;
   const reason = `這一步之後 ${who} 改過「${titleOf(getItem(h.db, h.id, String(later.item)))}」，請先復原那一步`;
   throw Object.assign(new Error(reason), {

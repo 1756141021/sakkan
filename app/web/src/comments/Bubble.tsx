@@ -25,16 +25,17 @@ const BubbleFaces = memo(function BubbleFaces({
   agent: Agent;
   attached: boolean;
 }) {
+  const paired = t.state === 'replied' || t.state === 'asking';
   return (
     <>
-      <Avatar />
+      <Avatar agent={paired ? undefined : agent} />
       {t.state === 'working' && <span className="spinner" />}
       {(attached || t.state === 'waiting') && (
         <span className="clock">
           {attached ? <SquareTerminal size={10} aria-label="正在終端使用中" /> : <Clock size={8} />}
         </span>
       )}
-      {(t.state === 'replied' || t.state === 'asking') && (
+      {paired && (
         <span className="bubble-agent-face">
           <Avatar agent={agent} />
           {t.state === 'asking' && <b className="permission-mark">!</b>}

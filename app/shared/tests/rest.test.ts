@@ -11,6 +11,9 @@ const revision = { item_id: f.item.id, rev: f.item.rev };
 const byThread = { params: { ...params, thread_id: f.thread.id } };
 const nextVersion = { ...f.version, id: f.lineage.source_version_id, num: 2 };
 const badId = { params: { id: '1' } };
+const profile = { user_name: 'User', avatars: {}, ...DEFAULT_DISPLAY_SETTINGS };
+const avatarParams = { target: 'user' } as const;
+const avatarSettings = { ...profile, new_mark: 'click', avatars: { user: 'user-01.png' } } as const;
 const bytes = new Uint8Array([137, 80, 78, 71]);
 const { created_at, updated_at, work_id, archived_at, ...summary } = f.item;
 const { id, item_id, num, poster_sha, created_by, created_at: versionTime, ...versionInput } = f.version;
@@ -45,18 +48,21 @@ const examples: Examples = {
   ],
   archiveLayer: [{ params: { ...params, layer_id: f.id } }, byId, f.layer, {}],
   composeLayers: [byItem, byId, f.version, {}],
-  getSettings: [
-    {},
-    badId,
-    { new_mark: 'click', debug: true, ...DEFAULT_DISPLAY_SETTINGS },
-    { new_mark: 'click', debug: false },
-  ],
+  getSettings: [{}, badId, { new_mark: 'click', debug: true, ...profile }, { new_mark: 'click', debug: false }],
   patchSettings: [
-    { body: { new_mark: 'seen' } },
-    { body: { new_mark: 'x' } },
-    { new_mark: 'seen', ...DEFAULT_DISPLAY_SETTINGS },
+    { body: { new_mark: 'seen', user_name: '小安' } },
+    { body: { avatars: { user: 'forged.png' } } },
+    { ...profile, new_mark: 'seen', user_name: '小安' },
     {},
   ],
+  uploadAvatar: [
+    { params: avatarParams, body: bytes },
+    { params: { target: 'other' }, body: bytes },
+    avatarSettings,
+    {},
+  ],
+  deleteAvatar: [{ params: avatarParams }, { params: { target: 'user.png' } }, { ...profile, new_mark: 'click' }, {}],
+  avatarFile: [{ params: { file: 'user-01.png' } }, { params: { file: '../user.png' } }, bytes, 'base64'],
   putPresence: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
   markSeen: [{ params, body: { item_ids: [f.id] } }, badId, { ok: true }, {}],
   listHistory: [{ params, query: { before: f.id, limit: '50' } }, { params, query: { limit: '-1' } }, [], {}],
@@ -235,6 +241,13 @@ const examples: Examples = {
   globalEvents: [{}, byId, { type: 'work.summary', payload: f.workSummary }, { type: 'work.summary', payload: f.work }],
   patchThread: [{ ...byThread, body: { unread: false } }, { ...byThread, body: {} }, f.thread, {}],
 };
+it.each(['1', 'true'] as const)('getAgentCommands accepts refresh=%s', (refresh) => {
+  const request = { ...byAgent, query: { refresh } };
+  expect(rest.getAgentCommands.request.parse(request)).toEqual(request);
+});
+it('getAgentCommands rejects unrecognized refresh values', () => {
+  expect(rest.getAgentCommands.request.safeParse({ ...byAgent, query: { refresh: 'sometimes' } }).success).toBe(false);
+});
 it.each(Object.keys(examples) as Endpoint[])('%s validates request and response', (name) => {
   const [request, invalidRequest, response, invalidResponse] = examples[name];
   expect(rest[name].request.safeParse(request).success).toBe(true);

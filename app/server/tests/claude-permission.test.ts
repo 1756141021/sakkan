@@ -52,8 +52,8 @@ it.each([
       decisionClassification: 'user_permanent',
     },
   ],
-  ['deny', { behavior: 'deny', message: '妹妹拒絕了這一步', decisionClassification: 'user_reject' }],
-  [null, { behavior: 'deny', message: '這次詢問被取消了，妹妹沒有回答' }],
+  ['deny', { behavior: 'deny', message: '使用者拒絕了這一步', decisionClassification: 'user_reject' }],
+  [null, { behavior: 'deny', message: '這次詢問被取消了，使用者沒有回答' }],
 ] as const)('Claude canUseTool asks and translates %s', async (choice, expected) => {
   const { ask, result } = await permission(choice);
   expect(ask).toHaveBeenCalledWith({

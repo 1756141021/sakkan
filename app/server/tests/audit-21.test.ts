@@ -83,6 +83,8 @@ test('185/198: concurrent PATCHes merge only named switches and input IDs, prese
   ]);
   const saved = {
     ...DEFAULT_DISPLAY_SETTINGS,
+    user_name: 'User',
+    avatars: {},
     new_mark: 'click',
     inputs: { future: [key], undo: [], download: [key] },
     snap: { guides: false, grid: true },

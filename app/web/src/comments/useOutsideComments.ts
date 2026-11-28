@@ -18,7 +18,8 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
-    const composerSelector = '.composer,.model-menu,.model-effort-menu,.transfer-backdrop';
+    const overlays = '.model-menu,.model-effort-menu,.transfer-backdrop,.compare-backdrop,[data-compare-trigger]';
+    const composerSelector = `.composer,${overlays}`;
     const down = (e: PointerEvent) => {
       if (!e.isPrimary) return;
       cancel();
@@ -28,10 +29,7 @@ export function useOutsideComments() {
       if (!click) return;
       const drag = onSurface ? pointerBinding(e, 'blank', 'drag') : null;
       if (drag?.binding.hold && isPan(drag.id)) return;
-      const threadSelector =
-        click === 'primary'
-          ? '.thread-card,.comment-bubble,.permission-card,.model-menu,.model-effort-menu,.transfer-backdrop'
-          : '.thread-card,.permission-card,.model-menu,.model-effort-menu,.transfer-backdrop';
+      const threadSelector = `.thread-card,.permission-card,${overlays}${click === 'primary' ? ',.comment-bubble' : ''}`;
       start = {
         track: trackPointer(e),
         longPress: isArea(drag?.id ?? null),

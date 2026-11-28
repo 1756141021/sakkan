@@ -63,7 +63,7 @@ for (const protection of protections)
       version: { num: 2, created_by: actor },
     });
     expect(result.reason).toBe(
-      protection === 'locked' ? '妹妹已鎖定「立繪」，已改在副本上' : '妹妹正在操作「立繪」，已改在副本上',
+      protection === 'locked' ? '使用者已鎖定「立繪」，已改在副本上' : '使用者正在操作「立繪」，已改在副本上',
     );
     expect(versions(h.db, result.item.id)[0]).toMatchObject({ num: 1, blob_sha: version.blob_sha, created_by: actor });
     expect(getItem(h.db, id, item.id)).toEqual(original);

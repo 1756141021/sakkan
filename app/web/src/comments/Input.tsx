@@ -3,7 +3,7 @@ import { run } from '../api/workspace';
 import { assignedKey } from '../input/match';
 import { traceKey, observeInput, type InputAction } from '../input/trace';
 import { ArrowUp } from 'lucide-react';
-import { SlashMenu, isCommandToken, type SlashContext, type SlashHandle } from './SlashMenu';
+import { SlashMenu, type SlashContext, type SlashHandle } from './SlashMenu';
 export function CommentInput({
   value,
   onChange,
@@ -59,7 +59,7 @@ export function CommentInput({
           else run(async () => observeInput(onSend, result));
         }}
       />
-      {slashContext?.agentId && slashContext.agentKind !== 'external' && isCommandToken(value) && (
+      {slashContext?.workId && slashContext.agentId && slashContext.agentKind !== 'external' && (
         <SlashMenu
           key={`${slashContext.workId}:${slashContext.agentId}`}
           ref={slash}

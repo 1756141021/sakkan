@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useStore, type StoreApi } from 'zustand';
-import { Group as GroupIcon, LayoutGrid, Trash2, Ungroup } from 'lucide-react';
+import { Columns2, Group as GroupIcon, LayoutGrid, Trash2, Ungroup } from 'lucide-react';
 import { Layer, Rect } from 'react-konva';
 import { run, select, selectedIds, toggleSelected, useSpace } from '../api/workspace';
 import { groupMarks } from '../comments/groupMarks';
@@ -15,6 +15,7 @@ import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupN
 import { itemTree, outerFrame } from './groupGeometry';
 import { renderGroupMarkdown } from './markdown';
 import { titleOf, visible, world, type Point, type Scene, type Tile, type View } from './geometry';
+import { selectionComparePair, ImageCompareModal, type ComparePair } from './ImageCompareModal';
 import type { CanvasMovement } from './useCanvasMovement';
 import './groups.css';
 
@@ -61,9 +62,11 @@ export function Marquee({ state, view }: { state: StoreApi<Box | null>; view: Vi
   );
 }
 export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: Tile[]; view: View }) {
+  const [compare, setCompare] = useState<ComparePair | null>(null);
   const hint = useInputs((s) => bindingHint('createGroup', s.bindings));
   const box = items.length > 1 && outerFrame(items);
   if (!box) return null;
+  const pair = selectionComparePair(items);
   const { x, y } = screen({ x: box.x + box.w / 2, y: box.y }, view);
   return (
     <Pill
@@ -78,7 +81,13 @@ export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: 
         <GroupIcon size={14} />
         分組
       </button>
+      {pair && (
+        <button type="button" data-compare-trigger aria-haspopup="dialog" onClick={() => setCompare(pair)}>
+          <Columns2 size={14} /> 對比
+        </button>
+      )}
       <IconButton icon={Trash2} label="刪除" onClick={() => run(() => deleteSelection(scene))} />
+      {compare && <ImageCompareModal scene={scene} initial={compare} close={() => setCompare(null)} />}
     </Pill>
   );
 }

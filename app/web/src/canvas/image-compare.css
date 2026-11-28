@@ -1,0 +1,399 @@
+.version-row > span,
+.compare-entry {
+  flex: none;
+}
+.version-row {
+  min-width: 0;
+}
+.compare-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  color: var(--text);
+  font-size: var(--size-xs);
+  white-space: nowrap;
+}
+.compare-entry:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.compare-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 24%, var(--bubble-bg), transparent 78%),
+    color-mix(in srgb, var(--canvas-bg) 95%, transparent);
+  backdrop-filter: var(--glass-filter);
+  color: var(--text);
+  user-select: none;
+}
+.compare-backdrop::backdrop {
+  background: rgba(5, 7, 12, 0.83);
+}
+.compare-backdrop[open] {
+  display: flex;
+  flex-direction: column;
+}
+.compare-header,
+.compare-footer {
+  flex: none;
+  zoom: var(--ui-scale, 1);
+}
+.compare-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 580px) minmax(34px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px clamp(10px, 2vw, 28px);
+  border-bottom: 1px solid var(--line);
+  background: var(--glass);
+}
+.compare-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: var(--size-body);
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.compare-header h2 svg {
+  color: var(--accent);
+}
+.compare-header button,
+.compare-controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  color: var(--text-soft);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+.compare-header > button {
+  justify-self: end;
+}
+.compare-header button:hover,
+.compare-controls button:enabled:hover {
+  color: var(--text-strong);
+  background: var(--hover-strong);
+}
+.compare-pickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.compare-picker {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  color: var(--text-strong);
+}
+.compare-picker > span,
+.compare-picker > svg {
+  position: absolute;
+  pointer-events: none;
+}
+.compare-picker > span,
+.compare-labels b {
+  font:
+    600 10px/18px system-ui,
+    sans-serif;
+  letter-spacing: 0.03em;
+  color: var(--tag-text);
+}
+.compare-picker > span {
+  left: 9px;
+  width: 18px;
+  text-align: center;
+  border-radius: 5px;
+  background: var(--tag-bg);
+}
+.compare-picker > svg {
+  right: 10px;
+  color: var(--text-soft);
+}
+.compare-picker select {
+  appearance: none;
+  width: 100%;
+  height: 34px;
+  padding: 0 29px 0 34px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-control);
+  background: var(--hover);
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-small);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.compare-picker select:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.compare-picker select:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+}
+.compare-picker option,
+.compare-picker optgroup {
+  background: var(--bubble-bg);
+  color: var(--text);
+}
+.compare-viewport {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: clamp(6px, 2dvh, 22px) clamp(6px, 2vw, 32px) 0;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.compare-viewport:active {
+  cursor: grabbing;
+}
+.compare-frame {
+  position: absolute;
+  isolation: isolate;
+  background-color: var(--bubble-bg);
+  background-image: conic-gradient(var(--hover) 25%, transparent 0 50%, var(--hover) 0 75%, transparent 0);
+  background-size: 16px 16px;
+  box-shadow: var(--shadow-pop);
+}
+.compare-frame > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  pointer-events: none;
+}
+/* Clip both sides so transparency and letterboxing never reveal the other version. */
+.compare-a {
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+.compare-b {
+  clip-path: inset(0 0 0 var(--split));
+}
+.compare-divider {
+  position: absolute;
+  left: var(--split);
+  top: 0;
+  height: 100%;
+  width: 20px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+.compare-viewport[data-follow='true'] .compare-divider {
+  cursor: inherit;
+}
+.compare-divider::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.87);
+  box-shadow: 0 0 3px #0007;
+}
+.compare-grip {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 43px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-pill);
+  border: 1px solid #fff5;
+  background: var(--glass);
+  box-shadow: var(--bubble-shadow);
+}
+.compare-grip i {
+  width: 8px;
+  height: 18px;
+  background: radial-gradient(circle, #fffc 1px, transparent 1.3px) 0 0 / 4px 6px;
+}
+.compare-divider:focus-visible {
+  outline: none;
+}
+.compare-divider:focus-visible .compare-grip {
+  outline: 2px solid var(--accent);
+}
+.compare-labels {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px;
+  pointer-events: none;
+  opacity: 0.82;
+}
+.compare-labels span {
+  min-width: 0;
+  padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  color: var(--text);
+  font-size: var(--size-xs);
+}
+.compare-labels b {
+  margin-right: 3px;
+}
+.compare-viewport:hover .compare-labels {
+  opacity: 0.55;
+}
+.compare-viewport:active .compare-labels {
+  opacity: 0.25;
+}
+.compare-status,
+.compare-warning {
+  text-align: center;
+  color: var(--warn);
+  background: var(--glass);
+}
+.compare-status {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+}
+.compare-warning button {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.compare-footer {
+  padding: 10px 8px 9px;
+  text-align: center;
+  font-size: var(--font-size-small);
+}
+.compare-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--line-bright);
+  border-radius: 22px;
+  background: var(--glass);
+  box-shadow: var(--bubble-shadow);
+  padding: 5px 8px;
+}
+.compare-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-right: 1px solid var(--line);
+  padding-right: 5px;
+}
+.compare-zoom output {
+  min-width: 4ch;
+  color: var(--text-strong);
+}
+.compare-controls [aria-pressed='true'] {
+  background: var(--tag-bg);
+  color: var(--tag-text);
+}
+.compare-controls .compare-follow {
+  margin-left: 4px;
+  gap: 10px;
+  padding: 0 6px 0 14px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text-strong);
+}
+.compare-follow i {
+  display: flex;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--media-track);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+.compare-follow i::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.compare-follow[aria-checked='true'] i {
+  justify-content: flex-end;
+  background: var(--accent);
+}
+.compare-follow[aria-checked='true'] i::after {
+  background: var(--mark-text);
+}
+.compare-footer p {
+  margin: 7px auto 0;
+  color: var(--text-soft);
+  font-size: var(--size-xs);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+@media (max-width: 980px) {
+  .compare-header {
+    grid-template-columns: auto minmax(0, 580px) auto;
+    justify-content: space-between;
+  }
+  .compare-header h2 span {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .compare-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px;
+    padding: 7px 4px;
+  }
+  .compare-header h2 {
+    display: none;
+  }
+  .compare-pickers {
+    gap: 0;
+  }
+  .compare-header button {
+    padding: 0 5px;
+  }
+  .compare-footer {
+    padding: 5px 4px;
+  }
+}
+@media (max-height: 420px) {
+  .compare-footer p {
+    line-height: 1.2;
+    margin-top: 3px;
+  }
+  .compare-header {
+    padding-block: 4px;
+  }
+}

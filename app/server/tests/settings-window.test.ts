@@ -5,7 +5,14 @@ import { test } from './fixture.js';
 
 const defaults = { side: 'left', gap: 24, offset: { x: 24, y: 0 } };
 test('missing settings return defaults, including the full placement object', async ({ f }) => {
-  const expected = { new_mark: 'click', ui_scale: 100, bubble_scale: 100, placement: defaults };
+  const expected = {
+    new_mark: 'click',
+    user_name: 'User',
+    avatars: {},
+    ui_scale: 100,
+    bubble_scale: 100,
+    placement: defaults,
+  };
   expect((await f.call('getSettings')).json()).toEqual(expected);
   writeFileSync(join(f.env.platform, 'settings.json'), '{}');
   expect((await f.call('getSettings')).json()).toEqual(expected);
@@ -32,6 +39,8 @@ test('display settings merge per field and persist across works', async ({ f }) 
   await f.success('createWork', {}, {});
   expect(await f.success('getSettings')).toEqual({
     new_mark: 'click',
+    user_name: 'User',
+    avatars: {},
     ui_scale: 300,
     bubble_scale: 55,
     placement: partial.placement,

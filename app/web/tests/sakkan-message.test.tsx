@@ -70,17 +70,35 @@ it('shows queued, elapsed or legacy working status at the bottom of the messages
     vi.useRealTimers();
   }
 });
-it('skipped bubble renders only the user avatar without a clock or spinner', () => {
-  const html = renderToStaticMarkup(
-    <Bubble
-      thread={{ id: 'test', state: 'skipped', anchor_x: 1, anchor_y: 1 } as ThreadSummary}
-      agent={agent}
-      scene={{ sessions: [] } as unknown as Scene}
-      view={{ x: 0, y: 0, scale: 1 }}
-      size={{ width: 1, height: 1 }}
-    />,
-  );
-  expect(html).toContain('av-user');
-  expect(html).not.toMatch(/class="(?:clock|spinner|reply-dot)|av-pi/);
-  expect(html).toContain('未送出');
+it('shows User as the default user message author', () => {
+  expect(
+    renderToStaticMarkup(<MessageText agent={agent} message={{ role: 'user', text: '草稿' } as Message} />),
+  ).toContain('>User</small>');
 });
+it.each([
+  ['skipped', 'idle', '未送出'],
+  ['resolved', 'idle', '已處理、無回覆'],
+  ['working', 'managed', 'spinner'],
+  ['waiting', 'idle', 'clock'],
+  ['waiting', 'attached', '正在終端使用中'],
+  ['replied', 'idle', 'reply-dot'],
+  ['asking', 'idle', 'permission-mark'],
+] as const)(
+  '%s bubble identifies the agent, with two faces only after a reply or question',
+  (state, writer_mode, marker) => {
+    const html = renderToStaticMarkup(
+      <Bubble
+        thread={{ id: 'test', session_id: 's', state, unread: true, anchor_x: 1, anchor_y: 1 } as ThreadSummary}
+        agent={agent}
+        scene={{ sessions: [{ id: 's', writer_mode }] } as Scene}
+        view={{ x: 0, y: 0, scale: 1 }}
+        size={{ width: 1, height: 1 }}
+      />,
+    );
+    expect(html).toContain('av-pi');
+    expect(html).toContain(marker);
+    if (state === 'replied' || state === 'asking') expect(html).toMatch(/av-user.*>U<.*av-pi/);
+    else expect(html).not.toContain('av-user');
+    if (state === 'skipped' || state === 'resolved') expect(html).not.toMatch(/class="(?:clock|spinner|reply-dot)/);
+  },
+);

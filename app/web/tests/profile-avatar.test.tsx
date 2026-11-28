@@ -1,0 +1,337 @@
+import { once } from 'node:events';
+import { createServer, type Server } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page, type Route } from 'playwright-core';
+import { build } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { rest, type AvatarTarget, type ResponseOf } from '@sakkan/shared';
+import { agent, message, session, thread, threadSummary, work, workSummary } from '../../shared/tests/fixtures';
+import { uid } from '../src/api/fixtures';
+import type { Scene } from '../src/canvas/geometry';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const working = { ...threadSummary, state: 'working' as const, anchor_x: 350, anchor_y: 165 };
+const replied = {
+  ...threadSummary,
+  id: uid(),
+  session_id: uid(),
+  state: 'replied' as const,
+  anchor_x: 160,
+  anchor_y: 290,
+};
+const note: Scene['items'][number] = {
+  id: uid(),
+  parent_id: null,
+  kind: 'note',
+  owner: `agent:${agent.id}`,
+  x: 85,
+  y: 115,
+  w: 230,
+  h: 60,
+  rotation: 0,
+  z: 'a0',
+  hidden: false,
+  locked: false,
+  current_version_id: null,
+  current_version: null,
+  rev: 1,
+  new_by: null,
+  new_at: null,
+  data_json: { text: '保留草稿的冷色調。' },
+};
+const scene: Scene = {
+  work,
+  agents: [agent],
+  sessions: [
+    { ...session, writer_mode: 'managed' },
+    { ...session, id: replied.session_id },
+  ],
+  items: [note],
+  threads: [working, replied],
+  layers: [],
+  permissions: [],
+  seq: 1,
+};
+let server: Server, origin: string, browser: Browser, page: Page;
+let settings: ResponseOf<'getSettings'>, images: Map<string, Buffer>, errors: string[];
+
+// Real production UI, with isolated REST fixtures and open SSE streams. No user data or installed agent is used.
+beforeAll(async () => {
+  const bundle = await build({
+    root,
+    configFile: false,
+    logLevel: 'error',
+    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
+    esbuild: { jsx: 'automatic' },
+    build: { target: 'es2022', write: false },
+  });
+  if (!('output' in bundle)) throw Error('Missing web bundle');
+  const files = new Map(bundle.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  server = createServer((req, res) => {
+    const path = new URL(req.url!, 'http://localhost').pathname;
+    if (path.endsWith('/events')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(': ready\n\n');
+      return;
+    }
+    const file = files.get(path === '/' ? '/index.html' : path);
+    if (!file) {
+      res.writeHead(404).end();
+      return;
+    }
+    res
+      .writeHead(200, {
+        'Content-Type':
+          path === '/'
+            ? 'text/html'
+            : path.endsWith('.js')
+              ? 'text/javascript'
+              : path.endsWith('.css')
+                ? 'text/css'
+                : 'application/octet-stream',
+      })
+      .end(file);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Missing test port');
+  origin = `http://127.0.0.1:${address.port}`;
+  browser = await chromium.launch(
+    process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' },
+  );
+}, 120_000);
+
+async function fixture(route: Route) {
+  const req = route.request(),
+    path = new URL(req.url()).pathname;
+  const json = (value: unknown) => route.fulfill({ json: value });
+  if (path.endsWith('/events')) return route.continue();
+  if (path === '/api/folders')
+    return json({ source: 'config', agent_dir: 'test-agents', works_dir: 'test-works', can_pick: false });
+  if (path === '/api/folders/check') return json({ ok: true });
+  if (path === '/api/settings') {
+    if (req.method() === 'PATCH') settings = { ...settings, ...req.postDataJSON() };
+    return json(settings);
+  }
+  if (path.startsWith('/api/settings/avatars/')) {
+    const key = path.split('/').at(-1)!;
+    if (req.method() === 'GET') {
+      const image = images.get(key);
+      return image ? route.fulfill({ contentType: 'image/png', body: image }) : route.fulfill({ status: 404 });
+    }
+    const target = rest.deleteAvatar.request.shape.params.parse({ target: key }).target;
+    if (req.method() === 'DELETE') delete settings.avatars[target];
+    else {
+      const form = await new Response(new Uint8Array(req.postDataBuffer()!), {
+        headers: { 'Content-Type': req.headers()['content-type'] },
+      }).formData();
+      const file = form.get('file');
+      if (req.method() !== 'POST' || [...form].length !== 1 || !(file instanceof File))
+        return route.fulfill({ status: 400, json: { reason: '需要一個 file 欄位' } });
+      const name = `${target}-${uid()}.png`;
+      images.set(name, Buffer.from(await file.arrayBuffer()));
+      settings.avatars[target] = name;
+    }
+    return json(settings);
+  }
+  if (path === '/api/works') return json(new URL(req.url()).search ? [] : [{ ...workSummary, has_cover: false }]);
+  if (path === `/api/works/${work.id}`) return json(req.method() === 'PATCH' ? work : scene);
+  if (path.endsWith('/models')) return json({ models: [] });
+  if (path.endsWith('/commands')) return json({ commands: [] });
+  if (path.endsWith('/installed')) return json(['pi']);
+  if (/\/(health|presence|cover)$/.test(path)) return json({ ok: true });
+  if (path.endsWith('/history'))
+    return json([
+      {
+        id: note.id,
+        actor: 'user',
+        applied: true,
+        created_at: work.created_at,
+        item_ids: [note.id],
+        summary: '移動了備註',
+      },
+    ]);
+  if (path.endsWith(`/threads/${replied.id}`))
+    return json({
+      thread: { ...thread, id: replied.id, session_id: replied.session_id },
+      permissions: [],
+      archived_items: [],
+      messages: [{ message: { ...message, thread_id: replied.id }, selections: [] }],
+    });
+  errors.push(`${req.method()} ${path}`);
+  return route.fulfill({ status: 404 });
+}
+beforeEach(async () => {
+  settings = rest.getSettings.response.parse({ new_mark: 'click' });
+  images = new Map();
+  errors = [];
+  page = await browser.newPage({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(7000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route('**/api/**', fixture);
+  await page.route('**/backgrounds/garden-7.webp', (r) =>
+    r.fulfill({ path: join(root, 'public/backgrounds/garden-7.webp') }),
+  );
+});
+afterEach(async () => {
+  await page?.close();
+  expect(errors).toEqual([]);
+});
+afterAll(async () => {
+  await browser?.close();
+  server?.closeAllConnections();
+  if (server?.listening) await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+});
+
+const profile = () => page.getByRole('dialog', { name: '設定' });
+const row = (label: string) => profile().getByRole('group', { name: label, exact: true });
+async function openProfile() {
+  await page.getByRole('button', { name: '設定', exact: true }).click();
+  await profile().getByRole('button', { name: '名稱與頭像' }).click();
+}
+async function shot(name: string) {
+  if (!process.env.SAKKAN_PROFILE_EVIDENCE) return;
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await page.screenshot({ path: join(process.env.SAKKAN_PROFILE_EVIDENCE, name + '.png'), animations: 'disabled' });
+}
+// Generate two different non-square images locally; the image in the note must be centre-cropped, not stretched.
+async function changeAvatar(target: AvatarTarget, label: string, color: string) {
+  const base64 = await page.evaluate((fill) => {
+    const c = document.createElement('canvas');
+    c.width = 120;
+    c.height = 80;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#405672';
+    ctx.fillRect(0, 0, 120, 80);
+    ctx.fillStyle = fill;
+    ctx.fillRect(20, 0, 80, 80);
+    ctx.fillStyle = 'white';
+    ctx.beginPath();
+    ctx.arc(78, 20, 6, 0, 2 * Math.PI);
+    ctx.fill();
+    return c.toDataURL().split(',')[1];
+  }, color);
+  const chooser = page.waitForEvent('filechooser');
+  await row(label)
+    .getByRole('button', { name: target === 'user' ? '選擇使用者頭像' : '換頭像' })
+    .click();
+  await (
+    await chooser
+  ).setFiles({ name: `${target}.png`, mimeType: 'image/png', buffer: Buffer.from(base64, 'base64') });
+  await row(label).getByRole('button', { name: '恢復預設' }).waitFor();
+  await expect
+    .poll(() =>
+      row(label)
+        .locator('img')
+        .evaluate((el) => el.naturalWidth),
+    )
+    .toBe(120);
+}
+async function noteColor(dx: number, dy: number) {
+  return page
+    .locator('.konvajs-content canvas')
+    .first()
+    .evaluate(
+      (el, p) => {
+        const canvas = el as HTMLCanvasElement;
+        const ratio = canvas.width / canvas.getBoundingClientRect().width;
+        return [...canvas.getContext('2d')!.getImageData(Math.floor(p.x * ratio), Math.floor(p.y * ratio), 1, 1).data]
+          .slice(0, 3)
+          .join(',');
+      },
+      { x: note.x + dx, y: note.y + dy },
+    );
+}
+
+it('renames the user, uploads both faces and resets them across the open thread, bubbles, history and Konva note', async () => {
+  await page.goto(origin);
+  const busy = page.locator('.comment-bubble.working'),
+    pair = page.locator('.comment-bubble.replied'),
+    card = page.locator('.thread-card');
+  await busy.locator('.spinner').waitFor();
+  expect(await busy.locator('.comment-avatar').allTextContents()).toEqual(['π']);
+  expect(await pair.locator('.comment-avatar').allTextContents()).toEqual(['U', 'π']);
+  await pair.click();
+  await card.getByText('User', { exact: true }).waitFor();
+  await shot('01-default-working-and-reply');
+  await openProfile();
+  expect(
+    await profile()
+      .getByRole('group')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))),
+  ).toEqual(['使用者', 'Claude Code', 'pi', 'agy', 'Codex', '其他 agent']);
+  const name = profile().getByRole('textbox', { name: '使用者名稱' });
+  expect(await name.inputValue()).toBe('User');
+  await name.fill('  ');
+  await name.press('Enter');
+  await profile().getByRole('alert').getByText('名稱不能空白').waitFor();
+  expect(settings.user_name).toBe('User');
+  await name.fill('  春禾  ');
+  await name.press('Tab');
+  await expect.poll(() => settings.user_name).toBe('春禾');
+  expect(await pair.locator('.av-user').textContent()).toBe('春');
+  await changeAvatar('user', '使用者', '#e7a965');
+  await changeAvatar('pi', 'pi', '#51b395');
+  await shot('02-profile-custom');
+  await profile().getByRole('button', { name: '關閉設定' }).click();
+  await expect.poll(() => busy.locator('.av-pi img').evaluate((el) => el.naturalWidth)).toBe(120);
+  expect(await pair.locator('img').count()).toBe(2);
+  await pair.click();
+  await card.getByText('春禾', { exact: true }).waitFor();
+  expect(await card.locator('header img').getAttribute('src')).toBe(`/api/settings/avatars/${settings.avatars.pi}`);
+  await expect.poll(() => noteColor(19, 15)).toBe('81,179,149');
+  expect(await noteColor(11, 7)).not.toBe('81,179,149'); // corner lies outside the circle
+  expect(await noteColor(12, 15)).toBe('81,179,149'); // centre crop omits the blue side stripe
+  await shot('03-canvas-and-thread-custom');
+  await page.getByRole('button', { name: '歷史', exact: true }).click();
+  await page.getByText('春禾移動了備註', { exact: true }).waitFor();
+  expect(await page.locator('.history-row .av-user img').getAttribute('src')).toBe(
+    `/api/settings/avatars/${settings.avatars.user}`,
+  );
+  await shot('04-history-custom');
+  await openProfile();
+  for (const label of ['使用者', 'pi']) {
+    await row(label).getByRole('button', { name: '恢復預設' }).click();
+    await row(label).locator('img').waitFor({ state: 'detached' });
+  }
+  await name.fill('User');
+  await name.press('Enter');
+  await profile().getByRole('button', { name: '關閉設定' }).click();
+  await pair.click();
+  await card.getByText('User', { exact: true }).waitFor();
+  expect(await pair.locator('.comment-avatar').allTextContents()).toEqual(['U', 'π']);
+  expect(await busy.locator('.av-pi').textContent()).toBe('π');
+  await expect.poll(() => noteColor(19, 15)).not.toBe('81,179,149');
+  await shot('05-restored');
+}, 45_000);
+
+it.each([50, 150])(
+  'keeps profile controls within a small viewport at %i%% and shows fallback for missing avatar files',
+  async (scale) => {
+    settings.ui_scale = scale;
+    settings.user_name = '雨音';
+    settings.avatars = { user: 'missing-user.png', pi: 'missing-pi.png' };
+    await page.setViewportSize({ width: 540, height: 520 });
+    await page.goto(origin);
+    await openProfile();
+    await expect.poll(() => row('使用者').locator('.av-user').textContent()).toBe('雨');
+    await expect.poll(() => row('pi').locator('.av-pi').textContent()).toBe('π');
+    await row('其他 agent').getByRole('button', { name: '換頭像' }).scrollIntoViewIfNeeded();
+    expect(
+      await profile()
+        .locator('.settings-content')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    const box = (await profile().boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(541);
+    expect(box.y + box.height).toBeLessThanOrEqual(521);
+    await shot(`06-small-${scale}`);
+  },
+  25_000,
+);

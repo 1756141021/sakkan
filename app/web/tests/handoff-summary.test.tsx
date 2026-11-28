@@ -210,10 +210,11 @@ async function rest(route: Route) {
   if (path === '/api/works') return json(search ? [] : [{ ...workSummary, title: canvas.title, has_cover: false }]);
   if (path === '/api/folders')
     return json({ source: 'config', agent_dir: 'local-agents', works_dir: 'local-works', can_pick: false });
-  if (path === '/api/settings') return json({ new_mark: 'click', ui_scale: scale });
+  if (path === '/api/settings') return json({ new_mark: 'click', ui_scale: scale, user_name: 'User', avatars: {} });
   if (path === `/api/works/${id}`) return json(req.method() === 'PATCH' ? canvas : scene());
   if (path.endsWith('/installed')) return json(installed);
   if (path.endsWith('/models')) return json({ models: [model] });
+  if (path.endsWith('/commands')) return json({ commands: [] });
   if (/\/(health|presence|cover)$/.test(path)) return json({ ok: true });
   if (path.includes('/thumbs/') || path.includes('/blobs/'))
     return route.fulfill({ contentType: 'image/svg+xml', body: picture });

@@ -5,8 +5,8 @@ import { getItem } from './records.js';
 import { operating } from './runtime.js';
 
 function reason(h: WorkHandle, item: Item) {
-  if (item.locked) return `妹妹已鎖定「${titleOf(item)}」`;
-  if (operating(h, item.id)) return `妹妹正在操作「${titleOf(item)}」`;
+  if (item.locked) return `使用者已鎖定「${titleOf(item)}」`;
+  if (operating(h, item.id)) return `使用者正在操作「${titleOf(item)}」`;
 }
 function groupDescendants(h: WorkHandle, item: Item) {
   if (item.kind !== 'group') return [];

@@ -29,9 +29,19 @@ it('agent fixture: settings, seen, capture filtering, per-step history, 409 and 
     expect(before.strokes.get(image.id)?.[0].data).toMatchObject({ color: AGENT_COLORS['claude-code'], width: 2 });
     expect(after.tiles).toEqual([image]);
     expect(after.strokes.size).toBe(0);
-    expect(await call('getSettings', {})).toEqual({ new_mark: 'click', ...DEFAULT_DISPLAY_SETTINGS });
+    expect(await call('getSettings', {})).toEqual({
+      new_mark: 'click',
+      ...DEFAULT_DISPLAY_SETTINGS,
+      user_name: 'User',
+      avatars: {},
+    });
     await call('patchSettings', { body: { new_mark: 'seen' } });
-    expect(await call('getSettings', {})).toEqual({ new_mark: 'seen', ...DEFAULT_DISPLAY_SETTINGS });
+    expect(await call('getSettings', {})).toEqual({
+      new_mark: 'seen',
+      ...DEFAULT_DISPLAY_SETTINGS,
+      user_name: 'User',
+      avatars: {},
+    });
     expect(image.new_by).toBeTruthy();
     await call('markSeen', { params, body: { item_ids: [image.id] } });
     expect(events.at(-1)).toMatchObject({ type: 'item.updated', payload: { new_by: null } });

@@ -31,10 +31,18 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
+  overflow: hidden;
   font-weight: bold;
   line-height: 1;
   font-size: var(--font-size-small);
   user-select: none;
+}
+.comment-avatar > .avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 .av-user {
   background: var(--av-user);
@@ -725,6 +733,10 @@
   display: flex;
   align-items: center;
   margin-bottom: 6px;
+}
+.thread-card header .comment-avatar {
+  width: 22px;
+  height: 22px;
 }
 .thread-card header > span:not(.comment-avatar) {
   overflow: hidden;

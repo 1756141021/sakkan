@@ -38,7 +38,7 @@ function detail(name: string, input: Record<string, unknown>, blockedPath?: stri
   const json = name.startsWith(`mcp__${MCP_SERVER_NAME}__`) ? displayToolValue(input) : JSON.stringify(input);
   return Array.from(permissionDisplayText(json)).slice(0, 300).join('');
 }
-const cancelled = { behavior: 'deny', message: '這次詢問被取消了，妹妹沒有回答' } as const;
+const cancelled = { behavior: 'deny', message: '這次詢問被取消了，使用者沒有回答' } as const;
 const questionSchema = z
   .array(
     z.object({
@@ -105,7 +105,7 @@ export function claudePermission(ask: AgentContext['ask']): CanUseTool {
         decisionClassification: 'user_permanent',
       };
     if (choice === 'deny')
-      return { behavior: 'deny', message: '妹妹拒絕了這一步', decisionClassification: 'user_reject' };
+      return { behavior: 'deny', message: '使用者拒絕了這一步', decisionClassification: 'user_reject' };
     return cancelled;
   };
 }

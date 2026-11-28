@@ -47,7 +47,10 @@ export async function uploadFile(id: string, file: File, clipboard: boolean, fie
 export function route(key: Endpoint, params: Record<string, string | number> = {}) {
   return rest[key].path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]));
 }
-export function asset(key: 'getThumb' | 'getBlob' | 'getCover', params: Record<string, string | number>) {
+export function asset(
+  key: 'getThumb' | 'getBlob' | 'getCover' | 'avatarFile',
+  params: Record<string, string | number>,
+) {
   return mock ? mock.asset(key, params) : route(key, params);
 }
 type SettingsPatch = RequestOf<'patchSettings'>['body'];
@@ -165,7 +168,7 @@ async function call<K extends Endpoint>(key: K, input: RequestOf<K>, keepalive: 
     keepalive,
   });
 }
-async function send<K extends Endpoint>(key: K, url: string, init: RequestInit) {
+export async function send<K extends Endpoint>(key: K, url: string, init: RequestInit) {
   try {
     return await parseResponse(key, await fetch(url, init));
   } catch (error) {

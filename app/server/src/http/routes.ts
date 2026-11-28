@@ -1,7 +1,7 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
 import { readFileSync, existsSync, createReadStream } from 'node:fs';
-import { imageBackground, isMarkdown, rest } from '@sakkan/shared';
+import { imageBackground, isMarkdown, MAX_AVATAR_BYTES, rest } from '@sakkan/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
@@ -12,7 +12,7 @@ import { listLayers } from '../db/layer-records.js';
 import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
 import { currentProgresses, currentStatuses, putPresence, presenceConnection, markSeen } from '../db/runtime.js';
-import { getSettings, saveSettings } from '../works/settings.js';
+import { avatarFilePath, getSettings, removeAvatar, saveAvatar, saveSettings } from '../works/settings.js';
 import { cover, filePath, fileRecord, putFile, setPoster, Thumbnails } from '../blobs/store.js';
 import { mediaUpload } from './media-upload.js';
 
@@ -65,6 +65,24 @@ function emitWork(h: WorkHandle, fields: Record<string, unknown>, push: boolean)
     return work;
   });
 }
+async function avatarUpload(req: FastifyRequest) {
+  const invalid = '請上傳單一 file 圖片欄位';
+  if (!req.isMultipart()) fail(400, invalid);
+  let bytes: Buffer | undefined;
+  try {
+    for await (const part of req.parts({ limits: { fileSize: MAX_AVATAR_BYTES, files: 1, fields: 0, parts: 1 } })) {
+      if (part.type !== 'file' || part.fieldname !== 'file' || bytes) {
+        if (part.type === 'file') part.file.resume();
+        fail(400, invalid);
+      }
+      bytes = await part.toBuffer();
+    }
+  } catch (error) {
+    if (error instanceof req.server.multipartErrors.RequestFileTooLargeError) fail(400, '頭像不能超過 8 MB');
+    fail(400, invalid);
+  }
+  return bytes ?? fail(400, invalid);
+}
 export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, reveal = revealFolder, debug = false) {
   register(app, 'globalEvents', (_input, reply) => {
     const stream = streamEvents(reply);
@@ -76,6 +94,19 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   });
   register(app, 'getSettings', () => ({ ...getSettings(works.env.platform), ...(debug && { debug: true }) }));
   register(app, 'patchSettings', ({ body }) => saveSettings(works.env.platform, body));
+  register(
+    app,
+    'uploadAvatar',
+    ({ params, body }) =>
+      saveAvatar(works.env.platform, params.target, Buffer.from(body.buffer, body.byteOffset, body.byteLength)),
+    avatarUpload,
+  );
+  register(app, 'deleteAvatar', ({ params }) => removeAvatar(works.env.platform, params.target));
+  register(app, 'avatarFile', ({ params }, reply) => {
+    const png = readFileSync(avatarFilePath(works.env.platform, params.file));
+    reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable');
+    return png;
+  });
   register(app, 'putPresence', ({ params, body }) =>
     putPresence(works.get(params.id), body.item_ids, body.visible_item_ids, body.viewport),
   );

@@ -98,7 +98,12 @@ export const agentEndpoints = {
   createAgent: endpoint('POST', agentsPath, idRequest.extend({ body: createBody }), agentSchema),
   patchAgent: endpoint('PATCH', agentPath, agentRequest.extend({ body: patchBody }), agentSchema),
   getAgentModels: endpoint('GET', `${agentPath}/models`, agentRequest, modelCatalogSchema),
-  getAgentCommands: endpoint('GET', `${agentPath}/commands`, agentRequest, commandCatalogSchema),
+  getAgentCommands: endpoint(
+    'GET',
+    `${agentPath}/commands`,
+    agentRequest.extend({ query: z.strictObject({ refresh: z.enum(['1', 'true']).optional() }).optional() }),
+    commandCatalogSchema,
+  ),
   sessionInfo: endpoint(
     'GET',
     `${sessionPath}/info`,

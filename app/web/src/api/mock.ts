@@ -2,6 +2,7 @@
 import {
   BUILTIN_AGENT_KINDS,
   DEFAULT_DISPLAY_SETTINGS,
+  DEFAULT_USER_NAME,
   mergeSettings,
   titleOf,
   intersection,
@@ -35,12 +36,16 @@ const items = new Map<string, Item>(),
 const seq = new Map<string, number>(),
   subscribers = new Map<string, Set<(e: CanvasEvent) => void>>(),
   workSubscribers = new Set<(event: { type: 'work.summary'; payload: (typeof works)[number] }) => void>();
-let settings: ResponseOf<'getSettings'> = { new_mark: 'click', ...DEFAULT_DISPLAY_SETTINGS };
+let settings: ResponseOf<'getSettings'> = {
+  new_mark: 'click',
+  ...DEFAULT_DISPLAY_SETTINGS,
+  user_name: DEFAULT_USER_NAME,
+  avatars: {},
+};
+const avatarImages = new Map<string, string>();
 const working = new Map<string, Set<string>>();
-const history = new MockHistory(
-  items,
-  emit,
-  (actor) => agents.find((a) => a.id === actor.split(':')[1])?.name ?? '妹妹',
+const history = new MockHistory(items, emit, (actor) =>
+  actor === 'user' ? settings.user_name : (agents.find((a) => a.id === actor.split(':')[1])?.name ?? 'agent'),
 );
 const layers = new MockLayers(media, items, versions, history, emit);
 const stamp = () => new Date().toISOString();
@@ -179,6 +184,7 @@ export function listen(id: string, fn: (e: CanvasEvent) => void) {
   };
 }
 export function asset(key: string, p: Record<string, string | number>) {
+  if (key === 'avatarFile') return avatarImages.get(String(p.file)) ?? '';
   return (key === 'getCover' ? covers.get(String(p.id)) : media.get(String(p.sha))) ?? '';
 }
 export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> {
@@ -189,6 +195,27 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
         ? ['claude-code']
         : [...BUILTIN_AGENT_KINDS];
   if (key === 'getSettings') return settings;
+  if (key === 'uploadAvatar' || key === 'deleteAvatar') {
+    const req = rest[key].request.parse(input);
+    const target = req.params.target;
+    let file: string | undefined;
+    if ('body' in req && req.body instanceof Uint8Array) {
+      const blob = new Blob([new Uint8Array(req.body)]);
+      const bitmap = await createImageBitmap(blob);
+      bitmap.close();
+      file = `${target}-${uid()}.png`;
+      avatarImages.set(file, URL.createObjectURL(blob));
+    }
+    const avatars = { ...settings.avatars };
+    const previous = avatars[target];
+    if (previous) {
+      URL.revokeObjectURL(avatarImages.get(previous)!);
+      avatarImages.delete(previous);
+    }
+    if (file) avatars[target] = file;
+    else delete avatars[target];
+    return (settings = { ...settings, avatars });
+  }
   if (key === 'patchSettings')
     return (settings = mergeSettings(settings, rest.patchSettings.request.parse(input).body));
   if (key === 'listWorks')

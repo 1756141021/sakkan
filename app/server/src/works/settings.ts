@@ -1,7 +1,17 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import sharp from 'sharp';
+import { ulid } from 'ulid';
 import { z } from 'zod';
-import { DEFAULT_DISPLAY_SETTINGS, mergeSettings, rest, type RequestOf, type ResponseOf } from '@sakkan/shared';
-import { directPath, diskName } from './paths.js';
+import {
+  DEFAULT_DISPLAY_SETTINGS,
+  MAX_AVATAR_BYTES,
+  mergeSettings,
+  rest,
+  type AvatarTarget,
+  type RequestOf,
+  type ResponseOf,
+} from '@sakkan/shared';
+import { directPath, diskName, fail } from './paths.js';
 const filename = 'settings.json';
 // Only the file reader accepts the old string format. REST clients always read and write objects.
 const settings = rest.patchSettings.response;
@@ -23,15 +33,68 @@ export function getSettings(dir: string): ResponseOf<'patchSettings'> {
     throw error;
   }
 }
-export function saveSettings(dir: string, patch: RequestOf<'patchSettings'>['body']) {
-  const settings = mergeSettings(getSettings(dir), patch);
+function writeAtomic(dir: string, filename: string, data: string | Buffer) {
   const dest = directPath(dir, filename),
     temp = directPath(dir, diskName({ kind: 'temp', filename }));
-  writeFileSync(temp, JSON.stringify(settings) + '\n', { flag: 'wx' });
   try {
+    writeFileSync(temp, data, { flag: 'wx' });
     renameSync(temp, dest);
   } finally {
     rmSync(temp, { force: true });
   }
+  return dest;
+}
+function writeSettings(dir: string, settings: ResponseOf<'patchSettings'>) {
+  writeAtomic(dir, filename, JSON.stringify(settings) + '\n');
   return settings;
+}
+export function saveSettings(dir: string, patch: RequestOf<'patchSettings'>['body']) {
+  return writeSettings(dir, mergeSettings(getSettings(dir), patch));
+}
+function setAvatar(dir: string, target: AvatarTarget, png?: Buffer) {
+  // Read after conversion; no awaits between here and the settings rename, so a concurrent PATCH is preserved.
+  const next = getSettings(dir);
+  const previous = next.avatars[target];
+  if (!png && !previous) return next;
+  const folder = directPath(dir, 'avatars');
+  const oldPath = previous && directPath(folder, previous);
+  let newPath: string | undefined;
+  if (png) {
+    mkdirSync(folder, { recursive: true });
+    const name = `${target}-${ulid()}.png`;
+    newPath = writeAtomic(folder, name, png);
+    next.avatars[target] = name;
+  } else delete next.avatars[target];
+  try {
+    writeSettings(dir, next);
+  } catch (error) {
+    if (newPath) rmSync(newPath, { force: true });
+    throw error;
+  }
+  if (oldPath && !Object.values(next.avatars).some((name) => name.toLowerCase() === previous.toLowerCase()))
+    rmSync(oldPath, { force: true });
+  return next;
+}
+export async function saveAvatar(dir: string, target: AvatarTarget, bytes: Buffer) {
+  if (bytes.byteLength > MAX_AVATAR_BYTES) fail(400, '頭像不能超過 8 MB');
+  let png: Buffer;
+  try {
+    png = await sharp(bytes, { limitInputPixels: 80_000_000 })
+      .rotate()
+      .resize(256, 256, { fit: 'cover', position: 'centre' })
+      .png()
+      .toBuffer();
+  } catch {
+    fail(400, '無法讀取頭像圖片');
+  }
+  return setAvatar(dir, target, png);
+}
+export function removeAvatar(dir: string, target: AvatarTarget) {
+  return setAvatar(dir, target);
+}
+export function avatarFilePath(dir: string, file: string) {
+  if (!rest.avatarFile.request.shape.params.shape.file.safeParse(file).success) fail(400, '頭像檔名無效');
+  const path = directPath(directPath(dir, 'avatars'), file);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) fail(404, '找不到頭像');
+  return path;
 }

@@ -1,7 +1,9 @@
 import { threadHandoffSchema, titleOf, type HandoffOptions, type HandoffPreview } from '@sakkan/shared';
 import { storedPath } from '../blobs/store.js';
 import type { WorkHandle } from '../works/catalog.js';
-import { fail } from '../works/paths.js';
+import { directPath, fail } from '../works/paths.js';
+import { getSettings } from '../works/settings.js';
+import { settingsName } from '../works/storage-migration.js';
 import { getAgent, getSession } from './agents.js';
 import { getItem } from './records.js';
 
@@ -44,6 +46,7 @@ const recentLimit = 8,
   assetLimit = 12,
   noteLimit = 8;
 function messageSections(h: WorkHandle, sessionId: string, threadId: string, goalId: string | null) {
+  const { user_name } = getSettings(directPath(h.root, settingsName));
   const recent = h.db
     .prepare(`SELECT role,author,text FROM messages WHERE thread_id=? AND id IS NOT ? ORDER BY rowid DESC LIMIT ?`)
     .all(threadId, goalId, recentLimit)
@@ -81,7 +84,7 @@ function messageSections(h: WorkHandle, sessionId: string, threadId: string, goa
         '近期對話進度',
         recent.map(
           (row) =>
-            `${row.role === 'user' ? '妹妹' : row.author ? excerpt(String(row.author), 40) : '原 Agent'}：${excerpt(String(row.text), 240)}`,
+            `${row.role === 'user' ? user_name : row.author ? excerpt(String(row.author), 40) : '原 Agent'}：${excerpt(String(row.text), 240)}`,
         ),
       ),
       section('尚未完成的指點', lines),

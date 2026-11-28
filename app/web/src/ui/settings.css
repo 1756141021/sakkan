@@ -330,6 +330,75 @@
 .mark-option input {
   accent-color: var(--accent);
 }
+.profile-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 0;
+}
+.profile-row + .profile-row {
+  border-top: 1px solid var(--line);
+}
+.profile-preview {
+  display: inline-flex;
+  border-radius: 50%;
+}
+.profile-preview .comment-avatar {
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+}
+.profile-user .comment-avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+.profile-agent-name,
+.profile-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+}
+.profile-name {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 150px;
+}
+.profile-name input {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text);
+}
+.profile-name input:focus {
+  border-color: var(--accent);
+}
+.profile-row [role='alert'] {
+  color: var(--danger);
+}
+.profile-row > [role='alert'] {
+  flex-basis: 100%;
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.profile-actions button {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.profile-actions button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
 .settings-content .input-name {
   font-size: 15px;
 }

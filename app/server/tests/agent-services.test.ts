@@ -10,42 +10,44 @@ import { Catalog } from '../src/works/catalog.js';
 import { agentReply } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages, retainClaim } from '../src/db/feedback.js';
 
+const defaultSettings = { ...DEFAULT_DISPLAY_SETTINGS, user_name: 'User', avatars: {} };
+
 test('settings merge each snap switch and preserve them on unrelated PATCH', async ({ f }) => {
   expect((await f.success('getSettings')).snap).toBeUndefined();
   const snap = { guides: false, grid: true };
   expect(await f.success('patchSettings', {}, { snap })).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'click',
     snap,
   });
-  expect(await f.success('getSettings')).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, new_mark: 'click', snap });
+  expect(await f.success('getSettings')).toEqual({ ...defaultSettings, new_mark: 'click', snap });
   await f.success('patchSettings', {}, { new_mark: 'seen' });
-  expect(await f.success('getSettings')).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, new_mark: 'seen', snap });
+  expect(await f.success('getSettings')).toEqual({ ...defaultSettings, new_mark: 'seen', snap });
   expect((await f.success('patchSettings', {}, { snap: { grid: false } })).snap).toEqual({
     guides: false,
     grid: false,
   });
   const reversed = { guides: true, grid: false };
   expect(await f.success('patchSettings', {}, { snap: reversed })).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'seen',
     snap: reversed,
   });
   expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'seen',
     snap: reversed,
   });
 });
 
 test('settings default to click; atomic updates persist across works and reject unknown values', async ({ f }) => {
-  expect(await f.success('getSettings')).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, new_mark: 'click' });
+  expect(await f.success('getSettings')).toEqual({ ...defaultSettings, new_mark: 'click' });
   await f.success('patchSettings', {}, { new_mark: 'seen' });
   await f.success('createWork', {}, {});
-  expect(await f.success('getSettings')).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, new_mark: 'seen' });
+  expect(await f.success('getSettings')).toEqual({ ...defaultSettings, new_mark: 'seen' });
   expect((await f.call('patchSettings', {}, { new_mark: 'always' })).statusCode).toBe(400);
   expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'seen',
   });
   expect(readdirSync(f.env.platform).filter((name) => name.endsWith('.tmp'))).toEqual([]);
@@ -59,14 +61,14 @@ test('settings round-trip unknown input IDs and keep inputs when only new_mark i
   } as const;
   const saved = { duplicate: [], future_action: [...inputs.future_action] };
   expect(await f.success('patchSettings', {}, { inputs: saved })).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'click',
     inputs: saved,
   });
   await f.success('patchSettings', {}, { new_mark: 'seen' });
-  expect(await f.success('getSettings')).toEqual({ ...DEFAULT_DISPLAY_SETTINGS, new_mark: 'seen', inputs: saved });
+  expect(await f.success('getSettings')).toEqual({ ...defaultSettings, new_mark: 'seen', inputs: saved });
   expect(JSON.parse(readFileSync(join(f.env.platform, 'settings.json'), 'utf8'))).toEqual({
-    ...DEFAULT_DISPLAY_SETTINGS,
+    ...defaultSettings,
     new_mark: 'seen',
     inputs: saved,
   });

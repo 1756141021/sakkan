@@ -9,10 +9,18 @@ type Entry = { pending: Promise<CommandCatalog>; expires: number };
 export class CommandCache {
   private entries = new Map<string, Entry>();
 
-  get(h: WorkHandle, agentId: string, adapter: AgentAdapter, live?: () => Promise<CommandCatalog | undefined>) {
+  get(
+    h: WorkHandle,
+    agentId: string,
+    adapter: AgentAdapter,
+    live?: () => Promise<CommandCatalog | undefined>,
+    refresh = false,
+  ) {
     const key = `${h.id}:${agentId}`;
     const existing = this.entries.get(key);
-    if (existing && Date.now() < existing.expires) return existing.pending;
+    // A refresh bypasses a completed result, but joins any discovery already in flight.
+    if (existing && (existing.expires === Infinity || (!refresh && Date.now() < existing.expires)))
+      return existing.pending;
     const entry: Entry = {
       expires: Infinity,
       pending: Promise.resolve()

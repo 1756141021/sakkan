@@ -392,11 +392,15 @@ export class AgentRunner {
       this.idleCatalog(h, agentId, (r) => r.discovery()),
     );
   }
-  commands(h: WorkHandle, agentId: string) {
+  commands(h: WorkHandle, agentId: string, refresh = false) {
     const agent = getAgent(h, agentId);
     if (agent.kind === 'external') fail(409, '這個 agent 不提供指令清單');
-    return this.commandCache.get(h, agentId, this.registry[agent.kind], () =>
-      this.idleCatalog(h, agentId, (r) => r.commandDiscovery()),
+    return this.commandCache.get(
+      h,
+      agentId,
+      this.registry[agent.kind],
+      () => this.idleCatalog(h, agentId, (r) => r.commandDiscovery()),
+      refresh,
     );
   }
   private async idleCatalog<T>(

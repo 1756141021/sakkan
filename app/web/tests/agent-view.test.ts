@@ -4,7 +4,16 @@ import { item, uid, work } from '../src/api/fixtures';
 import { select } from '../src/api/workspace';
 import { beginDraft, editDraft, escapeComments, finishDraft, resetComments, useComments } from '../src/comments/state';
 import { reportPresence, operatingIds, visiblePresence } from '../src/canvas/usePresence';
-import { historyTitle, openAgentView, toggleNotes, useAgentView } from '../src/api/agentView';
+import {
+  historyTitle,
+  loadSettings,
+  openAgentView,
+  toggleNotes,
+  saveUserName,
+  useAgentView,
+  useProfile,
+  uploadAvatar,
+} from '../src/api/agentView';
 const seen = vi.fn();
 afterEach(() => {
   vi.useRealTimers();
@@ -12,6 +21,7 @@ afterEach(() => {
   seen.mockClear();
   resetComments();
   select(null);
+  useProfile.setState(useProfile.getInitialState());
 });
 it('077: samples the viewport after pan/zoom even when the viewer is not operating a tile', () => {
   vi.useFakeTimers();
@@ -125,9 +135,42 @@ it('PUT presence includes comment images only while the composer is visible and 
 it.each([
   ['Claude Code', '給「立繪」加了 v2', 'Claude Code 給「立繪」加了 v2'],
   ['助手2', '改了位置', '助手2 改了位置'],
-  ['妹妹', '放了「立繪」', '妹妹放了「立繪」'],
+  ['User', '放了「立繪」', 'User 放了「立繪」'],
+  ['小林', '放了「立繪」', '小林放了「立繪」'],
 ])('history title spaces the summary according to the last character of %s', (name, summary, title) => {
   expect(historyTitle(name, summary)).toBe(title);
+});
+it('does not let an older settings read overwrite a completed profile change', async () => {
+  let finish!: (value: Response) => void;
+  const reading = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_path: string, request: RequestInit) =>
+      request.method === 'GET'
+        ? reading
+        : Promise.resolve(Response.json({ new_mark: 'click', user_name: '小林', avatars: { pi: 'pi-test.png' } })),
+    ),
+  );
+  const load = loadSettings();
+  await saveUserName('小林');
+  finish(Response.json({ new_mark: 'click' }));
+  await load;
+  expect(useProfile.getState()).toEqual({ user_name: '小林', avatars: { pi: 'pi-test.png' } });
+});
+it('reports an invalid upload without losing the previous avatar or blocking the next profile save', async () => {
+  const before = { user_name: 'User', avatars: { user: 'user-old.png' } };
+  useProfile.setState(before);
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ reason: '無法讀取頭像圖片' }, { status: 400 }))
+    .mockResolvedValueOnce(Response.json({ ...before, new_mark: 'click', user_name: '小林' }));
+  vi.stubGlobal('fetch', send);
+  await expect(uploadAvatar('user', new File(['invalid'], 'image.png'))).rejects.toThrow('無法讀取頭像圖片');
+  expect(useProfile.getState()).toEqual(before);
+  await saveUserName('小林');
+  expect(useProfile.getState()).toEqual({ ...before, user_name: '小林' });
 });
 it('note visibility is per work and storage errors fall back to visible', () => {
   const values = new Map();

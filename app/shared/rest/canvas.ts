@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_DISPLAY_SETTINGS } from '../constants.js';
+import { AVATAR_TARGETS, DEFAULT_DISPLAY_SETTINGS, DEFAULT_USER_NAME, MAX_AVATAR_BYTES } from '../constants.js';
 import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
@@ -56,7 +56,14 @@ const placement = z.strictObject({
   gap: integerSetting('距離', 0, 2000),
   offset,
 });
+const avatarTarget = z.enum(AVATAR_TARGETS);
+const avatarFile = z.string().regex(/^[a-z0-9_-]+\.png$/i);
+const avatarPath = '/api/settings/avatars' as const;
+const avatarRequest = z.strictObject({ params: z.strictObject({ target: avatarTarget }) });
+const bytes = z.instanceof(Uint8Array).refine((b) => b.byteLength > 0);
 const settingFields = z.strictObject({
+  user_name: z.string().trim().min(1, '名稱不能空白').max(30, '名稱最多 30 個字'),
+  avatars: z.partialRecord(avatarTarget, avatarFile),
   new_mark: z.enum(['click', 'seen']),
   bubble_scale: integerSetting('氣泡大小', 50, 400),
   ui_scale: integerSetting('介面縮放', 50, 400),
@@ -65,12 +72,15 @@ const settingFields = z.strictObject({
   snap: snap.optional(),
 });
 const settings = settingFields.extend({
+  user_name: settingFields.shape.user_name.default(DEFAULT_USER_NAME),
+  avatars: settingFields.shape.avatars.default({}),
   bubble_scale: settingFields.shape.bubble_scale.default(DEFAULT_DISPLAY_SETTINGS.bubble_scale),
   ui_scale: settingFields.shape.ui_scale.default(DEFAULT_DISPLAY_SETTINGS.ui_scale),
   placement: placement.default(DEFAULT_DISPLAY_SETTINGS.placement),
 });
 const hasChanges = (patch: object) => Object.values(patch).some((value) => value !== undefined);
 const settingsPatch = settingFields
+  .omit({ avatars: true })
   .partial()
   .extend({
     placement: placement
@@ -89,6 +99,7 @@ const settingsPatch = settingFields
 export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {
   const { placement, snap, inputs: inputPatch, ...fields } = patch;
   const next = { ...current };
+  if (fields.user_name !== undefined) next.user_name = fields.user_name;
   if (fields.new_mark !== undefined) next.new_mark = fields.new_mark;
   if (fields.bubble_scale !== undefined) next.bubble_scale = fields.bubble_scale;
   if (fields.ui_scale !== undefined) next.ui_scale = fields.ui_scale;
@@ -135,6 +146,20 @@ export const canvasEndpoints = {
   composeLayers: endpoint('POST', `${itemPath}/layers/compose`, itemRequest, versionSchema),
   getSettings: endpoint('GET', '/api/settings', emptyRequest, settings.extend({ debug: z.literal(true).optional() })),
   patchSettings: endpoint('PATCH', '/api/settings', emptyRequest.extend({ body: settingsPatch }), settings),
+  // The multipart `file` part is decoded to bytes before request validation.
+  uploadAvatar: endpoint(
+    'POST',
+    `${avatarPath}/:target`,
+    avatarRequest.extend({ body: bytes.refine((b) => b.byteLength <= MAX_AVATAR_BYTES) }),
+    settings,
+  ),
+  deleteAvatar: endpoint('DELETE', `${avatarPath}/:target`, avatarRequest, settings),
+  avatarFile: endpoint(
+    'GET',
+    `${avatarPath}/:file`,
+    z.strictObject({ params: z.strictObject({ file: avatarFile }) }),
+    bytes,
+  ),
   putPresence: endpoint(
     'PUT',
     '/api/works/:id/presence',

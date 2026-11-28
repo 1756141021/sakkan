@@ -1,13 +1,35 @@
-import { useRef, type KeyboardEvent, type ReactNode, type MouseEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { AGENT_INFO, agentAvatar, DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
+import {
+  AGENT_INFO,
+  agentAvatar,
+  userAvatar,
+  DEFAULT_SESSION_TITLE,
+  type Agent,
+  type AvatarTarget,
+} from '@sakkan/shared';
+import { avatarUrl, useProfile } from '../api/agentView';
 import type { Scene, Point } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
 import { agentSessions, type Target } from './model';
 import { useAgentMenu } from './useAgentMenu';
 import { ExternalPrompt } from './ExternalPrompt';
 import type { MenuAgent } from './menuAgents';
-export function Avatar({ agent, kind = agent?.kind ?? 'user' }: { agent?: Agent; kind?: Agent['kind'] | 'user' }) {
+function AvatarImage({ src, fallback }: { src: string; fallback: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    fallback
+  ) : (
+    <img className="avatar-image" src={src} alt="" draggable={false} onError={() => setFailed(true)} />
+  );
+}
+export function Avatar({ agent, kind = agent?.kind ?? 'user' }: { agent?: Agent; kind?: AvatarTarget }) {
+  const url = useProfile((s) => avatarUrl(s.avatars[kind]));
+  const letter = useProfile((s) =>
+    kind === 'user'
+      ? userAvatar(s.user_name)
+      : agentAvatar(kind, agent?.external_connected_at ? agent.name : undefined),
+  );
   const info = kind === 'user' ? undefined : AGENT_INFO[kind];
   return (
     <span
@@ -15,7 +37,7 @@ export function Avatar({ agent, kind = agent?.kind ?? 'user' }: { agent?: Agent;
       className={`comment-avatar av-${kind}`}
       style={info && 'avatarStyle' in info ? info.avatarStyle : undefined}
     >
-      {kind === 'user' ? '妹' : agentAvatar(kind, agent?.external_connected_at ? agent.name : undefined)}
+      {url ? <AvatarImage key={url} src={url} fallback={letter} /> : letter}
     </span>
   );
 }

@@ -144,6 +144,8 @@ test('without --debug ordinary output is unchanged and no logs directory or brow
     expect((await f.inject({ url: '/api/settings' })).json()).toEqual({
       new_mark: 'click',
       ...DEFAULT_DISPLAY_SETTINGS,
+      user_name: 'User',
+      avatars: {},
     });
     expect((await f.inject(report)).statusCode).toBe(404);
     expect(f.log).not.toHaveBeenCalled();
@@ -207,6 +209,8 @@ test('網頁錯誤 and 錯誤 share redaction, preserve stacks and truncate a li
       new_mark: 'click',
       debug: true,
       ...DEFAULT_DISPLAY_SETTINGS,
+      user_name: 'User',
+      avatars: {},
     });
     expect(
       (await f.inject({ ...report, headers: { cookie: '', authorization: `Bearer ${f.token}` } })).statusCode,

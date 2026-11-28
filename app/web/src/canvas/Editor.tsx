@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Columns2 } from 'lucide-react';
 import type { Version } from '@sakkan/shared';
 import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
@@ -9,25 +10,34 @@ import { NoteFontField } from './NoteFontField';
 import { EditorTools, TakeOut } from './EditorTools';
 import { Brushes } from './pen/Brushes';
 import { update } from './actions';
+import { editorComparePair, ImageCompareModal, type ComparePair } from './ImageCompareModal';
 import { opacityOf, type Scene, type Tile } from './geometry';
 
-function VersionRow({ id, t }: { id: string; t: Tile }) {
-  const [versions, setVersions] = useState<Version[]>([]);
+function VersionRow({ scene, t }: { scene: Scene; t: Tile }) {
+  const id = scene.work.id;
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  const [compare, setCompare] = useState<ComparePair | null>(null);
   useEffect(() => {
     let live = true;
     run(async () => {
-      const rows = await api('listVersions', { params: { id, item_id: t.id } });
-      if (live) setVersions(rows);
+      try {
+        const rows = await api('listVersions', { params: { id, item_id: t.id } });
+        if (live) setVersions(rows);
+      } catch (error) {
+        if (live) setVersions([]);
+        throw error;
+      }
     });
     return () => {
       live = false;
     };
   }, [id, t.id, t.current_version_id]);
+  const pair = editorComparePair(t, versions ?? [], scene.items);
   return (
     <div className="version-row">
       <span>版本</span>
       <div className="segments">
-        {versions.map((v) => (
+        {versions?.map((v) => (
           <button
             key={v.id}
             aria-pressed={t.current_version_id === v.id}
@@ -40,6 +50,21 @@ function VersionRow({ id, t }: { id: string; t: Tile }) {
           </button>
         ))}
       </div>
+      {pair && (
+        <button
+          type="button"
+          className="compare-entry"
+          data-compare-trigger
+          title="對比"
+          aria-label="對比版本"
+          aria-haspopup="dialog"
+          disabled={!versions}
+          onClick={() => setCompare(pair)}
+        >
+          <Columns2 size={14} /> 對比
+        </button>
+      )}
+      {compare && <ImageCompareModal scene={scene} initial={compare} known={versions} close={() => setCompare(null)} />}
     </div>
   );
   function patchVersion(version: string) {
@@ -80,7 +105,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
           }}
         />
       ) : mediaTile(t) ? (
-        <VersionRow id={scene.work.id} t={t} />
+        <VersionRow scene={scene} t={t} />
       ) : null}
       <EditorTools scene={scene} t={t} />
       <TakeOut scene={scene} t={t} />

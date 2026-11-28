@@ -25,7 +25,7 @@ function changeMessages(
         )
         .get(id) ?? fail(404, '找不到留言');
     if (row.agent_id !== agent.id) fail(403, '這則留言屬於其他 agent');
-    if (row.role !== 'user') fail(400, '只能更新妹妹的留言');
+    if (row.role !== 'user') fail(400, '只能更新使用者的留言');
     if (
       row.status === 'skipped' ||
       row.status === status ||

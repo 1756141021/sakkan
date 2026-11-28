@@ -2,6 +2,10 @@ import { posix, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  AVATAR_TARGETS,
+  DEFAULT_USER_NAME,
+  rest,
+  userAvatar,
   workSchema,
   threadHandoffSchema,
   handoffOptionsSchema,
@@ -26,6 +30,20 @@ import {
 } from '../index.js';
 import * as f from './fixtures.js';
 
+it('defaults legacy profiles and validates avatar targets, PNG filenames and trimmed names', () => {
+  const defaults = rest.getSettings.response.parse({ new_mark: 'click' });
+  expect(defaults).toMatchObject({ user_name: 'User', avatars: {} });
+  expect(userAvatar(DEFAULT_USER_NAME)).toBe('U');
+  expect(userAvatar('  🐻晴  ')).toBe('🐻');
+  expect(userAvatar(' \t ')).toBe('U');
+  const accepts = (avatars: unknown) => rest.getSettings.response.safeParse({ ...defaults, avatars }).success;
+  for (const target of AVATAR_TARGETS) expect(accepts({ [target]: `${target}-abc.PNG` })).toBe(true);
+  for (const invalid of [{ unknown: 'abc.png' }, { user: '../abc.png' }, { pi: 'abc.jpg' }])
+    expect(accepts(invalid)).toBe(false);
+  expect(rest.patchSettings.request.parse({ body: { user_name: ' 安 ' } }).body.user_name).toBe('安');
+  for (const user_name of [' ', '安'.repeat(31)])
+    expect(rest.patchSettings.request.safeParse({ body: { user_name } }).success).toBe(false);
+});
 const handoff = {
   from_session_id: f.id,
   from_thread_id: null,

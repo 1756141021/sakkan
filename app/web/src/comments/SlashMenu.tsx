@@ -10,11 +10,14 @@ import {
 } from 'react';
 import { AGENT_INFO, type Agent, type SlashCommand } from '@sakkan/shared';
 import { useUiScale, VIEWPORT_EDGE } from '../ui/scale';
-import { useAgentCommands } from './useCommands';
+import { RefreshCw } from 'lucide-react';
+import { useAgentCommands, usePreloadCommands } from './useCommands';
+import './slash-menu.css';
 
 export type SlashContext = { workId: string; agentId?: string; agentKind?: Agent['kind']; agentName?: string };
 export type SlashHandle = { handleKey: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean };
-export const isCommandToken = (value: string) => value.startsWith('/') && !/\s/.test(value);
+const isCommandToken = (value: string) => value.startsWith('/') && !/\s/.test(value);
+const refreshLabel = '重新整理指令清單';
 const kindLabels = { builtin: '內建', skill: '技能', custom: '自訂' };
 type Props = {
   value: string;
@@ -67,10 +70,18 @@ function useFocusedInput(input: Props['input']) {
   }, [input]);
   return focused;
 }
-export function SlashMenu({ value, context, input, onChange, ref }: Props) {
-  const { workId, agentId, agentKind, agentName } = context;
-  const focused = useFocusedInput(input);
-  const commands = useAgentCommands(workId, agentId, agentKind, focused && isCommandToken(value));
+export function SlashMenu(props: Props) {
+  const { workId, agentId, agentKind } = props.context;
+  const focused = useFocusedInput(props.input);
+  const agent = focused && workId && agentKind !== 'external' ? agentId : undefined;
+  usePreloadCommands(workId, agent);
+  if (!agent || !isCommandToken(props.value)) return null;
+  return <CommandMenu {...props} agent={agent} />;
+}
+
+function CommandMenu({ value, context, input, onChange, ref, agent }: Props & { agent: string }) {
+  const { workId, agentKind, agentName } = context;
+  const { commands, refreshing, refresh } = useAgentCommands(workId, agent);
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const id = useId();
@@ -83,8 +94,9 @@ export function SlashMenu({ value, context, input, onChange, ref }: Props) {
     setIndex(0);
     setDismissed(false);
   }, [value]);
-  const open = focused && !dismissed && (!rows || rows.length > 0);
-  const selected = rows?.[index];
+  const open = !dismissed && commands !== null && (value === '/' || !rows || rows.length > 0);
+  const activeIndex = Math.min(index, Math.max(0, (rows?.length ?? 0) - 1));
+  const selected = rows?.[activeIndex];
   const pick = (cmd: SlashCommand) => {
     onChange(`/${cmd.name} `);
     input.current?.focus({ preventScroll: true });
@@ -95,22 +107,23 @@ export function SlashMenu({ value, context, input, onChange, ref }: Props) {
     if (!open || !field) return;
     field.setAttribute('aria-controls', id);
     if (selected) {
-      field.setAttribute('aria-activedescendant', `${id}-${index}`);
-      document.getElementById(`${id}-${index}`)?.scrollIntoView({ block: 'nearest' });
+      field.setAttribute('aria-activedescendant', `${id}-${activeIndex}`);
+      document.getElementById(`${id}-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
     }
     return () => {
       field.removeAttribute('aria-controls');
       field.removeAttribute('aria-activedescendant');
     };
-  }, [open, selected, index, input, id]);
+  }, [open, selected, activeIndex, input, id]);
   useImperativeHandle(ref, () => ({
     handleKey(e) {
       if (!open || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
       if (e.key === 'Escape') setDismissed(true);
       else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        if (rows?.length) setIndex((index + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
+        if (rows?.length) setIndex((activeIndex + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
       } else if (e.key === 'Enter' || e.key === 'Tab') {
         if (selected) pick(selected);
+        else if (rows) return false;
       } else return false;
       e.preventDefault();
       e.stopPropagation();
@@ -123,16 +136,30 @@ export function SlashMenu({ value, context, input, onChange, ref }: Props) {
     <div className="slash-menu glass" ref={menu}>
       <div className="slash-menu-head">
         <span>{title}</span>
-        <span>↑↓ 選擇 · Enter 填入</span>
+        <div className="slash-menu-actions">
+          <span>↑↓ 選擇 · Enter 填入</span>
+          <button
+            type="button"
+            className="slash-refresh"
+            aria-label={refreshLabel}
+            title={refreshLabel}
+            disabled={refreshing || !rows}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={refresh}
+          >
+            <RefreshCw size={14} aria-hidden="true" className={refreshing ? 'is-spinning' : undefined} />
+          </button>
+        </div>
       </div>
       <div role="listbox" id={id} aria-label={title}>
         {!rows && <small>讀取中…</small>}
+        {rows?.length === 0 && <small>還沒有可用指令</small>}
         {rows?.map((cmd, i) => (
           <button
             type="button"
             role="option"
             tabIndex={-1}
-            aria-selected={i === index}
+            aria-selected={i === activeIndex}
             key={cmd.name}
             id={`${id}-${i}`}
             className="slash-item"

@@ -294,7 +294,7 @@ it('reconnects from the durable cursor, accepts completed replay and clears memo
   expect(await page.locator('.process-box').count()).toBe(0);
 }, 15_000);
 
-it('shares one lazy command request between both inputs; filters, navigates and picks without submitting', async () => {
+it('shares one focus preload between both inputs; filters, navigates and picks without submitting', async () => {
   let sent = 0;
   await page.route('**/messages', (route) => {
     sent++;
@@ -309,8 +309,11 @@ it('shares one lazy command request between both inputs; filters, navigates and 
   await mount();
   await bubble().click();
   const reply = page.getByRole('textbox', { name: '回覆…' });
+  await reply.focus();
+  await expect.poll(() => gets).toBe(1);
+  expect(await menu().count()).toBe(0);
   await reply.fill('文字 /');
-  expect(gets).toBe(0);
+  expect(await menu().count()).toBe(0);
   await reply.fill('/');
   await menu().waitFor();
   // A slow list must not turn an immediate Enter into a posted slash.
@@ -358,18 +361,20 @@ it('shares one lazy command request between both inputs; filters, navigates and 
 
 it('leaves raw commands usable after a failed lookup and keeps the menu on screen at high UI zoom', async () => {
   let attempts = 0;
+  // Hold the focus preload until / opens, then fail the shared in-flight request.
+  const first = Promise.withResolvers<Route>();
   await page.route('**/commands', (route) =>
-    ++attempts === 1
-      ? route.fulfill({ status: 503, json: { reason: '暫不可用' } })
-      : route.fulfill({ json: realCommands }),
+    ++attempts === 1 ? first.resolve(route) : route.fulfill({ json: realCommands }),
   );
   await mount();
   await page.evaluate(() => window.canvasFirst.zoom(300));
   await draft();
   const input = page.locator('.composer textarea');
   await input.fill('/');
-  await expect.poll(() => attempts).toBe(1);
+  await menu().waitFor();
+  await (await first.promise).fulfill({ status: 503, json: { reason: '暫不可用' } });
   await menu().waitFor({ state: 'detached' });
+  expect(attempts).toBe(1);
   expect(await page.getByRole('status').count()).toBe(0);
   await input.fill('');
   await input.fill('/');

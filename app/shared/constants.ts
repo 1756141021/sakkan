@@ -1,3 +1,4 @@
+export const DEFAULT_USER_NAME = 'User';
 export const DEFAULT_SESSION_TITLE = '新的對話';
 export const HOST = '127.0.0.1';
 export const API_PORT = 8800;
@@ -42,6 +43,12 @@ export const AGENT_INFO = {
   },
 } as const;
 export const AGENT_KINDS = Object.keys(AGENT_INFO) as (keyof typeof AGENT_INFO)[];
+export const AVATAR_TARGETS = ['user', ...AGENT_KINDS] as const;
+export type AvatarTarget = (typeof AVATAR_TARGETS)[number];
+export const MAX_AVATAR_BYTES = 8 * 1024 * 1024;
+export function userAvatar(name: string) {
+  return Array.from(name.trim())[0] ?? 'U';
+}
 export const BUILTIN_AGENT_KINDS = AGENT_KINDS.filter((kind) => kind !== 'external');
 export type BuiltinAgentKind = (typeof BUILTIN_AGENT_KINDS)[number];
 export function agentAvatar(kind: keyof typeof AGENT_INFO, connectedName?: string) {

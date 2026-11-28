@@ -165,7 +165,7 @@ it('Claude SDK sends MCP credentials on stdin only and correlates permission res
       expect(result.ok).toBe(true);
       expect(JSON.parse(result.text)).toMatchObject({
         configured: true,
-        permission: { behavior: 'deny', message: expect.stringContaining('妹妹沒有回答') },
+        permission: { behavior: 'deny', message: expect.stringContaining('使用者沒有回答') },
         images: [{ type: 'image', source: { media_type: 'image/png', data: 'YWJj' } }],
       });
     }

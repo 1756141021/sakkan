@@ -16,7 +16,7 @@ import { scene, versionFields } from './agent-fixture.js';
 import { connect, json } from './mcp-fixture.js';
 
 const defaultNote = '請接手這段工作，先閱讀交班單確認目前進度後繼續處理。';
-const edited = '## 妹妹編輯的交班單\n\n- 素材已確認，先處理背景。';
+const edited = '## 使用者編輯的交班單\n\n- 素材已確認，先處理背景。';
 
 // WorkHandle reopens through the same migration path as an existing work on disk.
 test('upgrades a populated v20 database without changing messages or rewriting old session events', async ({ f }) => {
@@ -114,7 +114,7 @@ test('assembles a local brief with live versions, file paths, selected/grouped a
     '請畫春日場景。',
     '原 Agent：畫師',
     '已完成線稿',
-    progress,
+    `User：${progress}`,
     '## 尚未完成的指點',
     '分組：參考圖組',
     '來自選區',

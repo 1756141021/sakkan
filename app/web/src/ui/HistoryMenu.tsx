@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, History } from 'lucide-react';
 import type { HistoryStep } from '@sakkan/shared';
 import { api } from '../api/client';
-import { actorAgent, historyTitle, toggleNotes, useAgentView } from '../api/agentView';
+import { actorAgent, historyTitle, toggleNotes, useAgentView, useProfile } from '../api/agentView';
 import { historyAction, run, selectedIds, selectMany, useSpace } from '../api/workspace';
 import { Avatar } from '../comments/AgentMenu';
 import { usePanTo } from '../canvas/usePanTo';
@@ -86,6 +86,7 @@ function useHistoryPages(id: string) {
 function HistoryPanel({ id }: { id: string }) {
   const { rows, panel, status, loadMore } = useHistoryPages(id),
     scene = useSpace((s) => s.scene)!,
+    userName = useProfile((s) => s.user_name),
     { pan } = usePanTo();
   function jump(step: HistoryStep) {
     let t = step.item_ids.map((id) => scene.items.find((t) => t.id === id)).find(Boolean);
@@ -106,7 +107,7 @@ function HistoryPanel({ id }: { id: string }) {
         {rows.map((r) => {
           const agent = actorAgent(r.actor, scene.agents),
             sub = r.actor.startsWith('subagent:') ? r.actor.split(':').slice(2).join(':') : null;
-          const title = historyTitle(agent?.name ?? (r.actor === 'user' ? '妹妹' : 'agent'), r.summary);
+          const title = historyTitle(agent?.name ?? (r.actor === 'user' ? userName : 'agent'), r.summary);
           return (
             <div key={r.id} data-step={r.id} className={'history-row' + (!r.applied ? ' undone' : '')}>
               <button className="step-target" title={title} onClick={() => jump(r)}>
