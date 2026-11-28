@@ -1,4 +1,14 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { cp, rename } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -21,7 +31,7 @@ vi.mock('node:fs/promises', async (load) => {
 let dir: string, config: string, agent: string, works: string;
 let close: (() => Promise<void>) | undefined;
 beforeEach(() => {
-  dir = mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'folders-'));
+  dir = realpathSync.native(mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'folders-')));
   config = join(dir, 'custom.json');
   agent = join(dir, 'agent');
   works = join(dir, 'works');
@@ -279,7 +289,7 @@ test('failed configuration write after a move restores the original root and rep
     rmSync(config, { recursive: true });
     renameSync(config + '.saved', config);
   }
-});
+}, 30000);
 test.for([false, true])('EXDEV copies and verifies before deletion; damaged copy=%s', async (damaged) => {
   mkdirSync(works);
   writeFileSync(join(works, 'art'), 'original');

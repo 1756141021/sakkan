@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import type { revealFolder } from '../src/platform/reveal-folder.js';
 
 export const host = `${HOST}:${API_PORT}`;
 async function fixture() {
-  const dir = await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-test-'));
+  const dir = realpathSync.native(await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-test-')));
   const env = environment(dir),
     revealed: { path: string; select: boolean }[] = [];
   const reveal: typeof revealFolder = async (path, _platform, select = false) => {
