@@ -215,9 +215,10 @@ afterAll(async () => {
 });
 
 it('renders same-seq SSE on a measured bubble and card; tracks manual, completed and restarted turns', async () => {
-  await page.clock.install({ time: new Date(snapshot.started_at) });
+  const start = Date.parse(snapshot.started_at);
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.setFixedTime(new Date(start));
   await mount();
-  await page.clock.pauseAt(new Date(snapshot.started_at));
   const before = await bubble().boundingBox();
   progress();
   const pill = page.getByRole('button', { name: snapshot.summary, exact: true });
@@ -239,7 +240,8 @@ it('renders same-seq SSE on a measured bubble and card; tracks manual, completed
   expect(await page.locator('.thread-streaming p').innerText()).toBe(snapshot.text);
   expect(await page.locator('.cursor-blink').count()).toBe(1);
   expect(await page.locator('.bubble-progress-pill,.thread-status').count()).toBe(0);
-  await page.clock.fastForward(2000);
+  await page.clock.setFixedTime(new Date(start + 2000));
+  await page.clock.fastForward(1000);
   expect(await summary.innerText()).toContain('0:02');
   await evidence('thread-live');
   await summary.click();
@@ -256,6 +258,7 @@ it('renders same-seq SSE on a measured bubble and card; tracks manual, completed
   expect(await summary.getAttribute('aria-expanded')).toBe('false');
   expect(await page.locator('.thread-streaming').count()).toBe(0);
   const elapsed = await page.locator('.elapsed').innerText();
+  await page.clock.setFixedTime(new Date(start + 6000));
   await page.clock.fastForward(4000);
   expect(await page.locator('.elapsed').innerText()).toBe(elapsed);
   await summary.click();
