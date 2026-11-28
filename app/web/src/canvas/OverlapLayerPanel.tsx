@@ -90,7 +90,13 @@ function usePlacement(box: Cluster['box'], size: Size) {
   return ref;
 }
 function Rename({ value, label, finish }: { value: string; label: string; finish: (s?: string) => void }) {
-  const cancel = useRef(false);
+  const cancel = useRef(false),
+    done = useRef(false);
+  const commit = (raw: string) => {
+    if (done.current) return;
+    done.current = true;
+    finish(cancel.current ? undefined : raw.trim() || undefined);
+  };
   return (
     <input
       className="psd-comp-rename"
@@ -101,7 +107,7 @@ function Rename({ value, label, finish }: { value: string; label: string; finish
       onFocus={(e) => e.currentTarget.select()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      onBlur={(e) => finish(cancel.current ? undefined : e.currentTarget.value.trim() || undefined)}
+      onBlur={(e) => commit(e.currentTarget.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (!e.nativeEvent.isComposing && (e.key === 'Escape' || e.key === 'Enter')) {

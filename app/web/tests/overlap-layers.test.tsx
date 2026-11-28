@@ -207,7 +207,11 @@ async function menu(layer: string, action: string) {
   await page.getByRole('menuitem', { name: action, exact: true }).click();
 }
 async function output(name: string) {
-  const [r] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/psd/stack')), btn(name).click()]);
+  const mode = name.includes('PSD') ? 'psd' : 'flatten';
+  const [r] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/psd/stack') && r.request().postDataJSON()?.mode === mode),
+    btn(name).click(),
+  ]);
   expect(r.status(), await r.text()).toBe(200);
   return rest.stackCanvasImages.response.parse(await r.json());
 }
@@ -383,10 +387,20 @@ it('creates, switches and persists a radio folder; renames, collapses, dissolves
   await name.fill('表情差分');
   await name.press('Enter');
   await row('表情差分').waitFor();
-  await eye('表情差分').click();
-  await near(290, 252, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   const layer = async (id: string) => (await items()).find((t) => t.id === id)!;
-  await expect.poll(async () => (await layer(u.id)).data_json.layer_group).toMatchObject({ hidden: true });
+  await expect
+    .poll(async () => (await layer(u.id)).data_json.layer_group, { timeout: 10_000 })
+    .toMatchObject({
+      name: '表情差分',
+    });
+  await eye('表情差分').click();
+  await expect.poll(() => eye('表情差分').getAttribute('aria-pressed'), { timeout: 10_000 }).toBe('false');
+  await near(290, 252, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
+  await expect
+    .poll(async () => (await layer(u.id)).data_json.layer_group, { timeout: 10_000 })
+    .toMatchObject({
+      hidden: true,
+    });
   expect((await layer(b.id)).hidden).toBe(false);
   expect((await layer(u.id)).hidden).toBe(true);
   await eye('表情差分').click();
@@ -506,7 +520,8 @@ it('saves, restores, renames, tiles and deletes comps and opens packed radio fol
   await btn('月光').click();
   await near(290, 252, [96, 144, 192, 255]).toBeLessThanOrEqual(4);
   await menu(base, '批次平鋪所有組合到畫布');
-  await expect.poll(async () => (await items()).length).toBe(3);
+  await expect.poll(async () => (await items()).length, { timeout: 10_000 }).toBe(3);
+  await expect.poll(() => btn('打包為 PSD 圖層檔').isDisabled(), { timeout: 10_000 }).toBe(false);
   await shot('09-overlap-comps');
   const packed = await output('打包為 PSD 圖層檔');
   const native = page.getByRole('region', { name: 'PSD 圖層面板' }),
