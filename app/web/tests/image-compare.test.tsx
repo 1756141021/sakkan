@@ -417,6 +417,12 @@ it.each([50, 150])(
     await expect
       .poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale')))
       .toBe(String(scale / 100));
+    await expect
+      .poll(async () => {
+        const image = await rect(frame());
+        return image.x >= 0 && image.x + image.width <= 490;
+      })
+      .toBe(true);
     const bad = await dialog()
       .locator('button,select,output,p')
       .evaluateAll((controls) =>
@@ -428,9 +434,6 @@ it.each([50, 150])(
           .map((n) => n.textContent),
       );
     expect(bad).toEqual([]);
-    const image = await rect(frame());
-    expect(image.x).toBeGreaterThanOrEqual(0);
-    expect(image.x + image.width).toBeLessThanOrEqual(490);
     await evidence(`05-ui-${scale}`);
     await control('100%').click();
     expect((await rect(frame())).width).toBe(1600);
