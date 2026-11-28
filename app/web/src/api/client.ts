@@ -48,7 +48,7 @@ export function route(key: Endpoint, params: Record<string, string | number> = {
   return rest[key].path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]));
 }
 export function asset(
-  key: 'getThumb' | 'getBlob' | 'getCover' | 'avatarFile',
+  key: 'getThumb' | 'getBlob' | 'getCover' | 'avatarFile' | 'psdAsset',
   params: Record<string, string | number>,
 ) {
   return mock ? mock.asset(key, params) : route(key, params);
@@ -200,7 +200,9 @@ async function parseResponse<K extends Endpoint>(key: K, response: Response): Pr
       detail.conflict_id,
     );
   }
-  return rest[key].response.parse(await response.json()) as ResponseOf<K>;
+  const value =
+    key === 'exportPsdPng' || key === 'psdAsset' ? new Uint8Array(await response.arrayBuffer()) : await response.json();
+  return rest[key].response.parse(value) as ResponseOf<K>;
 }
 // While offline, the shared health check owns retries for all streams. Otherwise preserve the SSE retry delay.
 function liveStream(url: () => string, listen: (source: EventSource) => void, recovered?: () => void) {

@@ -12,7 +12,7 @@ function cleanStem(item: Item) {
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '')
     .replace(/\p{Surrogate}/gu, '\uFFFD')
     .trim()
-    .replace(/\.(?:a?png|jpe?g|webp|gif|avif|tiff?|svg|mp4|webm|html?|md|markdown)$/i, '');
+    .replace(/\.(?:a?png|jpe?g|webp|gif|avif|tiff?|ps[db]|svg|mp4|webm|html?|md|markdown)$/i, '');
   // Windows also reserves device names followed by a dot and another extension.
   const portable = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *\./i.test(cleaned) ? `_${cleaned}` : cleaned;
   return (

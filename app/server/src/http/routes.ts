@@ -14,6 +14,7 @@ import { undoRedo, listHistory } from '../db/history.js';
 import { currentProgresses, currentStatuses, putPresence, presenceConnection, markSeen } from '../db/runtime.js';
 import { avatarFilePath, getSettings, removeAvatar, saveAvatar, saveSettings } from '../works/settings.js';
 import { cover, filePath, fileRecord, putFile, setPoster, Thumbnails } from '../blobs/store.js';
+import { psdRoutes } from './psd-routes.js';
 import { mediaUpload } from './media-upload.js';
 
 import { register } from './register.js';
@@ -181,6 +182,7 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
       archiveItem(works.get(params.id), 'user', params.item_id, name === 'archiveItem'),
     );
   mediaUpload(app, works, thumbs);
+  psdRoutes(app, works, thumbs);
   register(
     app,
     'createVersion',
@@ -222,7 +224,9 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
     const h = works.get(params.id);
     if (
       h.db
-        .prepare("SELECT 1 FROM versions WHERE blob_sha=? AND mime IN ('video/mp4','video/webm','text/html')")
+        .prepare(
+          "SELECT 1 FROM versions WHERE blob_sha=? AND mime IN ('video/mp4','video/webm','text/html','image/vnd.adobe.photoshop')",
+        )
         .get(params.sha)
     )
       fail(404, '請讀取預覽圖');

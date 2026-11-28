@@ -1,6 +1,7 @@
 import { openSync, closeSync, readSync, statSync } from 'node:fs';
 import sharp from 'sharp';
-import type { Version } from '@sakkan/shared';
+import { isPsdFile, type Version } from '@sakkan/shared';
+import { inspectPsdHeader } from './psd-parse.js';
 import { fail } from '../works/paths.js';
 import { mp4Metadata, webmMetadata } from './video.js';
 import { maxBytes } from './download.js';
@@ -28,7 +29,8 @@ async function inspect(
   size: number,
   filename: string,
 ): Promise<DetectedMedia> {
-  const head = read(0, Math.min(size, 16));
+  const head = read(0, Math.min(size, 26));
+  if (head.toString('ascii', 0, 4) === '8BPS' || isPsdFile(filename)) return inspectPsdHeader(head, size);
   if (
     head.toString('ascii', 4, 8) === 'ftyp' &&
     !['avif', 'avis', 'mif1', 'msf1', 'heic', 'heix'].includes(head.toString('ascii', 8, 12))

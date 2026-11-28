@@ -228,6 +228,13 @@ async function ready() {
         .evaluateAll((imgs) => imgs.filter((n) => (n as HTMLImageElement).naturalWidth).length),
     )
     .toBe(2);
+  await expect
+    .poll(async () => {
+      const r = await rect(frame());
+      const vw = await page.evaluate(() => innerWidth);
+      return r.width > 0 && r.x >= -1 && r.x + r.width <= vw + 1;
+    })
+    .toBe(true);
 }
 async function openStudy() {
   await enter();

@@ -184,6 +184,7 @@ export function listen(id: string, fn: (e: CanvasEvent) => void) {
   };
 }
 export function asset(key: string, p: Record<string, string | number>) {
+  if (key === 'psdAsset') return rest.psdAsset.path.replace(/:(\w+)/g, (_, k: string) => encodeURIComponent(p[k]));
   if (key === 'avatarFile') return avatarImages.get(String(p.file)) ?? '';
   return (key === 'getCover' ? covers.get(String(p.id)) : media.get(String(p.sha))) ?? '';
 }

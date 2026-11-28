@@ -12,12 +12,13 @@ import {
 } from 'node:fs';
 import { type Readable } from 'node:stream';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
+import { stagePsd, withReadyPsd } from './psd-parse.js';
 import { stageFile } from './stage.js';
 import { singlePage, stagePage } from './pages.js';
 import { markdownMeta, markdownTooLarge, maxMarkdownBytes, stageMarkdown } from './markdown.js';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
-import { THUMB_SIZES, fileSchema, isMarkdownFile, versionSchema, type FileRecord } from '@sakkan/shared';
+import { THUMB_SIZES, fileSchema, isMarkdownFile, isPsd, versionSchema, type FileRecord } from '@sakkan/shared';
 import { insert, now, decode } from '../db/records.js';
 import { mutation } from '../db/events.js';
 import { directPath, diskName, fail, localClock, type ImageName } from '../works/paths.js';
@@ -118,6 +119,22 @@ async function storeMedia<T>(h: WorkHandle, input: MediaSource, name: ImageName,
         meta.height = design?.h ?? 800;
         meta.media_json = { csp_domains: design?.csp_domains ?? [] };
       }
+    }
+    if (isPsd(meta.media_json)) {
+      const content = { sha: stored.sha, bytes: stored.bytes, source: stored.path };
+      return await stagePsd(h, stored.path, stored.sha, (d) =>
+        useStaged(
+          h,
+          imageContent(d.poster),
+          { mime: 'image/png', width: d.meta.width, height: d.meta.height, media_json: null },
+          'png',
+          { kind: 'poster', clock: localClock() },
+          (publishPoster) =>
+            withReadyPsd(h, stored.sha, d, publishPoster().file.sha, () =>
+              useStaged(h, content, d.meta, d.meta.media_json.is_psb ? 'psb' : 'psd', name, run),
+            ),
+        ),
+      );
     }
     if (meta.mime === 'text/html') name = { kind: 'page', clock: localClock() };
     const ext =

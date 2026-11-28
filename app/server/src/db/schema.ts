@@ -200,6 +200,10 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
     from_title TEXT NOT NULL, summary TEXT NOT NULL, first_message_id TEXT NOT NULL UNIQUE REFERENCES messages,
     created_at TEXT NOT NULL
   );`,
+  `CREATE TABLE IF NOT EXISTS psd_documents (
+    version_id TEXT PRIMARY KEY REFERENCES versions(id), item_id TEXT NOT NULL REFERENCES items(id),
+    initial_manifest_json TEXT NOT NULL, manifest_json TEXT NOT NULL, state_json TEXT NOT NULL, updated_at TEXT NOT NULL
+  );`,
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

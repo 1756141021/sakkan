@@ -5,6 +5,7 @@ import type { Tile } from '../geometry';
 import { tileCaption } from '../TileContent';
 import { animatedMedia } from './AnimatedPicture';
 import { pageMedia } from './PagePicture';
+import { psdMedia } from '../psd/PsdPicture';
 import { svgMedia } from './SvgPicture';
 import { videoMedia } from './VideoPicture';
 import { rasterFrame, rasterUrl } from './raster';
@@ -105,6 +106,7 @@ export function tileBackdrop(t: Tile, fill: string, shadowColor: string, noteCol
 
 const modules: Record<ReturnType<typeof tileMedia>, MediaModule> = {
   image: { Picture: Raster, frame: rasterFrame },
+  psd: psdMedia,
   svg: svgMedia,
   animated: animatedMedia,
   video: videoMedia,

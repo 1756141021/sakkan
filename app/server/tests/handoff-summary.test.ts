@@ -23,14 +23,15 @@ test('upgrades a populated v20 database without changing messages or rewriting o
   const { id, h, session, body } = await scene(f);
   const { thread, message } = await f.success('createMessage', { id }, body);
   const before = replay(h, 0);
-  h.db.exec('DROP TABLE session_handoffs; DELETE FROM schema_version WHERE version=21');
+  const latestSchema = h.db.prepare('SELECT max(version) n FROM schema_version').get()?.n;
+  h.db.exec('DROP TABLE session_handoffs; DELETE FROM schema_version WHERE version>=21');
   expect(h.db.prepare('SELECT max(version) n FROM schema_version').get()?.n).toBe(20);
   h.close();
   const plain = await f.success('getThread', { id, thread_id: thread.id });
   expect(plain.handoff).toBeNull();
   expect(plain.messages[0].message).toEqual(message);
   expect(replay(h, 0)).toEqual(before);
-  expect(h.db.prepare('SELECT max(version) n FROM schema_version').get()?.n).toBe(21);
+  expect(h.db.prepare('SELECT max(version) n FROM schema_version').get()?.n).toBe(latestSchema);
   const result = await f.success(
     'transferSession',
     { id, session_id: session.id },

@@ -1,6 +1,8 @@
 import { lstatSync } from 'node:fs';
 import { ulid } from 'ulid';
 import {
+  isPsd,
+  psdMime,
   hasVersionDesignSize,
   isMarkdown,
   markdownSource,
@@ -17,6 +19,7 @@ import {
 } from '@sakkan/shared';
 import { directPath, fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
+import { psdForVersion } from '../blobs/psd-parse.js';
 import { filePath, fileRecord } from '../blobs/store.js';
 
 import { getItem, insert, now, update } from './records.js';
@@ -164,6 +167,7 @@ function versionMedia(h: WorkHandle, file: FileRecord, proposed: VersionInput['m
     }
     return proposed && 'csp_domains' in proposed ? proposed : { csp_domains: [] };
   }
+  if (isPsd(proposed) && file.mime !== psdMime) fail(400, '這個原檔不是 PSD');
   if (isMarkdown(proposed)) fail(400, '這個原檔不是 Markdown 文件');
   const previous = h.db
     .prepare('SELECT media_json FROM versions WHERE blob_sha=? ORDER BY num DESC LIMIT 1')
@@ -192,21 +196,33 @@ export function writeVersion(s: Step, item: Item, input: VersionInput, initial =
   if (copy_from_version_id && !copied) fail(400, '複製來源版本與原檔不符');
   if (fields.parent_version_id) validateLinks(h, item.id, { current_version_id: fields.parent_version_id });
   const num = Number(h.db.prepare('SELECT MAX(num) n FROM versions WHERE item_id=?').get(item.id)?.n ?? 0) + 1;
+  const media = versionMedia(h, file, fields.media_json) ?? null;
+  const genMeta = shareableMetadata(fields.gen_meta_json);
+  const psd = mime === psdMime ? psdForVersion(h, file.sha, copySource ?? undefined) : undefined;
   const version = versionSchema.parse({
     ...fields,
     mime,
-    poster_sha: copied?.poster_sha ?? null,
-    media_json: versionMedia(h, file, fields.media_json) ?? null,
-    gen_meta_json: shareableMetadata(fields.gen_meta_json),
+    poster_sha: psd?.posterSha ?? copied?.poster_sha ?? null,
+    media_json: media,
+    gen_meta_json: genMeta,
     width: mime === 'text/html' ? fields.width : width,
     height: mime === 'text/html' ? fields.height : height,
-    id: ulid(),
+    id: psd?.versionId ?? ulid(),
     item_id: item.id,
     num,
     created_by: actor,
     created_at: now(),
   });
   insert(h.db, 'versions', version);
+  if (psd)
+    insert(h.db, 'psd_documents', {
+      version_id: version.id,
+      item_id: item.id,
+      initial_manifest_json: psd.initial,
+      manifest_json: psd.manifest,
+      state_json: psd.state,
+      updated_at: now(),
+    });
   const parent = source ?? version.parent_version_id;
   if (parent)
     insert(h.db, 'lineage', { child_version_id: version.id, source_version_id: parent, relation: 'edit_from' });

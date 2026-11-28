@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { rest, multipartMediaFields, isMarkdownFile, markdownMime } from '@sakkan/shared';
-import { stageUpload, withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { fileRecord, stageUpload, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { download } from '../blobs/download.js';
 import { maxVideoBytes } from '../blobs/media.js';
 import { placeItem } from '../db/canvas.js';
@@ -92,7 +92,8 @@ export function mediaUpload(app: FastifyInstance, works: Catalog, thumbs: Thumbn
             source_version_id: 'source_version_id' in body ? body.source_version_id : undefined,
             at_sec: 'at_sec' in body ? body.at_sec : undefined,
           });
-          if (meta.mime.startsWith('image/')) thumbs.enqueue(h, file);
+          if (result.version.poster_sha) thumbs.enqueue(h, fileRecord(h, result.version.poster_sha));
+          else if (meta.mime.startsWith('image/')) thumbs.enqueue(h, file);
           return contract.response.parse(result);
         });
       } finally {

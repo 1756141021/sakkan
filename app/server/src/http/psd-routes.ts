@@ -1,0 +1,349 @@
+import { lstatSync, readdirSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { ulid } from 'ulid';
+import type { FastifyInstance } from 'fastify';
+import {
+  initialPsdState,
+  psdManifestSchema,
+  psdViewStateSchema,
+  versionSchema,
+  titleOf,
+  type Item,
+  type PsdLayerNode,
+  type PsdManifest,
+  type PsdViewState,
+  type RequestOf,
+} from '@sakkan/shared';
+import type { Catalog, WorkHandle } from '../works/catalog.js';
+import { fail, localClock } from '../works/paths.js';
+import { liveItem } from '../db/item-writes.js';
+import { requireAvailable } from '../db/protection.js';
+import { mutation } from '../db/events.js';
+import { decode } from '../db/records.js';
+import { emptyRight } from '../db/copies.js';
+import { placeItem } from '../db/canvas.js';
+import { withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { writeLayerAssets, capabilities } from '../blobs/psd-parse.js';
+import {
+  allLayers,
+  boundsOf,
+  composeRaw,
+  composePng,
+  compState,
+  effectiveLayers,
+  psdJob,
+  psdDir,
+  psdAssetPath,
+} from '../blobs/psd-composite.js';
+import { register } from './register.js';
+
+function document(h: WorkHandle, id: string) {
+  const item = liveItem(h, id),
+    row =
+      h.db.prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?').get(item.current_version_id, id) ??
+      fail(404, '目前版本沒有 PSD 圖層');
+  const version_id = String(row.version_id),
+    manifest = psdManifestSchema.parse(JSON.parse(String(row.manifest_json))),
+    state = psdViewStateSchema.parse(JSON.parse(String(row.state_json)));
+  return {
+    h,
+    item,
+    dir: psdDir(h.dir, version_id),
+    initial: String(row.initial_manifest_json),
+    stamp: String(row.updated_at),
+    result: { version_id, manifest, state },
+  };
+}
+type Doc = ReturnType<typeof document>;
+function checkedState(m: PsdManifest, s: PsdViewState) {
+  if (Buffer.byteLength(JSON.stringify(s)) > 4 * 1024 ** 2) fail(413, 'PSD 狀態資料超過上限');
+  const layers = new Map(Array.from(allLayers(m.layers), (l) => [l.id, l]));
+  const comps = [...m.layerComps, ...s.userComps];
+  if (
+    new Set(comps.map((c) => c.id)).size !== comps.length ||
+    (s.activeCompId !== null && !comps.some((c) => c.id === s.activeCompId))
+  )
+    fail(400, 'PSD 圖層組合無效或重複');
+  for (const map of [s.overrides, ...s.userComps.map((c) => c.layerOverrides)])
+    for (const [id, o] of Object.entries(map)) {
+      const l = layers.get(id);
+      if (!l || (o.blendMode === 'pass through' && l.kind !== 'group')) fail(400, '圖層覆寫指向無效圖層');
+    }
+  if (Object.keys(s.radioGroups).some((id) => layers.get(id)?.kind !== 'group')) fail(400, '請指定 PSD 群組');
+  return s;
+}
+function save(doc: Doc, manifest: PsdManifest, state: PsdViewState) {
+  const {
+    h,
+    item,
+    result: { version_id },
+  } = doc;
+  requireAvailable(h, 'user', liveItem(h, item.id));
+  return mutation(h, (notify) => {
+    // A render may have yielded to a state edit, a version switch or a reset. Do not overwrite it.
+    const res = h.db
+      .prepare(
+        `UPDATE psd_documents SET manifest_json=?,state_json=?,updated_at=? WHERE version_id=? AND updated_at=? AND EXISTS(SELECT 1 FROM items WHERE id=? AND current_version_id=? AND archived_at IS NULL)`,
+      )
+      .run(
+        JSON.stringify(manifest),
+        JSON.stringify(state),
+        new Date(Math.max(Date.now(), Date.parse(doc.stamp) + 1)).toISOString(),
+        version_id,
+        doc.stamp,
+        item.id,
+        version_id,
+      );
+    if (!res.changes) fail(409, 'PSD 已更新，請重新讀取後再試');
+    const version = versionSchema.parse(decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(version_id)!));
+    notify({ type: 'version.updated', payload: version });
+    return { version_id, manifest, state };
+  });
+}
+function assetNames(m: PsdManifest) {
+  const names = new Set<string>();
+  if (m.compositePreviewAsset) names.add(m.compositePreviewAsset);
+  for (const l of allLayers(m.layers)) {
+    for (const name of Object.values(l.assets ?? {})) names.add(name);
+    for (const mask of [l.mask, l.realMask]) {
+      if (mask?.originalAsset) names.add(mask.originalAsset);
+      if (mask?.proxyAsset) names.add(mask.proxyAsset);
+    }
+  }
+  return names;
+}
+function collectMerged(dir: string, m: PsdManifest) {
+  const keep = assetNames(m);
+  for (const name of readdirSync(dir))
+    if (/^merged_[0-9A-HJKMNP-TV-Z]{26}_(orig|proxy|thumb)\.png$/.test(name) && !keep.has(name))
+      rmSync(psdAssetPath(dir, name), { force: true });
+}
+type Merge = RequestOf<'mergePsdLayers'>['body'];
+function findParent(layers: PsdLayerNode[], id: string): PsdLayerNode[] | undefined {
+  if (layers.some((l) => l.id === id)) return layers;
+  for (const l of layers)
+    if (l.children) {
+      const found = findParent(l.children, id);
+      if (found) return found;
+    }
+}
+// Keep hidden branches in their original folders when merging visible layers; a hidden base also hides its clips.
+function hiddenBranches(layers: PsdLayerNode[], effective: Map<string, PsdLayerNode>): PsdLayerNode[] {
+  const out: PsdLayerNode[] = [];
+  let baseVisible = false;
+  for (const l of layers) {
+    const visible = !!effective.get(l.id)?.visible;
+    if (!l.clipping) baseVisible = visible;
+    if (!visible || !baseVisible) {
+      out.push(l);
+      continue;
+    }
+    if (l.children) {
+      const children = hiddenBranches(l.children, effective);
+      if (children.length) out.push({ ...l, children, bbox: boundsOf(children) });
+    }
+  }
+  return out;
+}
+function mergePlan(m: PsdManifest, state: PsdViewState, body: Merge) {
+  const tree = effectiveLayers(m, state),
+    effective = new Map(Array.from(allLayers(tree), (l) => [l.id, l]));
+  const ids = body.op === 'merge-selected' ? body.layer_ids : 'layer_id' in body ? [body.layer_id] : [];
+  const siblings = ids.length ? (findParent(m.layers, ids[0]) ?? fail(400, '找不到合併圖層')) : m.layers;
+  const selected = new Set(ids),
+    i = siblings.findIndex((l) => l.id === ids[0]);
+  if (body.op === 'merge-visible')
+    for (const l of siblings) {
+      if (effective.get(l.id)?.visible) selected.add(l.id);
+    }
+  if (body.op === 'merge-up' || body.op === 'merge-down') {
+    const next = siblings[i + (body.op === 'merge-up' ? 1 : -1)];
+    if (!next) fail(400, '這個方向沒有可合併的相鄰圖層');
+    selected.add(next.id);
+  }
+  if (body.op === 'merge-group' && siblings[i]?.kind !== 'group') fail(400, '請選取要合併的群組');
+  const chosen = siblings.filter((l) => selected.has(l.id));
+  if (chosen.length !== selected.size) fail(400, '請選取同一個群組內的圖層，不能跨群組合併');
+  if (!chosen.length) fail(400, '沒有可合併的圖層');
+  const render = (body.op === 'merge-visible' ? tree : chosen.map((l) => effective.get(l.id)!)).map((l) => ({ ...l }));
+  // A stack made entirely of clipped layers remains clipped to its external base after baking.
+  const clipped = body.op !== 'merge-visible' && render.every((l) => l.clipping);
+  if (clipped) render[0].clipping = false;
+  if (body.op !== 'merge-visible' && !clipped && render[0].clipping) fail(400, '請一併選取剪裁遮色片的基底圖層');
+  return {
+    render,
+    clipped,
+    name: body.op === 'merge-visible' ? '合併可見圖層' : `${chosen.at(-1)!.name}（已合併）`,
+    replace(node: PsdLayerNode) {
+      if (body.op === 'merge-visible') {
+        m.layers = [...hiddenBranches(siblings, effective), node];
+        return;
+      }
+      const last = chosen.at(-1)!.id;
+      siblings.splice(
+        0,
+        siblings.length,
+        ...siblings.flatMap((l) => (l.id === last ? [node] : selected.has(l.id) ? [] : [l])),
+      );
+    },
+  };
+}
+function prune(m: PsdManifest, s: PsdViewState) {
+  const keep = new Set(Array.from(allLayers(m.layers), (l) => l.id));
+  for (const map of [
+    s.overrides,
+    s.radioGroups,
+    ...m.layerComps.map((c) => c.layerOverrides),
+    ...s.userComps.map((c) => c.layerOverrides),
+  ])
+    for (const k of Object.keys(map)) if (!keep.has(k)) delete map[k];
+  function updateBounds(nodes: PsdLayerNode[]) {
+    for (const n of nodes)
+      if (n.children) {
+        updateBounds(n.children);
+        n.bbox = boundsOf(n.children);
+      }
+  }
+  updateBounds(m.layers);
+  m.capabilitiesReport = capabilities(m.layers);
+  s.useOriginalComposite = false;
+}
+async function merge(doc: Doc, body: Merge) {
+  requireAvailable(doc.h, 'user', doc.item);
+  const m = doc.result.manifest,
+    state = checkedState(m, body.state ?? doc.result.state),
+    plan = mergePlan(m, state, body),
+    box = boundsOf(plan.render),
+    id = `merged_${ulid()}`;
+  let published = false;
+  try {
+    const baked =
+      box.right > box.left && box.bottom > box.top
+        ? await writeLayerAssets(doc.dir, id, await composeRaw(doc.dir, plan.render, box), box)
+        : { bbox: box };
+    plan.replace({
+      id,
+      kind: 'pixel',
+      name: plan.name,
+      visible: true,
+      opacity: 1,
+      fillOpacity: 1,
+      blendMode: 'normal',
+      clipping: plan.clipped,
+      transparencyShapesLayer: true,
+      blendClippedElements: true,
+      ...baked,
+    });
+    prune(m, state);
+    const result = save(doc, m, state);
+    published = true;
+    collectMerged(doc.dir, m);
+    return result;
+  } finally {
+    if (!published)
+      for (const suffix of ['orig', 'proxy', 'thumb'])
+        rmSync(psdAssetPath(doc.dir, `${id}_${suffix}.png`), { force: true });
+  }
+}
+async function renderJob<T>(h: WorkHandle, run: () => Promise<T>) {
+  h.pending++;
+  try {
+    return await psdJob(run);
+  } finally {
+    h.pending--;
+  }
+}
+async function materialize(doc: Doc, body: RequestOf<'materializePsd'>['body'], thumbs: Thumbnails) {
+  const {
+    h,
+    item,
+    result: { manifest: m },
+  } = doc;
+  const state = checkedState(m, body.state ?? doc.result.state);
+  const comps = [...m.layerComps, ...state.userComps];
+  const ids = body.mode === 'canvas' ? [null] : (body.comp_ids ?? comps.map((c) => c.id));
+  if (
+    !ids.length ||
+    ids.length > 32 ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => id !== null && !comps.some((c) => c.id === id))
+  )
+    fail(400, '請選取 1 到 32 套不同的有效組合');
+  if (ids.length * m.width * m.height > 128_000_000) fail(413, '批次平鋪超過 PSD 像素預算，請減少組合數');
+  const items: Item[] = [];
+  for (const id of ids) {
+    const view = id === null ? state : compState(state, id),
+      name = comps.find((c) => c.id === view.activeCompId)?.name ?? '目前組合';
+    const png = await composePng(doc.dir, m, view);
+    const source = liveItem(h, item.id);
+    if (source.current_version_id !== doc.result.version_id) fail(409, 'PSD 版本已切換');
+    items.push(
+      await withStagedFile(h, png, { kind: 'paste', clock: localClock() }, (publish) => {
+        const { file } = publish();
+        const placed = placeItem(h, 'user', file, {
+          x: emptyRight(h, { ...item, rotation: 0 }, item),
+          y: item.y,
+          w: item.w,
+          title: `${titleOf(item)} · ${name}`,
+        });
+        thumbs.enqueue(h, file);
+        return placed.item;
+      }),
+    );
+  }
+  return { items };
+}
+export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
+  register(app, 'getPsdManifest', ({ params: p }) => document(works.get(p.id), p.item_id).result);
+  register(app, 'patchPsdState', ({ params: p, body }) => {
+    const doc = document(works.get(p.id), p.item_id),
+      { manifest: m, state } = doc.result;
+    const next = checkedState(m, { ...state, ...body });
+    if (body.useOriginalComposite === undefined && (body.overrides || body.activeCompId !== undefined))
+      next.useOriginalComposite = false;
+    const saved = save(doc, m, next);
+    return { version_id: saved.version_id, state: saved.state };
+  });
+  register(app, 'psdAsset', async ({ params: p }, reply) => {
+    const h = works.get(p.id),
+      row = h.db.prepare('SELECT manifest_json FROM psd_documents WHERE version_id=?').get(p.version_id);
+    if (!row || !assetNames(psdManifestSchema.parse(JSON.parse(String(row.manifest_json)))).has(p.asset))
+      fail(404, '找不到 PSD 資產');
+    const path = psdAssetPath(psdDir(h.dir, p.version_id), p.asset);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) fail(404, '找不到 PSD 資產');
+    reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable');
+    return readFile(path);
+  });
+  register(app, 'exportPsdPng', ({ params: p, body }, reply) => {
+    const h = works.get(p.id);
+    return renderJob(h, async () => {
+      const d = document(h, p.item_id),
+        m = d.result.manifest,
+        state = checkedState(m, body?.state ?? d.result.state);
+      const png = await composePng(d.dir, m, body?.comp_id ? compState(state, body.comp_id) : state);
+      reply
+        .type('image/png')
+        .header('Cache-Control', 'no-store')
+        .header('Content-Disposition', 'attachment; filename="composition.png"');
+      return png;
+    });
+  });
+  register(app, 'materializePsd', ({ params: p, body }) => {
+    const h = works.get(p.id);
+    return renderJob(h, () => materialize(document(h, p.item_id), body, thumbs));
+  });
+  register(app, 'mergePsdLayers', ({ params: p, body }) => {
+    const h = works.get(p.id);
+    return renderJob(h, () => merge(document(h, p.item_id), body));
+  });
+  register(app, 'resetPsd', ({ params: p }) => {
+    const h = works.get(p.id);
+    return renderJob(h, async () => {
+      const d = document(h, p.item_id),
+        m = psdManifestSchema.parse(JSON.parse(d.initial));
+      const result = save(d, m, initialPsdState(m));
+      collectMerged(d.dir, m);
+      return result;
+    });
+  });
+}

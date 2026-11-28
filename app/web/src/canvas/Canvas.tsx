@@ -1,5 +1,6 @@
 import { useBackgroundDraft } from '../api/background';
 import { LayerPanel } from './LayerPanel';
+import { PsdLayerPanel } from './psd/PsdLayerPanel';
 import { CanvasTiles } from './CanvasTiles';
 import { usePresence } from './usePresence';
 import { CanvasGroupFrames, GroupNames, SelectionToolbar, Marquee } from './CanvasGroups';
@@ -269,6 +270,7 @@ function Surface({ scene }: { scene: Scene }) {
         size={size}
         preview={setPreview}
       />
+      <PsdLayerPanel workId={id} selected={selected} tiles={rendered.tiles} size={size} />
       <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />
     </MediaContext.Provider>
   );

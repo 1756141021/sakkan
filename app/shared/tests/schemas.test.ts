@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   AVATAR_TARGETS,
+  isPsdFile,
+  isPsd,
+  psdMime,
+  mediaKind,
+  mediaJsonSchema,
+  psdMaskMetaSchema,
+  initialPsdState,
+  psdViewStateSchema,
   DEFAULT_USER_NAME,
   rest,
   userAvatar,
@@ -43,6 +51,23 @@ it('defaults legacy profiles and validates avatar targets, PNG filenames and tri
   expect(rest.patchSettings.request.parse({ body: { user_name: ' 安 ' } }).body.user_name).toBe('安');
   for (const user_name of [' ', '安'.repeat(31)])
     expect(rest.patchSettings.request.safeParse({ body: { user_name } }).success).toBe(false);
+});
+it('identifies both Photoshop formats and validates mask bounds and state', () => {
+  for (const name of ['source.PSD', 'source.psb']) expect(isPsdFile(name)).toBe(true);
+  const meta = mediaJsonSchema.parse({ format: 'psd', is_psb: true, layer_count: 2 });
+  expect(isPsd(meta)).toBe(true);
+  expect(mediaKind({ kind: 'image' }, { mime: psdMime, media_json: meta })).toBe('psd');
+  const mask = {
+    bbox: { left: -5, top: 0, right: 3, bottom: 4 },
+    defaultColor: 0,
+    disabled: false,
+    fromVectorData: false,
+    density: 0.5,
+    feather: 2,
+  };
+  expect(psdMaskMetaSchema.safeParse(mask).success).toBe(true);
+  expect(psdMaskMetaSchema.safeParse({ ...mask, density: 2 }).success).toBe(false);
+  expect(psdViewStateSchema.parse(initialPsdState({ hasCompositePreview: true })).useOriginalComposite).toBe(true);
 });
 const handoff = {
   from_session_id: f.id,

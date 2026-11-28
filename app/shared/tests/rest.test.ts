@@ -34,7 +34,58 @@ const messageBody = {
   selections: [selectionInput],
 };
 type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
+const psdState = { activeCompId: null, useOriginalComposite: false, overrides: {}, radioGroups: {}, userComps: [] };
+const psdResult = {
+  version_id: f.version.id,
+  state: psdState,
+  manifest: {
+    schemaVersion: 1 as const,
+    isPsb: false,
+    sourceSoftwareHint: 'unknown',
+    width: 1,
+    height: 1,
+    colorMode: 'RGB',
+    bitsPerChannel: 8 as const,
+    workingColorSpace: 'sRGB' as const,
+    hasCompositePreview: false,
+    layers: [],
+    layerComps: [],
+    capabilitiesReport: {
+      hasAdjustmentLayers: false,
+      hasUnsupportedEffects: false,
+      hasUnflattenedLinkedSmartObjects: false,
+      hasPassThroughWithAlphaOrMask: false,
+    },
+  },
+};
 const examples: Examples = {
+  getPsdManifest: [byItem, byId, psdResult, {}],
+  patchPsdState: [
+    { ...byItem, body: { overrides: {} } },
+    { ...byItem, body: { overrides: { l: { opacity: 1.5 } } } },
+    { version_id: f.version.id, state: psdState },
+    {},
+  ],
+  psdAsset: [
+    { params: { ...params, version_id: f.id, asset: 'layer_1_orig.png' } },
+    { params: { ...params, version_id: f.id, asset: '../a.png' } },
+    bytes,
+    'PNG',
+  ],
+  exportPsdPng: [byItem, byId, bytes, 'PNG'],
+  materializePsd: [
+    { ...byItem, body: { mode: 'canvas' } },
+    { ...byItem, body: { mode: 'file' } },
+    { items: [f.item] },
+    {},
+  ],
+  mergePsdLayers: [
+    { ...byItem, body: { op: 'merge-down', layer_id: '1' } },
+    { ...byItem, body: { op: 'merge-down' } },
+    psdResult,
+    {},
+  ],
+  resetPsd: [byItem, byId, psdResult, {}],
   getFolders: [{}, badId, { agent_dir: '', works_dir: '', source: 'setup', can_pick: true }, {}],
   checkFolder: [{ body: { which: 'agent', path: '/tmp' } }, {}, { ok: true }, {}],
   pickFolder: [{ body: { which: 'works' } }, {}, { path: null }, {}],

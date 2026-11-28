@@ -48,6 +48,15 @@ export class MediaSession {
     this.nextPage = null;
     void this.state.getState().page?.close?.();
   }
+  /** Only edited PSDs own a frame. Remove it on poster switch, version change and unmount. */
+  bindPsdFrame(key: string, canvas: HTMLCanvasElement | null) {
+    if (!canvas) return;
+    const frame: Frame = { image: canvas };
+    this.frames.set(key, frame);
+    return () => {
+      if (this.frames.get(key) === frame) this.frames.delete(key);
+    };
+  }
   rememberPageFrame(key: string, frame: Frame) {
     this.state.setState((s) => ({ pageFrames: new Map(s.pageFrames).set(key, frame) }));
   }

@@ -18,7 +18,8 @@ export function useOutsideComments() {
       start = undefined;
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
-    const overlays = '.model-menu,.model-effort-menu,.transfer-backdrop,.compare-backdrop,[data-compare-trigger]';
+    const overlays =
+      '.model-menu,.model-effort-menu,.transfer-backdrop,.compare-backdrop,[data-compare-trigger],.psd-layer-panel,.psd-context-menu';
     const composerSelector = `.composer,${overlays}`;
     const down = (e: PointerEvent) => {
       if (!e.isPrimary) return;

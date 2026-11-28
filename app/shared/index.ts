@@ -1,6 +1,8 @@
 export * from './constants.js';
 export * from './bridge.js';
 export * from './media.js';
+export * from './psd-blend.js';
+export * from './schemas/psd.js';
 export { layerChangesSchema, visibleLayers, compositeParts } from './image-layers.js';
 export { between } from './z-order.js';
 export { workFolderName } from './work-folder-name.js';

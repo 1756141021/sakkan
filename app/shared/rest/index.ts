@@ -3,6 +3,7 @@ import { emptyRequest, endpoint, okResponse } from './base.js';
 import { folderEndpoints } from './folders.js';
 import { workEndpoints } from './works.js';
 import { canvasEndpoints } from './canvas.js';
+import { psdEndpoints } from './psd.js';
 import { mediaEndpoints } from './media.js';
 import { agentEndpoints } from './agents.js';
 import { discussionEndpoints } from './discussion.js';
@@ -24,6 +25,7 @@ export const rest = {
   ...workEndpoints,
   ...canvasEndpoints,
   ...mediaEndpoints,
+  ...psdEndpoints,
   ...discussionEndpoints,
   ...agentEndpoints,
 };

@@ -20,12 +20,20 @@ const markdownMedia = z.strictObject({
   format: z.literal('markdown'),
   auto_height: z.literal(true).optional(),
 });
+export const psdMime = 'image/vnd.adobe.photoshop';
+export const isPsdFile = (name: string, mime?: string) =>
+  /\.ps[db]$/i.test(name) || mime?.split(';', 1)[0].trim().toLowerCase() === psdMime;
+const psdMedia = z.strictObject({ format: z.literal('psd'), is_psb: z.boolean(), layer_count: z.int().nonnegative() });
 export const mediaJsonSchema = z.union([
+  psdMedia,
   z.strictObject({ duration_sec: z.number().nonnegative().nullable() }),
   z.strictObject({ frames: z.int().gt(1) }),
   z.strictObject({ csp_domains: cspDomainsSchema }),
   markdownMedia,
 ]);
+export function isPsd(meta: z.infer<typeof mediaJsonSchema> | null | undefined): meta is z.infer<typeof psdMedia> {
+  return !!meta && 'format' in meta && meta.format === 'psd';
+}
 export function isMarkdown(
   meta: z.infer<typeof mediaJsonSchema> | null | undefined,
 ): meta is z.infer<typeof markdownMedia> {
@@ -69,6 +77,7 @@ export function mediaKind(
   if (version ? version.mime.startsWith('video/') : item.kind === 'video') return 'video';
   if (version ? version.mime === 'text/html' : item.kind === 'html')
     return isMarkdown(version?.media_json) ? 'markdown' : 'html';
+  if (version?.mime === psdMime || isPsd(version?.media_json)) return 'psd';
   if (version?.mime === 'image/svg+xml') return 'svg';
   if (version?.media_json && 'frames' in version.media_json) return 'animated';
   return 'image';
