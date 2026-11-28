@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, vi } from 'vitest';
-import { AGENT_INFO, AGENT_KINDS } from '@sakkan/shared';
+import { AGENT_INFO, BUILTIN_AGENT_KINDS } from '@sakkan/shared';
 import { adapters } from '../src/agents/registry.js';
 import * as hooks from '../src/agents/hook-client.js';
 import registerSakkan from '../src/agents/pi-extension.js';
@@ -13,7 +13,7 @@ import { programRoot } from '../src/works/paths.js';
 import { conversation, uploadImage } from './discussion-fixture.js';
 import { test, host } from './fixture.js';
 
-for (const kind of AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
+for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
   test(`regenerates terminal handoff files for ${kind} after migrating a legacy work`, async ({ f }) => {
     const { id, agent, session } = await conversation(f, kind);
     const image = await uploadImage(f, id, 'reference.png');

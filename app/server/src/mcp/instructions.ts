@@ -3,10 +3,17 @@ import { inlineMediaMiB } from '../agents/acp-mcp-stdio.js';
 
 export const mediaSizeHint = `Use an absolute local path instead of base64 for files over ${inlineMediaMiB} MiB before encoding. File-type limits still apply.`;
 
+export const externalPrompt = (url: string, token: string) => `Sakkan 是我用來和 agent 一起審閱美術作品的本機畫布。
+請用 Streamable HTTP 連到這個作品的 MCP 接口：
+${url}
+請加上這個 HTTP 標頭：
+Authorization: Bearer ${token}
+接上後先呼叫 sakkan_info 看平台說明，用 get_feedback（claim: true）拿我的留言。`;
+
 export const instructions = `Sakkan is the user's local canvas for reviewing artwork with agents; call the ${MCP_SERVER_NAME} tool sakkan_info if you only see this first line.
 
 What the user sends you
-- Each comment arrives as a message in a thread on one work (a canvas). It names the work, thread_id and message_id, and lists the user's selections in order. It also gives position, the canvas point where the user left the comment. Only omit x and y to place an item or an untargeted note at the comment when the managed turn's prompt includes place_here. Sakkan then puts its top-right corner at position. In a terminal turn there is no place_here: pass explicit x and y from the prompt's position. Explicit coordinates set the item's top-left corner; to align its top-right corner with the bubble, use x = position.x - item width and y = position.y.
+- Each comment arrives as a message in a thread on one work (a canvas). It names the work, thread_id and message_id, and lists the user's selections in order. It also gives position, the canvas point where the user left the comment. When a managed turn includes place_here, omit both x and y from place_item or an untargeted add_note. Sakkan places the result beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot.
 - A selection is a whole item or a region of the canvas. For each one you get a screenshot (attached, or at screenshot_path), and when available the item id, its title and version, the region as 0-1 ratios of the item, and the original file path. When relevant you also get time_sec (video), frame (animated image), page_rect (web page) or viewbox_rect (SVG). Screenshots include visible marks, so when the user boxes something you drew, you can see which one.
 - The user replies by boxing things on the canvas and commenting, the same way. They can also answer from the thread card.
 
@@ -20,6 +27,6 @@ What you can do
 - Files you create outside the canvas are yours to manage.
 
 Housekeeping
-- Sakkan queues the user's messages, hands them to you and marks them resolved after a successful turn; do not claim other messages.
+- When Sakkan runs your turn, it hands you queued messages and marks them resolved after success; do not claim other messages. If you connected yourself through Streamable HTTP, use get_feedback with claim: true to pick up queued messages, then reply and resolve the IDs you handled.
 - Subagents pass their name as author when they call canvas tools.
 - If Sakkan is running your turn and your own settings require asking the user before a step, Sakkan shows the question on the canvas and waits for the answer.`;

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
-import { type Agent, type RequestOf } from '@sakkan/shared';
+import { type BuiltinAgentKind, type RequestOf } from '@sakkan/shared';
 import { Catalog } from '../src/works/catalog.js';
 import { terminalRoutes } from '../src/http/terminal-routes.js';
 import type { AgentRunner } from '../src/agents/runner.js';
@@ -39,9 +39,9 @@ function tmp() {
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-function fixture(kind: Agent['kind']) {
+function fixture(kind: BuiltinAgentKind) {
   const dir = tmp(),
-    catalog = new Catalog({ root: dir, platform: dir, thumbs: dir });
+    catalog = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: dir });
   cleanup.push(() => catalog.close());
   const h = catalog.get(catalog.create().id),
     agent = createAgent(h, { kind, name: 'fixture' });

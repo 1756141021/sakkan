@@ -16,7 +16,8 @@ export function commentPosition(h: WorkHandle, thread: Thread) {
   return { x: anchor_x, y: anchor_y };
 }
 
-const placeHere = 'Leave x and y out of place_item and add_note to put new things at this comment.';
+const placeHere =
+  'Omit x and y from place_item or an untargeted add_note. Sakkan places the result beside this comment according to the user’s placement setting.';
 
 export async function turnInput(
   h: WorkHandle,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useUiScale } from '../ui/scale';
 import { Archive, ChevronDown, FolderOpen, Pencil } from 'lucide-react';
 import type { WorkSummary } from '@sakkan/shared';
 import { api } from '../api/client';
@@ -84,6 +85,7 @@ function useWorkMenu(currentId: string | undefined) {
   return { root, open, setOpen, editing, edit, menu, setMenu, close };
 }
 export function Works() {
+  const zoom = useUiScale();
   const current = useSpace((s) => s.scene?.work),
     active = useSpace((s) => s.active);
   const { root, open, setOpen, editing, edit, menu, setMenu, close } = useWorkMenu(current?.id);
@@ -146,8 +148,8 @@ export function Works() {
           context={(w, e) =>
             setMenu({
               w,
-              x: Math.min(innerWidth - 182, e.clientX),
-              y: Math.min(innerHeight - 112, e.clientY),
+              x: Math.max(0, Math.min(innerWidth / zoom - 182, e.clientX / zoom)),
+              y: Math.max(0, Math.min(innerHeight / zoom - 112, e.clientY / zoom)),
             })
           }
         />

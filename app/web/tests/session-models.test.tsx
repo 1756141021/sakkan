@@ -59,9 +59,9 @@ it('shows the model pill, agent default, loading and error, and only supported e
   expect(options(slow)).toContain('Provider');
   expect(options(slow)).toContain('思考強度');
   expect(options(slow)).toContain('>low</button>');
-  expect(options(slow)).toContain('>high</button>');
+  expect(options(slow)).toMatch(/>high(?:<svg|<\/button>)/);
   expect(options(slow)).not.toContain('>max</button>');
-  expect(options(fast)).not.toContain('思考強度');
+  expect(options(fast)).toContain('這個模型不能調');
   expect(
     renderToStaticMarkup(<ModelOptions data={{ loading: true }} choice={defaults} onChoose={onChoose} />),
   ).toContain('讀取中…');

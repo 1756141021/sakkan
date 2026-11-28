@@ -39,7 +39,7 @@ vi.mock('node:fs', async (load) => {
 const test = base.extend<{ h: WorkHandle }>({
   h: async ({}, use) => {
     const root = mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-blobs-'));
-    const catalog = new Catalog({ root, platform: root, thumbs: join(root, 'thumbs') });
+    const catalog = new Catalog({ agentDir: root, root, platform: root, thumbs: join(root, 'thumbs') });
     try {
       await use(catalog.get(catalog.create().id));
     } finally {

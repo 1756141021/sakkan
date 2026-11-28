@@ -30,7 +30,7 @@ test('SDK reads and claims feedback across own sessions, replies unread, resolve
       ],
     },
   );
-  const other = await f.success('createAgent', { id }, { kind: 'pi', name: 'other' });
+  const other = await f.success('createAgent', { id }, { kind: 'codex', name: 'other' });
   for (const agent_id of [agent.id, other.id]) {
     const s = await f.success('createSession', { id, agent_id });
     await f.success(

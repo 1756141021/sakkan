@@ -1,10 +1,11 @@
 import { join } from 'node:path';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import { DEV_PORT, HOST } from '@sakkan/shared';
 import { Catalog } from '../works/catalog.js';
-import type { environment } from '../works/environment.js';
+import type { FolderSelection, environment } from '../works/environment.js';
+import { folderRoutes, type FolderControl } from './folders.js';
 import { programRoot } from '../works/paths.js';
 import { Thumbnails } from '../blobs/store.js';
 import { maxBytes } from '../blobs/download.js';
@@ -14,15 +15,41 @@ import { discussionRoutes } from './discussion-routes.js';
 import { AgentRunner } from '../agents/runner.js';
 import { adapters } from '../agents/registry.js';
 import { terminalRoutes } from './terminal-routes.js';
-import { secure } from './security.js';
+import { secure, type Keys } from './security.js';
 import { cancelOrphanPermissions } from '../db/permissions-ask.js';
 import { DebugLog, debugLog } from '../debug-log.js';
 import { debugHttp } from './debug-http.js';
 import { register } from './register.js';
 
+export async function webRoutes(app: FastifyInstance, dev?: boolean) {
+  if (dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
+  else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
+}
+export async function setupServer(
+  selection: FolderSelection,
+  keys: Keys,
+  folders: FolderControl,
+  dev: boolean,
+  port: number,
+  log?: DebugLog,
+) {
+  const app = Fastify({ forceCloseConnections: true });
+  if (log) debugHttp(app, log);
+  const { loginPath } = await secure(app, keys, dev, log, { setup: true, port });
+  app.setErrorHandler((error: Error & { statusCode?: number }, _req, reply) =>
+    reply.code(error.statusCode ?? 500).send({ reason: error.statusCode ? error.message : '無法完成資料夾設定' }),
+  );
+  folderRoutes(app, selection, folders);
+  await webRoutes(app, dev);
+  return { app, loginPath };
+}
 export async function createServer(
   env: ReturnType<typeof environment>,
   options: {
+    folders?: FolderControl;
+    keys?: Keys;
+    transition?: string;
+    port?: number;
     dev?: boolean;
     debug?: boolean | DebugLog;
     adapters?: typeof adapters | false;
@@ -42,7 +69,11 @@ export async function createServer(
         .type('application/json')
         .send(error.publicBody ?? { reason: code === 500 ? '伺服器處理失敗' : error.message });
     });
-    const { loginPath, agentToken } = await secure(app, env.platform, !!options.dev, log);
+    const { loginPath, agentToken } = await secure(app, options.keys ?? env.platform, !!options.dev, log, {
+      transition: options.transition,
+      port: options.port,
+    });
+    folderRoutes(app, env, options.folders);
     await app.register(multipart, { limits: { fileSize: maxBytes, files: 1, fields: 2, parts: 3 } });
     app.addContentTypeParser(
       /^(?:image\/[\w.+-]+|application\/octet-stream)(?:;|$)/i,
@@ -59,11 +90,10 @@ export async function createServer(
     }
     const runner =
       options.adapters === false ? undefined : new AgentRunner(works, options.adapters ?? adapters, agentToken);
-    discussionRoutes(app, works, runner);
+    discussionRoutes(app, works, agentToken, runner);
     if (runner) terminalRoutes(app, works, runner);
     mcpRoute(app, works);
-    if (options.dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
-    else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
+    await webRoutes(app, options.dev);
     app.addHook('onClose', async () => {
       try {
         await runner?.close();

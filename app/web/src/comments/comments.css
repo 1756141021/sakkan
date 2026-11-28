@@ -128,7 +128,7 @@
   min-height: 0;
 }
 .agent-menu {
-  max-height: calc(100dvh - 24px);
+  max-height: calc(var(--ui-vh, 100dvh) - 24px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -178,7 +178,7 @@
   margin-left: auto;
   white-space: nowrap;
 }
-.context-agent-menu .agent-rows:not(:empty) + .branch-row {
+.agent-rows + .branch-row {
   border-top: 1px solid var(--line);
 }
 .context-agent-menu .branch-row svg:last-child {
@@ -198,6 +198,18 @@
   border-radius: var(--radius-control);
   line-height: 1.15;
 }
+.agent-menu:not(.context-agent-menu):has(.av-external) {
+  width: min(220px, 100vw);
+}
+.agent-menu .branch-row > button,
+.agent-menu .agent-sub > button {
+  font-size: 13px;
+}
+.branch-row small {
+  display: block;
+  font-size: 11px;
+  color: var(--text-faint);
+}
 .branch-row > button > svg:last-child {
   margin-left: auto;
 }
@@ -215,25 +227,40 @@
   max-height: min(55vh, 360px);
   overflow: auto;
 }
-.agent-sub.to-left {
-  left: auto;
-  right: calc(100% + 5px);
+.agent-menu .external-prompt {
+  box-sizing: border-box;
+  width: min(320px, var(--ui-vw, 100vw));
+  max-height: min(360px, var(--ui-vh, 100dvh));
+  padding: 12px;
+  border-radius: var(--radius-pop);
 }
-/* When neither side is guaranteed to fit, overlay a would-be left submenu.
-   Budget the main menu, two submenus and both 5px gaps (178px or 220px menus). */
-@media (max-width: 544px) {
-  .agent-menu .agent-sub.to-left {
-    left: 0;
-    right: auto;
-    max-width: 100%;
-  }
+.external-prompt strong {
+  font-size: 13px;
 }
-@media (max-width: 670px) {
-  .context-agent-menu .agent-sub.to-left {
-    left: 0;
-    right: auto;
-    max-width: 100%;
-  }
+.external-prompt p {
+  color: var(--text-soft);
+  font-size: 12px;
+  margin: 8px 0;
+}
+.agent-menu .external-prompt button {
+  width: auto;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  height: 30px;
+  border-radius: 8px;
+  padding: 0 10px;
+}
+.external-prompt pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 monospace;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  padding: 8px;
+  max-height: 200px;
+  overflow: auto;
+  user-select: text;
 }
 .agent-sub button {
   height: 34px;
@@ -452,12 +479,18 @@
   z-index: 12;
   top: 8px;
   left: 8px;
-  width: min(260px, calc(100vw - 16px));
-  max-height: min(420px, calc(100dvh - 16px), var(--model-menu-room, 420px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  grid-template-rows: minmax(0, 1fr);
+  zoom: var(--ui-scale, 1);
+  width: min(366px, calc(var(--ui-vw, 100vw) - 16px));
+  padding: 0;
+  max-height: min(420px, calc(var(--ui-vh, 100dvh) - 16px), var(--model-menu-room, 420px));
   animation: arrive var(--menu-time) ease-out;
   overflow: hidden;
 }
 .model-rows {
+  padding: 4px;
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -491,27 +524,32 @@
   overflow-wrap: anywhere;
 }
 .model-efforts {
-  flex: none;
-  border-top: 1px solid var(--line);
-  padding: 6px 2px 2px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  padding: 6px 4px;
+}
+.model-efforts > small {
+  padding: 0 6px;
 }
 .model-efforts > div {
   display: flex;
-  gap: 2px;
+  flex-direction: column;
+  min-height: 0;
   margin-top: 4px;
 }
 .model-menu .model-efforts button {
-  display: block;
-  width: auto;
-  min-width: 0;
-  height: 26px;
-  padding: 0 2px;
-  flex: 1 1 auto;
-  text-align: center;
-  font-size: 11px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  flex: 0 1 32px;
+  min-height: 0;
+  height: 32px;
+  font-size: 13px;
+}
+.model-efforts button svg {
+  margin-left: auto;
+}
+.model-menu > p {
+  grid-column: 1/-1;
 }
 .thread-card header > span:not(.comment-avatar) {
   overflow: hidden;

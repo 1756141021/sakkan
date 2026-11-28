@@ -159,9 +159,7 @@ export function beginDraft(
       modelChoice: draft?.modelChoice,
       text: draft?.text ?? '',
     },
-    picking:
-      !draft &&
-      !(scene.agents.length === 1 && scene.sessions.filter((s) => s.agent_id === scene.agents[0].id).length <= 1),
+    picking: !draft,
     menu: false,
     modelMenu: false,
     hidden: false,

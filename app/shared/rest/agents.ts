@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BUILTIN_AGENT_KINDS } from '../constants.js';
 import { modelCatalogSchema, modelChoiceSchema } from '../schemas/models.js';
 import { agentSchema, sessionSchema } from '../schemas/work.js';
 import { emptyRequest, endpoint, idRequest } from './base.js';
@@ -10,7 +11,8 @@ const sessionRequest = idRequest.extend({
   params: idRequest.shape.params.extend({ session_id: sessionSchema.shape.id }),
 });
 const agentRequest = idRequest.extend({ params: idRequest.shape.params.extend({ agent_id: agentSchema.shape.id }) });
-const createBody = agentSchema.pick({ kind: true, name: true });
+const builtin = z.enum(BUILTIN_AGENT_KINDS);
+const createBody = agentSchema.pick({ name: true }).extend({ kind: builtin });
 const patchBody = agentSchema
   .pick({ name: true, permission: true })
   .partial()
@@ -67,6 +69,13 @@ export const agentEndpoints = {
     'bearer',
   ),
   handoff: endpoint('POST', `${sessionPath}/handoff`, sessionRequest, z.strictObject({ command: z.string().min(1) })),
+  installedAgents: endpoint('GET', '/api/agents/installed', emptyRequest, z.array(builtin)),
+  externalPrompt: endpoint(
+    'POST',
+    `${agentsPath}/external-prompt`,
+    idRequest,
+    z.strictObject({ agent: agentSchema, prompt: z.string().min(1) }),
+  ),
   createAgent: endpoint('POST', agentsPath, idRequest.extend({ body: createBody }), agentSchema),
   patchAgent: endpoint('PATCH', agentPath, agentRequest.extend({ body: patchBody }), agentSchema),
   getAgentModels: endpoint('GET', `${agentPath}/models`, agentRequest, modelCatalogSchema),

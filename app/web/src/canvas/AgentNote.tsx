@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type Konva from 'konva';
 import { Circle, Line, Text } from 'react-konva';
-import { AGENT_COLORS, AGENT_INFO, type Agent } from '@sakkan/shared';
+import { AGENT_COLORS, AGENT_INFO, agentAvatar, type Agent } from '@sakkan/shared';
 import { NoteMarkdown, type NotePictureProps } from './NoteMarkdown';
 import { screenPoint, localPoint } from './pen/geometry';
 import { initialView, type Point } from './geometry';
@@ -10,11 +10,12 @@ import { connector } from '../comments/model';
 import { token } from '../ui/components';
 import type { Tile } from './geometry';
 export function AgentNote({ t, agent, ...picture }: { t: Tile; agent: Agent } & NotePictureProps) {
-  const info = AGENT_INFO[agent.kind],
-    font = token('font-family');
+  const info = AGENT_INFO[agent.kind];
+  const external = agent.kind === 'external';
+  const font = token('font-family');
   return (
     <>
-      <Circle listening={false} x={19} y={15} radius={9} fill={info.color} />
+      <Circle listening={false} x={19} y={15} radius={9} fill={external ? token('text-faint') : info.color} />
       <Text
         listening={false}
         x={10}
@@ -23,8 +24,8 @@ export function AgentNote({ t, agent, ...picture }: { t: Tile; agent: Agent } & 
         height={18}
         align="center"
         verticalAlign="middle"
-        text={info.avatar}
-        fill={'avatarStyle' in info ? info.avatarStyle.color : token('send-ink')}
+        text={agentAvatar(agent.kind, agent.external_connected_at ? agent.name : undefined)}
+        fill={!external && 'avatarStyle' in info ? info.avatarStyle.color : token('send-ink')}
         fontFamily={font}
         fontSize={12}
       />

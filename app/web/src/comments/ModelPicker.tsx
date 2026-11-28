@@ -104,28 +104,44 @@ export function ModelOptions({
           <p>agent 沒有回傳可用的模型</p>
         )}
       </div>
-      {!loading && !error && !!model?.efforts.length && (
-        <div className="model-efforts" role="group" aria-label="思考強度">
-          <small>思考強度</small>
-          <div>
-            {model.efforts.map((level) => (
-              <button
-                type="button"
-                key={level}
-                disabled={disabled}
-                aria-pressed={effort === level}
-                onClick={() => onChoose({ model: choice.model, effort: level })}
-              >
-                {level}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <div className="model-efforts" role="group" aria-label="思考強度">
+        <small>思考強度</small>
+        {!loading &&
+          !error &&
+          (model?.efforts.length ? (
+            <div>
+              {model.efforts.map((level) => (
+                <button
+                  type="button"
+                  key={level}
+                  disabled={disabled}
+                  aria-pressed={effort === level}
+                  onClick={() => onChoose({ model: choice.model, effort: level })}
+                >
+                  {level}
+                  {effort === level && <Check size={13} />}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p>這個模型不能調</p>
+          ))}
+      </div>
     </>
   );
 }
-export function ModelPicker({ scene, target }: { scene: Scene; target: Target & { agentId: string } }) {
+export function ModelPicker(props: { scene: Scene; target: Target & { agentId: string } }) {
+  if (props.scene.agents.find((a) => a.id === props.target.agentId)?.kind === 'external')
+    return (
+      <div className="agent-picker model-picker">
+        <button type="button" className="agent-trigger model-trigger" disabled>
+          agent 自己決定
+        </button>
+      </div>
+    );
+  return <ManagedModelPicker {...props} />;
+}
+function ManagedModelPicker({ scene, target }: { scene: Scene; target: Target & { agentId: string } }) {
   const open = useComments((s) => s.modelMenu);
   const sending = useComments((s) => s.sending);
   const draftChoice = useComments((s) => s.draft?.modelChoice);

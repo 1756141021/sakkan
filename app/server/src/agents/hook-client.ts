@@ -11,7 +11,7 @@ export const environmentProof = (token: string, nonce: string) =>
   createHmac('sha256', token).update(`sakkan:environment-proof:v1:${nonce}`).digest('hex');
 export class EnvironmentProofError extends Error {
   constructor() {
-    super('無法確認是這個環境的 Sakkan，請關閉佔用埠的程式，再從原本的工作資料夾重開 Sakkan。');
+    super('無法確認是這個環境的 Sakkan，請關閉佔用埠的程式，再重開 Sakkan。');
   }
 }
 

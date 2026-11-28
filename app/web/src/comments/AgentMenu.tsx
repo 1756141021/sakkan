@@ -1,11 +1,13 @@
 import { useRef, type KeyboardEvent, type ReactNode, type MouseEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { AGENT_INFO, AGENT_KINDS, DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
+import { AGENT_INFO, agentAvatar, DEFAULT_SESSION_TITLE, type Agent } from '@sakkan/shared';
 import type { Scene, Point } from '../canvas/geometry';
 import { edited } from '../ui/WorkRow';
 import { agentSessions, type Target } from './model';
 import { useAgentMenu } from './useAgentMenu';
-export function Avatar({ kind = 'user' }: { kind?: Agent['kind'] | 'user' }) {
+import { ExternalPrompt } from './ExternalPrompt';
+import type { MenuAgent } from './menuAgents';
+export function Avatar({ agent, kind = agent?.kind ?? 'user' }: { agent?: Agent; kind?: Agent['kind'] | 'user' }) {
   const info = kind === 'user' ? undefined : AGENT_INFO[kind];
   return (
     <span
@@ -13,7 +15,7 @@ export function Avatar({ kind = 'user' }: { kind?: Agent['kind'] | 'user' }) {
       className={`comment-avatar av-${kind}`}
       style={info && 'avatarStyle' in info ? info.avatarStyle : undefined}
     >
-      {info?.avatar ?? '妹'}
+      {kind === 'user' ? '妹' : agentAvatar(kind, agent?.external_connected_at ? agent.name : undefined)}
     </span>
   );
 }
@@ -62,46 +64,44 @@ function Branch({
     </div>
   );
 }
-type BranchMenu = Pick<ReturnType<typeof useAgentMenu>, 'busy' | 'add' | 'create' | 'choose' | 'left'> & {
+type BranchMenu = Pick<ReturnType<typeof useAgentMenu>, 'busy' | 'create' | 'choose' | 'left'> & {
+  row?: MenuAgent;
   branch: string;
   scene: Scene;
   target: Target;
   context: boolean;
 };
-function SubMenu({ branch, scene, target, context, left, busy, add, choose, create }: BranchMenu) {
+function SubMenu({ row, branch, scene, target, context, left, busy, choose, create }: BranchMenu) {
   return (
-    <div className={'glass agent-sub ' + (left ? 'to-left' : '')}>
-      {branch === 'add' ? (
-        AGENT_KINDS.map((k) => (
-          <button key={k} disabled={busy} onClick={() => add(k)}>
-            <Avatar kind={k} />
-            {AGENT_INFO[k].name}
-          </button>
-        ))
+    <div className={'glass agent-sub ' + (left ? 'to-left ' : '') + (branch === 'connect' ? 'external-prompt' : '')}>
+      {branch === 'connect' ? (
+        <ExternalPrompt work={scene.work.id} />
       ) : (
-        <>
-          {context && <small>{scene.agents.find((a) => a.id === branch)?.name} 的 session</small>}
-          {agentSessions(scene.sessions, branch).map((s) => (
-            <button
-              key={s.id}
-              aria-pressed={!context && target.sessionId === s.id}
-              onClick={() => choose({ agentId: branch, sessionId: s.id })}
-            >
-              <span>{s.title}</span>
-              {context && <time dateTime={s.updated_at}>{edited(s.updated_at)}</time>}
+        row && (
+          <>
+            {context && <small>{row.name} 的對話</small>}
+            {agentSessions(scene.sessions, row.saved?.id).map((s) => (
+              <button
+                key={s.id}
+                aria-pressed={!context && target.sessionId === s.id}
+                onClick={() => choose({ agentId: s.agent_id, sessionId: s.id })}
+              >
+                <span>{s.title}</span>
+                {context && <time dateTime={s.updated_at}>{edited(s.updated_at)}</time>}
+              </button>
+            ))}
+            <button disabled={busy} onClick={() => create(row)}>
+              <Plus size={13} />
+              {DEFAULT_SESSION_TITLE}
             </button>
-          ))}
-          <button disabled={busy} onClick={() => create(branch)}>
-            <Plus size={13} />
-            {DEFAULT_SESSION_TITLE}
-          </button>
-        </>
+          </>
+        )
       )}
     </div>
   );
 }
 export function AgentMenu({ scene, target, context = false }: { scene: Scene; target: Target; context?: boolean }) {
-  const { menu, branch, setBranch, left, busy, ref, main, choose, add, create, toggle, position } = useAgentMenu(
+  const { menu, branch, setBranch, left, busy, ref, main, rows, choose, create, toggle, position } = useAgentMenu(
     scene,
     context,
   );
@@ -125,7 +125,7 @@ export function AgentMenu({ scene, target, context = false }: { scene: Scene; ta
             return;
         }
         last.current = at;
-        if (id !== 'add' || !context) setBranch(id);
+        setBranch(id);
       }}
     >
       {body}
@@ -137,7 +137,7 @@ export function AgentMenu({ scene, target, context = false }: { scene: Scene; ta
         <button className="agent-trigger" aria-expanded={menu} onClick={toggle}>
           {agent ? (
             <>
-              <Avatar kind={agent.kind} />
+              <Avatar agent={agent} />
               <span>
                 {agent.name} · {session?.title ?? DEFAULT_SESSION_TITLE}
               </span>
@@ -155,29 +155,36 @@ export function AgentMenu({ scene, target, context = false }: { scene: Scene; ta
           tabIndex={-1}
           onKeyDown={(e) => keys(e, setBranch)}
         >
-          {context && scene.agents.length > 0 && <small>交給誰？</small>}
+          {context && rows.length > 0 && <small>交給誰？</small>}
           <div className="agent-rows" onScroll={position}>
-            {scene.agents.map((a) =>
+            {rows.map((a) =>
               row(
-                a.id,
+                a.key,
                 <>
-                  <Avatar kind={a.kind} />
+                  <Avatar kind={a.kind} agent={a.saved} />
                   <span>
                     {a.name}
-                    {!context && agent?.id === a.id && <small>{session?.title ?? DEFAULT_SESSION_TITLE}</small>}
+                    {!context && agent && agent.id === a.saved?.id && (
+                      <small>{session?.title ?? DEFAULT_SESSION_TITLE}</small>
+                    )}
                   </span>
                 </>,
               ),
             )}
           </div>
           {row(
-            'add',
+            'connect',
             <>
               <Plus size={14} />
-              <span>{context || scene.agents.length ? '加入另一個 agent' : '加入 agent'}</span>
+              <span>接上其他 agent</span>
             </>,
           )}
-          {branch && <SubMenu {...{ branch, scene, target, context, left, busy, add, choose, create }} />}
+          {branch && (
+            <SubMenu
+              row={rows.find((a) => a.key === branch)}
+              {...{ branch, scene, target, context, left, busy, choose, create }}
+            />
+          )}
         </div>
       )}
     </div>

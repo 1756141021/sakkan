@@ -8,6 +8,7 @@ import { useCanvasMovement } from './useCanvasMovement';
 import { itemTree } from './groupGeometry';
 import { useAgentView } from '../api/agentView';
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { useNotePreview } from './NoteFontSlider';
 import type { NoteMeasure, NoteMeasurements } from './noteLayout';
 import { MediaContext, MediaSession } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';
@@ -127,6 +128,7 @@ function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string 
   const { show } = usePen();
   const showNotes = useAgentView((s) => s.hiddenWork !== id);
   const [preview, setPreview] = useState<{ id: string; opacity: number } | null>(null);
+  const notePreview = useNotePreview((s) => s.draft);
   const [noteMeasurements, setNoteMeasurements] = useState<NoteMeasurements>(() => new Map());
   const measureNote = useCallback<NoteMeasure>((id, key, height) => {
     setNoteMeasurements((previous) => {
@@ -138,7 +140,11 @@ function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string 
   const drawing = useMemo(
     () =>
       arrangeDrawing(
-        scene.items,
+        notePreview
+          ? scene.items.map((t) =>
+              t.id === notePreview.id ? { ...t, data_json: { ...t.data_json, font_size: notePreview.size } } : t,
+            )
+          : scene.items,
         show,
         scene.agents,
         showNotes,
@@ -147,7 +153,7 @@ function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string 
           : scene.layers,
         noteMeasurements,
       ),
-    [scene.items, show, scene.agents, showNotes, scene.layers, preview, noteMeasurements],
+    [scene.items, show, scene.agents, showNotes, scene.layers, preview, noteMeasurements, notePreview],
   );
   const snap = useCanvasSnap(drawing.tiles, size);
   const { movement, positions, target } = useCanvasMovement(id, snap, setOperating);

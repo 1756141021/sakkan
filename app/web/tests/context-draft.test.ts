@@ -19,13 +19,13 @@ const at = { x: 21, y: 45 },
 const start = (scene: Scene, add = false) => beginDraft(scene, at, [mark], add, mark.world_rect_json, release);
 const get = useComments.getState;
 beforeEach(resetComments);
-it.each([0, 1, 2])('one agent, %i sessions: open directly only if there is at most one', (count) => {
+it.each([0, 1, 2])('one saved agent, %i sessions: wait for installed agents before skipping the picker', (count) => {
   const sessions = Array.from(
     { length: count },
     (_, i) => ({ id: String(i), agent_id: 'a', updated_at: String(i) }) as Session,
   );
   start({ ...scene, sessions });
-  expect(get().picking).toBe(count > 1);
+  expect(get().picking).toBe(true);
   expect(get().draft?.target).toEqual({ agentId: 'a', sessionId: sessions.at(-1)?.id ?? null });
 });
 it('opens picker at release with selection; Escape discards both; no agents still requires the picker', () => {

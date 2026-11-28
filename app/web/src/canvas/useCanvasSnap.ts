@@ -14,6 +14,7 @@ import {
   snapCandidates,
   snapMove,
   snapResize,
+  type MinSize,
   type ResizeBox,
   type Handle,
   type SnapCandidates,
@@ -69,7 +70,14 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
           ),
         };
       },
-      apply(id: string, box: ResizeBox, event: MouseEvent | TouchEvent, handle?: Handle, min?: number): ResizeBox {
+      apply(
+        id: string,
+        box: ResizeBox,
+        event: MouseEvent | TouchEvent,
+        handle?: Handle,
+        min?: MinSize,
+        keepRatio = !event.shiftKey,
+      ): ResizeBox {
         if (gesture?.id !== id) return box;
         const paused = snapPaused(event);
         if (paused !== gesture.paused) {
@@ -94,7 +102,7 @@ export function useCanvasSnap(tiles: Tile[], size: Size) {
           return box;
         }
         if (handle) {
-          const result = snapResize(box, gesture.candidates, options, handle, !event.shiftKey, min, event.altKey);
+          const result = snapResize(box, gesture.candidates, options, handle, keepRatio, min, event.altKey);
           show(result);
           return result.box;
         }

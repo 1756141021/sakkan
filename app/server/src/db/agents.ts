@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ulid } from 'ulid';
 import {
+  AGENT_INFO,
+  type Agent,
   DEFAULT_SESSION_TITLE,
   agentSchema,
   defaultModelChoice,
@@ -10,7 +12,7 @@ import {
 } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
-import { mutation } from './events.js';
+import { mutation, type Notify } from './events.js';
 import { insert, now, update } from './records.js';
 
 export function getAgent(h: WorkHandle, id: string) {
@@ -26,6 +28,10 @@ export function listSessions(h: WorkHandle) {
 }
 export function getSession(h: WorkHandle, id: string) {
   return sessionSchema.parse(h.db.prepare(`${publicSessions} WHERE id=?`).get(id) ?? fail(404, '找不到 session'));
+}
+export function sessionDirectory(h: WorkHandle, id: string) {
+  const row = h.db.prepare('SELECT agent_dir FROM sessions WHERE id=?').get(id) ?? fail(404, '找不到 session');
+  return typeof row.agent_dir === 'string' ? row.agent_dir : h.agentDir;
 }
 export function nativeSessionOptions(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT fork_pending,native_position FROM sessions WHERE id=?').get(id);
@@ -63,20 +69,43 @@ export function resetCopiedSessions(db: DatabaseSync, time: string) {
   );
   db.prepare("INSERT INTO events(type,payload_json,created_at) VALUES ('snapshot.reset','{}',?)").run(time);
 }
+function insertAgent(h: WorkHandle, fields: Pick<Agent, 'kind' | 'name'>, notify: Notify) {
+  const agent = agentSchema.parse({
+    ...fields,
+    id: ulid(),
+    work_id: h.id,
+    permission: 'edit',
+    model: null,
+    avatar_blob: null,
+    external_connected_at: null,
+    created_at: now(),
+  });
+  insert(h.db, 'agents', agent);
+  notify({ type: 'agent.updated', payload: agent });
+  return agent;
+}
 export function createAgent(h: WorkHandle, fields: RequestOf<'createAgent'>['body']) {
   return mutation(h, (notify) => {
-    const agent = agentSchema.parse({
-      ...fields,
-      id: ulid(),
-      work_id: h.id,
-      permission: 'edit',
-      model: null,
-      avatar_blob: null,
-      created_at: now(),
-    });
-    insert(h.db, 'agents', agent);
-    notify({ type: 'agent.updated', payload: agent });
-    return agent;
+    const row = h.db.prepare('SELECT id FROM agents WHERE kind=?').get(fields.kind);
+    return row ? getAgent(h, String(row.id)) : insertAgent(h, fields, notify);
+  });
+}
+export function pendingExternal(h: WorkHandle) {
+  return mutation(h, (notify) => {
+    const row = h.db.prepare("SELECT id FROM agents WHERE kind='external' AND external_connected_at IS NULL").get();
+    return row
+      ? getAgent(h, String(row.id))
+      : insertAgent(h, { kind: 'external', name: AGENT_INFO.external.name }, notify);
+  });
+}
+export function connectExternal(h: WorkHandle, id: string, name: string) {
+  mutation(h, (notify) => {
+    const result = h.db
+      .prepare(
+        "UPDATE agents SET name=?,external_connected_at=? WHERE id=? AND kind='external' AND external_connected_at IS NULL",
+      )
+      .run(name, now(), id);
+    if (result.changes) notify({ type: 'agent.updated', payload: getAgent(h, id) });
   });
 }
 export function patchAgent(h: WorkHandle, id: string, changes: RequestOf<'patchAgent'>['body']) {
@@ -102,6 +131,8 @@ export function sessionWriter(
 }
 export function patchSessionModel(h: WorkHandle, id: string, choice: ModelChoice) {
   const session = getSession(h, id);
+  if (getAgent(h, session.agent_id).kind === 'external' && (choice.model || choice.effort))
+    fail(409, '模型由 agent 自己決定');
   if (session.model === choice.model && session.effort === choice.effort) return session;
   return mutation(h, (notify) => {
     update(h.db, 'sessions', id, choice);
@@ -112,7 +143,8 @@ export function patchSessionModel(h: WorkHandle, id: string, choice: ModelChoice
 }
 export function createSession(h: WorkHandle, agentId: string, choice?: Partial<ModelChoice>) {
   return mutation(h, (notify) => {
-    getAgent(h, agentId);
+    const agent = getAgent(h, agentId);
+    if (agent.kind === 'external' && (choice?.model || choice?.effort)) fail(409, '模型由 agent 自己決定');
     const time = now();
     const session = sessionSchema.parse({
       ...defaultModelChoice,
@@ -126,7 +158,7 @@ export function createSession(h: WorkHandle, agentId: string, choice?: Partial<M
       created_at: time,
       updated_at: time,
     });
-    insert(h.db, 'sessions', session);
+    insert(h.db, 'sessions', { ...session, agent_dir: h.agentDir });
     notify({ type: 'session.updated', payload: session });
     return session;
   });

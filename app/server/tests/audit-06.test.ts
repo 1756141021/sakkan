@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { ulid } from 'ulid';
-import type { Agent, CanvasEvent } from '@sakkan/shared';
+import type { BuiltinAgentKind, CanvasEvent } from '@sakkan/shared';
 import { AgentRunner } from '../src/agents/runner.js';
 import { TerminalOwner } from '../src/agents/terminal-owner.js';
 import { terminalFeedback } from '../src/agents/terminal-feedback.js';
@@ -28,7 +28,7 @@ function fixture() {
   const parent = process.env.SAKKAN_TEST_TMP || tmpdir();
   mkdirSync(parent, { recursive: true });
   const dir = mkdtempSync(join(parent, 'owner-'));
-  const works = new Catalog({ root: dir, platform: dir, thumbs: dir });
+  const works = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: dir });
   const command = vi.fn((ref: TerminalRef) => `fixture ${ref.nativeSessionId}`);
   const prepareTerminalCommand = async (ref: TerminalRef) => command(ref);
   const pid = vi.fn(async (_ref: TerminalRef) => false);
@@ -52,7 +52,7 @@ function fixture() {
     }
   });
   const work = () => works.get(works.create().id);
-  function session(kind: Agent['kind'] = 'pi', h = work()) {
+  function session(kind: BuiltinAgentKind = 'pi', h = work()) {
     const agent = createAgent(h, { kind, name: kind }),
       { id } = createSession(h, agent.id);
     return {

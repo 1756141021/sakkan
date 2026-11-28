@@ -34,7 +34,7 @@ export function PermissionAlert({ scene, view, size }: { scene: Scene; view: Vie
   return (
     <div className="permission-alert glass" style={{ left: '50%' }}>
       <button onClick={() => choose(first.thread)} aria-label="跳到等待中的權限詢問">
-        <Avatar kind={first.agent.kind} />
+        <Avatar agent={first.agent} />
         {hidden.length === 1 ? `${first.agent.name} 在等你允許 →` : `有 ${hidden.length} 個詢問在等你`}
       </button>
     </div>

@@ -9,7 +9,7 @@ import { HOST, imageBackground, rest } from '@sakkan/shared';
 import { environmentProofEndpoint, postHook, positionHeader } from '../src/agents/hook-client.js';
 import { loginTicketEndpoint, secure } from '../src/http/security.js';
 import { startup } from '../src/startup.js';
-import { resolveEnvDir } from '../src/works/environment.js';
+import { folderPath } from '../src/works/environment.js';
 import { conversation, png } from './discussion-fixture.js';
 import { test, host } from './fixture.js';
 import { mp4 } from './video-fixture.js';
@@ -179,15 +179,10 @@ test('041: public proof route validates the nonce, Host and Origin, and grants n
   ).toBe(401);
 });
 
-test('094: a missing root reports an environment error; descendants of an existing root still resolve', ({ f }) => {
+test('094: only works may use a not-yet-created descendant of a valid root', ({ f }) => {
   const child = join(f.dir, 'not-created', 'nested');
-  expect(resolveEnvDir(['--env', child])).toBe(join(resolveEnvDir(['--env', f.dir]), 'not-created', 'nested'));
-  vi.mocked(existsSync).withImplementation(
-    () => false,
-    () => {
-      expect(() => resolveEnvDir(['--env', child])).toThrow(/環境資料夾的磁碟根目錄.*--env/);
-    },
-  );
+  expect(folderPath('works', child)).toBe(join(folderPath('agent', f.dir), 'not-created', 'nested'));
+  expect(() => folderPath('agent', child)).toThrow('找不到這個資料夾');
 });
 
 test('120: failed startup on either port preserves the pending question; successful recovery cancels before login', async ({

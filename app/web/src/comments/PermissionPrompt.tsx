@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useUiScale, layoutSize, layoutRect } from '../ui/scale';
 import { answerPermission } from './permissionAnswer';
 import type { Agent, PermissionRequest } from '@sakkan/shared';
 import type { Point } from '../canvas/geometry';
@@ -88,7 +89,9 @@ function PermissionCard({
   useEffect(() => {
     defaultButton.current?.focus();
   }, [focused?.id]);
-  const position = permissionPosition(bubble, size, height, threadOpen);
+  const zoom = useUiScale(),
+    viewport = layoutSize(size, zoom);
+  const position = permissionPosition(layoutRect(bubble, zoom), viewport, height, threadOpen);
   const detailLines = request.detail.split('\n').length;
   const answer = async (optionId: string) => {
     if (sending) return;
@@ -105,14 +108,14 @@ function PermissionCard({
     <div
       ref={root}
       className="comment-stack permission-stack"
-      style={{ left: position.x, top: position.y, width: position.width }}
+      style={{ zoom, left: position.x, top: position.y, width: position.width }}
       onPointerDown={keepPermissionOpen}
       onPointerUp={keepPermissionOpen}
       onKeyDown={keepPermissionOpen}
     >
       <section
         className="panel glass permission-card"
-        style={{ maxHeight: Math.max(0, size.height - 24) }}
+        style={{ maxHeight: Math.max(0, viewport.height - 24) }}
         aria-label="權限詢問"
         aria-modal="true"
         role="dialog"

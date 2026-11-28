@@ -83,6 +83,7 @@ const comments = useComments.getState;
 function compose(text: string, recipient: Target = target, marks: Mark[] = []) {
   const active = useSpace.getState().scene!;
   beginDraft(active, point, marks, false);
+  useComments.setState({ picking: false }); // Simulate choosing a recipient, after installed-agent discovery.
   editDraft({ text, target: recipient });
 }
 function open(next: Scene) {
@@ -218,7 +219,7 @@ it.each([true, false])(
     const response = deferred<typeof agent>();
     vi.mocked(api).mockReturnValueOnce(response.promise);
     const menu = render(() => useAgentMenu(scene, false));
-    menu.add('pi');
+    menu.create({ key: 'codex', kind: 'codex', name: 'Codex' });
     if (chooseAgain) {
       menu.choose({ ...target }); // Even re-selecting the original recipient is a later intent.
       useComments.setState({ menu: true });

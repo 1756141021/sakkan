@@ -1,5 +1,6 @@
 // Mock 只用來展示畫面；交易、去重、權限／鎖定、交接和截圖失敗等行為以正式伺服器測試驗收。
 import {
+  BUILTIN_AGENT_KINDS,
   mergeSettings,
   titleOf,
   intersection,
@@ -180,6 +181,12 @@ export function asset(key: string, p: Record<string, string | number>) {
   return (key === 'getCover' ? covers.get(String(p.id)) : media.get(String(p.sha))) ?? '';
 }
 export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> {
+  if (key === 'installedAgents')
+    return fixture === 'models'
+      ? ['pi']
+      : fixture === 'groups' || fixture === 'groups-agent'
+        ? ['claude-code']
+        : [...BUILTIN_AGENT_KINDS];
   if (key === 'getSettings') return settings;
   if (key === 'patchSettings')
     return (settings = mergeSettings(settings, rest.patchSettings.request.parse(input).body));
@@ -192,7 +199,7 @@ export async function dispatch(key: Endpoint, input: unknown): Promise<unknown> 
     if (previous) w.background_json = structuredClone(previous.background_json);
     works.unshift(w);
     agents
-      .filter((a) => a.work_id === body.copy_settings_from)
+      .filter((a) => a.work_id === body.copy_settings_from && a.kind !== 'external')
       .forEach((a) => agents.push({ ...a, id: uid(), work_id: w.id }));
     return workSchema.parse(strip(w));
   }

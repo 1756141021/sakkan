@@ -93,7 +93,7 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
         size={size}
         title={
           <>
-            <Avatar kind={agent.kind} />
+            <Avatar agent={agent} />
             <span>
               {agent.name} · {session?.title}
             </span>

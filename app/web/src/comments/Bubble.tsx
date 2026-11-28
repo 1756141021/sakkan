@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDisplay } from '../api/agentView';
 import { Clock, SquareTerminal } from 'lucide-react';
 import type { Agent, ThreadSummary } from '@sakkan/shared';
 import { select } from '../api/workspace';
@@ -34,7 +35,7 @@ const BubbleFaces = memo(function BubbleFaces({
       )}
       {(t.state === 'replied' || t.state === 'asking') && (
         <span className="bubble-agent-face">
-          <Avatar kind={agent.kind} />
+          <Avatar agent={agent} />
           {t.state === 'asking' && <b className="permission-mark">!</b>}
         </span>
       )}
@@ -81,7 +82,8 @@ export function Bubble({
   const tile = useTilePosition(t.anchor_item_id ? tiles?.get(t.anchor_item_id) : undefined);
   const { anchor, handlers, dragging } = useBubbleDrag(t, view, toggle, tile);
   const { hovered, handlers: hover } = useDelayedHover(collapseLeaveDelay);
-  const bubble = { x: anchor.x, y: anchor.y - dimensions.h, ...dimensions };
+  const scale = useDisplay((s) => s.bubble_scale / 100);
+  const bubble = { x: anchor.x, y: anchor.y - dimensions.h * scale, w: dimensions.w * scale, h: dimensions.h * scale };
   const bubbleVisible =
     bubble.x + bubble.w > 0 && bubble.x < size.width && bubble.y + bubble.h > 0 && bubble.y < size.height;
   function toggle() {
@@ -92,7 +94,11 @@ export function Bubble({
   }
   return (
     <>
-      <div className="bubble-anchor" style={{ transform: `translate3d(${anchor.x}px, ${anchor.y}px, 0)` }} {...hover}>
+      <div
+        className="bubble-anchor"
+        style={{ transform: `translate3d(${anchor.x}px, ${anchor.y}px, 0) scale(${scale})` }}
+        {...hover}
+      >
         <button
           ref={button}
           data-thread={t.id}

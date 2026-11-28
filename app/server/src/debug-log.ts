@@ -26,14 +26,16 @@ function openLog(platform: string) {
 
 export class DebugLog {
   private fd: number | undefined;
+  private closed = false;
   private protectedValues = new Set<string>();
-  constructor(platform: string) {
-    this.fd = openLog(platform);
+  constructor(platform?: string) {
+    if (platform) this.fd = openLog(platform);
   }
   run<T>(fn: () => T) {
     return context.run(this, fn);
   }
   close() {
+    this.closed = true;
     const fd = this.fd;
     this.fd = undefined;
     if (fd !== undefined) closeSync(fd);
@@ -59,7 +61,7 @@ export class DebugLog {
   }
   emit(category: Category, message: string, separateLines = false) {
     const fd = this.fd;
-    if (fd === undefined) return;
+    if (this.closed) return;
     const cleaned = this.clean(message);
     const lines = separateLines
       ? cleaned.split(/\r\n|[\r\n\u2028\u2029]/)
@@ -71,7 +73,7 @@ export class DebugLog {
       const chars = Array.from(text);
       const clipped = chars.length > 500 ? chars.slice(0, 500 - truncated.length).join('') + truncated : text;
       try {
-        writeSync(fd, `${clipped}\n`);
+        if (fd !== undefined) writeSync(fd, `${clipped}\n`);
       } catch {
         this.close();
         console.error('無法寫入 Sakkan 除錯紀錄，已停止記錄');

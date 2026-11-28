@@ -12,6 +12,20 @@ function executable(path: string) {
     return false;
   }
 }
+// Menu discovery is PATH-only. Never inspect a shim's contents or execute it.
+export function commandOnPath(name: string, env = process.env) {
+  const suffixes =
+    process.platform === 'win32'
+      ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD;.PS1')
+          .split(';')
+          .map((ext) => ext.trim())
+          .filter((ext) => /^\.\w+$/.test(ext))
+      : [''];
+  return (env.PATH ?? '').split(delimiter).some((entry) => {
+    const dir = entry.replace(/^"(.*)"$/, '$1');
+    return !!dir && suffixes.some((suffix) => executable(join(dir, name + suffix)));
+  });
+}
 // Resolve npm's declared bin instead of feeding arguments through cmd.exe.
 const npmPackages = new Map([
   ['claude', '@anthropic-ai/claude-code'],

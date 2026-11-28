@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CancelledNotificationSchema, isInitializeRequest, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { FastifyInstance } from 'fastify';
 import { MCP_SERVER_NAME } from '@sakkan/shared';
-import { getAgent } from '../db/agents.js';
+import { connectExternal, getAgent } from '../db/agents.js';
 import { claimedThread } from '../db/discussion.js';
 import { commentPosition } from '../agents/input.js';
 import { mcpPacketBytes } from '../agents/acp-mcp-stdio.js';
@@ -74,8 +74,14 @@ export function mcpRoute(app: FastifyInstance, works: Catalog) {
         return thread && commentPosition(h, thread);
       };
       editTools(tool, h, commentPoint);
+      const initialize = isInitializeRequest(request.body) ? request.body : undefined;
       const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: isInitializeRequest(request.body) ? randomUUID : undefined,
+        sessionIdGenerator: initialize ? randomUUID : undefined,
+        onsessioninitialized: () => {
+          if (agent.kind !== 'external' || agent.external_connected_at) return;
+          const name = initialize?.params.clientInfo.name.trim();
+          if (name) connectExternal(h, agent.id, name);
+        },
         enableJsonResponse: true,
       });
       server.server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {

@@ -2,6 +2,7 @@ import { bounds } from '@sakkan/shared';
 import type { Point, Tile } from './geometry';
 
 export type Box = Point & { w: number; h: number };
+export type MinSize = Pick<Box, 'w' | 'h'>;
 export type ResizeBox = Box & { rotation: number }; // degrees, around the object's origin
 export type Handle = { x: -1 | 0 | 1; y: -1 | 0 | 1 }; // -1 = start edge, 0 = stationary axis
 export type Axis = 'x' | 'y';
@@ -219,6 +220,10 @@ function resizeGeometry(box: ResizeBox, handle: Handle, centered: boolean) {
     },
   };
 }
+export function clampResize(box: ResizeBox, handle: Handle, min: MinSize, centered = false) {
+  return resizeGeometry(box, handle, centered).by(Math.max(0, min.w - box.w), Math.max(0, min.h - box.h));
+}
+
 type Constraint = Target & { dw: number; dh: number; axis: Axis };
 function resizeTarget(
   box: ResizeBox,
@@ -237,9 +242,9 @@ function resizeTarget(
   const base = measure(box);
   return { ...target, axis, dw: measure(g.by(1, 0)) - base, dh: measure(g.by(0, 1)) - base };
 }
-function dimensionsFor(box: ResizeBox, constraints: Constraint[], handle: Handle, ratio: boolean, min: number): Point {
+function dimensionsFor(box: ResizeBox, constraints: Constraint[], handle: Handle, ratio: boolean, min: MinSize): Point {
   const { x, y } = sizes(box);
-  const valid = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y) && x + p.x >= min && y + p.y >= min;
+  const valid = (p: Point) => Number.isFinite(p.x) && Number.isFinite(p.y) && x + p.x >= min.w && y + p.y >= min.h;
   const [a, b] = constraints;
   if (a && b && !ratio && handle.x && handle.y) {
     const det = a.dw * b.dh - a.dh * b.dw;
@@ -271,12 +276,12 @@ export function snapResize(
   options: SnapOptions,
   handle: Handle,
   keepRatio: boolean,
-  min = 0,
+  min: number | MinSize = 0,
   centered = false,
 ): SnapResult<ResizeBox> {
   const g = resizeGeometry(box, handle, centered);
   const targets = axes.flatMap((axis) => resizeTarget(box, axis, g, candidates, options) ?? []);
-  const change = dimensionsFor(box, targets, handle, keepRatio, min);
+  const change = dimensionsFor(box, targets, handle, keepRatio, typeof min === 'number' ? { w: min, h: min } : min);
   const result: SnapResult<ResizeBox> = { box: g.by(change.x, change.y), guides: [], gaps: [] };
   if (options.guides) {
     const b = bounds(result.box);

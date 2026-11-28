@@ -33,7 +33,7 @@ const localFetch: typeof fetch = async (input, init) => {
       .end(body);
   });
 };
-export async function connect(f: TestEnv, id: string, agentId: string, session?: string) {
+export async function connect(f: TestEnv, id: string, agentId: string, session?: string, clientName = 'canvas-tests') {
   const listening = f.app.server.address();
   const addr =
     listening && typeof listening === 'object'
@@ -41,7 +41,7 @@ export async function connect(f: TestEnv, id: string, agentId: string, session?:
       : await f.app.listen({ host: '127.0.0.1', port: 0 });
   const url = `${addr}/mcp/works/${id}/agents/${agentId}${session ? `?session=${session}` : ''}`;
   const auth = { authorization: `Bearer ${await readFile(join(f.env.platform, 'token'), 'utf8')}` };
-  const client = new Client({ name: 'canvas-tests', version: '1.0.0' });
+  const client = new Client({ name: clientName, version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {
       fetch: localFetch,

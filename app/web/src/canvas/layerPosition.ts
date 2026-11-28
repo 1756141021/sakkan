@@ -1,3 +1,4 @@
+import { useUiScale } from '../ui/scale';
 import { useLayoutEffect, useRef } from 'react';
 import type { Point } from './geometry';
 import type { Size } from '../comments/model';
@@ -39,6 +40,7 @@ export function layerPosition(at: Point, size: Size, panel: Size, avoid: DOMRect
   return { x: best.x, y: best.y };
 }
 export function useLayerPosition(at: Point, size: Size) {
+  const zoom = useUiScale();
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -48,11 +50,11 @@ export function useLayerPosition(at: Point, size: Size) {
       const { x, y } = layerPosition(
         at,
         size,
-        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: el.offsetWidth * zoom, height: el.offsetHeight * zoom },
         blocks.map((b) => b.getBoundingClientRect()),
       );
-      el.style.left = x + 'px';
-      el.style.top = y + 'px';
+      el.style.left = x / zoom + 'px';
+      el.style.top = y / zoom + 'px';
     };
     const resize = new ResizeObserver(measure);
     const observe = () => {
@@ -78,6 +80,6 @@ export function useLayerPosition(at: Point, size: Size) {
       cancelAnimationFrame(frame);
       document.removeEventListener('animationend', schedule);
     };
-  }, [at.x, at.y, size.width, size.height]);
+  }, [at.x, at.y, size.width, size.height, zoom]);
   return ref;
 }

@@ -5,7 +5,7 @@ import { piAdapter } from '../src/agents/pi.js';
 import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import { ulid } from 'ulid';
-import type { Agent, RequestOf } from '@sakkan/shared';
+import type { BuiltinAgentKind, RequestOf } from '@sakkan/shared';
 import { host, type TestEnv } from './fixture.js';
 import { conversation } from './discussion-fixture.js';
 import { deferred } from './agent-fixture.js';
@@ -14,7 +14,7 @@ import { adapters } from '../src/agents/registry.js';
 import type { AgentContext, AgentResult } from '../src/agents/adapter.js';
 import { getSession } from '../src/db/agents.js';
 
-export async function terminalFixture(f: TestEnv, kind: Agent['kind']) {
+export async function terminalFixture(f: TestEnv, kind: BuiltinAgentKind) {
   const { id, agent, session, body } = await conversation(f, kind);
   await f.app.close();
   const config = join(f.dir, 'claude');

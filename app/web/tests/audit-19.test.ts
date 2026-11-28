@@ -275,7 +275,7 @@ it.each([
   await page.locator('.agent-sub').waitFor({ state: 'detached' });
 });
 
-it('211: the short background panel scrolls to its bottom alignment switch', async () => {
+it('211: the short background panel scrolls to its bottom grid slider', async () => {
   await mount('background', {
     work: {
       ...work,
@@ -287,7 +287,7 @@ it('211: the short background panel scrolls to its bottom alignment switch', asy
   const rect = (await panel.boundingBox())!;
   expect(rect.y + rect.height).toBeLessThanOrEqual(288);
   expect(await panel.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  const bottom = page.getByRole('switch', { name: '吸附到點格' });
+  const bottom = page.getByRole('slider', { name: '深淺' });
   await bottom.scrollIntoViewIfNeeded();
   expect(await panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await bottom.click({ trial: true }); // hit-test without changing a setting

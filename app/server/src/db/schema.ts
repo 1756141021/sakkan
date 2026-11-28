@@ -1,6 +1,77 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { DEFAULT_BACKGROUND } from '@sakkan/shared';
+import { DEFAULT_BACKGROUND, DEFAULT_SESSION_TITLE } from '@sakkan/shared';
+
+function mergeAgentKinds(db: DatabaseSync) {
+  const kept = new Map<string, string>();
+  const duplicates = new Map<string, string>();
+  for (const row of db.prepare("SELECT id,kind FROM agents WHERE kind<>'external' ORDER BY created_at,id").all()) {
+    const kind = String(row.kind),
+      id = String(row.id),
+      first = kept.get(kind);
+    if (first) duplicates.set(id, first);
+    else kept.set(kind, id);
+  }
+  for (const [old, first] of duplicates) {
+    // Threads, permission requests and agent messages also inherit this session's agent.
+    db.prepare('UPDATE sessions SET agent_id=? WHERE agent_id=?').run(first, old);
+    for (const [table, column] of [
+      ['items', 'owner'],
+      ['items', 'new_by'],
+      ['versions', 'created_by'],
+      ['image_layers', 'created_by'],
+      ['history', 'actor'],
+      ['messages', 'author'],
+    ]) {
+      db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`).run(`agent:${first}`, `agent:${old}`);
+      const prefix = `subagent:${old}:`;
+      db.prepare(`UPDATE ${table} SET ${column}=? || substr(${column},?) WHERE substr(${column},1,?)=?`).run(
+        `subagent:${first}:`,
+        prefix.length + 1,
+        prefix.length,
+        prefix,
+      );
+    }
+    db.prepare('DELETE FROM agents WHERE id=?').run(old);
+  }
+  if (duplicates.size) {
+    // Preserve arbitrary user text, URLs and unrelated metadata. Only rewrite actor fields in JSON snapshots.
+    for (const [table, column] of [
+      ['history', 'forward_json'],
+      ['history', 'inverse_json'],
+      ['versions', 'gen_meta_json'],
+      ['items', 'data_json'],
+    ]) {
+      const changes = db
+        .prepare(
+          `SELECT t.id,j.fullkey,j.value FROM ${table} t,json_tree(t.${column}) j WHERE j.key IN ('actor','author','owner','new_by','created_by') AND j.type='text'`,
+        )
+        .all();
+      const update = db.prepare(`UPDATE ${table} SET ${column}=json_set(${column},?,?) WHERE id=?`);
+      for (const { id, fullkey, value } of changes) {
+        const match = /^(?:agent:([^:]+)|subagent:([^:]+):([\s\S]+))$/.exec(String(value));
+        const first = match && duplicates.get(match[1] ?? match[2]);
+        if (match && first) update.run(fullkey, match[1] ? `agent:${first}` : `subagent:${first}:${match[3]}`, id);
+      }
+    }
+    db.exec(
+      "INSERT INTO events(type,payload_json,created_at) VALUES('snapshot.reset','{}',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+    );
+  }
+  if (
+    !db
+      .prepare('PRAGMA table_info(agents)')
+      .all()
+      .some((row) => row.name === 'external_connected_at')
+  )
+    db.exec('ALTER TABLE agents ADD COLUMN external_connected_at TEXT');
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS one_builtin_agent ON agents(kind) WHERE kind<>'external'; CREATE UNIQUE INDEX IF NOT EXISTS one_pending_external ON agents(kind) WHERE kind='external' AND external_connected_at IS NULL",
+  );
+  db.prepare(
+    "UPDATE sessions SET title=? WHERE title='新的 session' AND NOT EXISTS (SELECT 1 FROM threads WHERE session_id=sessions.id)",
+  ).run(DEFAULT_SESSION_TITLE);
+}
 
 const migrations = [
   `
@@ -112,6 +183,16 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
   );`,
   `CREATE TABLE IF NOT EXISTS message_answers(input_id TEXT NOT NULL REFERENCES messages, reply_id TEXT NOT NULL REFERENCES messages, PRIMARY KEY(input_id,reply_id));
    CREATE TABLE IF NOT EXISTS interrupted_messages(input_id TEXT PRIMARY KEY REFERENCES messages, retry_id TEXT UNIQUE REFERENCES messages);`,
+  mergeAgentKinds,
+  (db: DatabaseSync) => {
+    if (
+      !db
+        .prepare('PRAGMA table_info(sessions)')
+        .all()
+        .some((row) => row.name === 'agent_dir')
+    )
+      db.exec('ALTER TABLE sessions ADD COLUMN agent_dir TEXT');
+  },
 ];
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { emptyRequest, endpoint, okResponse } from './base.js';
+import { folderEndpoints } from './folders.js';
 import { workEndpoints } from './works.js';
 import { canvasEndpoints } from './canvas.js';
 import { mediaEndpoints } from './media.js';
@@ -19,6 +20,7 @@ export const rest = {
     }),
     okResponse,
   ),
+  ...folderEndpoints,
   ...workEndpoints,
   ...canvasEndpoints,
   ...mediaEndpoints,

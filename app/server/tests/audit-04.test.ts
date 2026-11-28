@@ -30,7 +30,7 @@ function fixture() {
   const parent = process.env.SAKKAN_TEST_TMP || tmpdir();
   mkdirSync(parent, { recursive: true });
   const dir = mkdtempSync(join(parent, 'fixture-'));
-  const catalog = new Catalog({ root: dir, platform: dir, thumbs: dir });
+  const catalog = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: dir });
   clean.push(() => {
     catalog.close();
     rmSync(dir, { recursive: true, force: true });

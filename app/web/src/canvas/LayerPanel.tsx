@@ -130,7 +130,7 @@ function LayerRow({
             src={imageUrl(id, layer?.blob_sha ?? t.current_version!.blob_sha, THUMB_SIZES[0])}
             alt=""
           />
-          <Avatar kind={agent?.kind} />
+          <Avatar agent={agent} />
           <span>{name}</span>
         </button>
         <button

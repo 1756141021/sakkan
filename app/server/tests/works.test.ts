@@ -7,7 +7,7 @@ import { rest } from '@sakkan/shared';
 import Fastify from 'fastify';
 import { secure } from '../src/http/security.js';
 import { diskName, programRoot } from '../src/works/paths.js';
-import { environment, resolveEnv } from '../src/works/environment.js';
+import { checkFolder, readSelection } from '../src/works/environment.js';
 import { test, host } from './fixture.js';
 
 vi.mock('ulid', async (load) => {
@@ -15,10 +15,10 @@ vi.mock('ulid', async (load) => {
   return { ...actual, ulid: vi.fn(actual.ulid) };
 });
 
-test('rejects program directory including a nonexistent descendant; env arg takes priority', ({ f }) => {
-  for (const dir of [programRoot, join(programRoot, 'new-env')])
-    expect(() => environment(dir)).toThrow('請在你的工作資料夾啟動');
-  expect(resolveEnv(['--env', f.dir], { SAKKAN_ENV: programRoot })).toEqual(f.env);
+test('rejects the app subtree while accepting the program folder for agent work', ({ f }) => {
+  expect(checkFolder('agent', programRoot)).toEqual({ ok: true });
+  expect(checkFolder('works', join(programRoot, 'app', 'new-env')).ok).toBe(false);
+  expect(readSelection(['--env', f.dir])).toMatchObject({ agentDir: f.dir, worksDir: f.env.root });
 });
 test('security checks Host, Origin, single-use login, strict sakkan cookie and authorization', async ({ f }) => {
   expect(f.login.cookies[0]).toMatchObject({ name: 'sakkan', httpOnly: true, sameSite: 'Strict' });
@@ -69,7 +69,9 @@ test('Chinese title and busy-agent rename preserve folder; lifecycle, viewport, 
   expect((await f.success('createWork', {}, { title: w.title })).id).not.toBe(w.id);
   const agent = ulid(),
     session = ulid();
-  h.db.prepare('INSERT INTO agents VALUES(?,?,?,?,?,?,?)').run(agent, 'pi', 'A', null, 'edit', null, w.created_at);
+  h.db
+    .prepare('INSERT INTO agents(id,kind,name,model,permission,avatar_blob,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(agent, 'pi', 'A', null, 'edit', null, w.created_at);
   h.db
     .prepare(
       'INSERT INTO sessions(id,agent_id,native_session_id,title,writer_mode,lease_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',

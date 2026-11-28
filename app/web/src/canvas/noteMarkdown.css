@@ -20,13 +20,13 @@
   line-height: max(1.2em, var(--note-line-height));
 }
 .note-markdown h1 {
-  font-size: 16px;
+  font-size: calc(16px * var(--note-scale));
 }
 .note-markdown h2 {
-  font-size: 14px;
+  font-size: calc(14px * var(--note-scale));
 }
 .note-markdown :is(h3, h4, h5, h6) {
-  font-size: 13px;
+  font-size: calc(13px * var(--note-scale));
 }
 .note-markdown :is(ol, ul) {
   padding: 0 0 0 1.2em;
@@ -46,9 +46,22 @@
 .note-markdown pre {
   background: rgba(0, 0, 0, 0.25);
   border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 11px;
+  padding: calc(6px * var(--note-scale)) calc(8px * var(--note-scale));
+  font-size: calc(11px * var(--note-scale));
   white-space: pre-wrap;
+}
+.note-markdown table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font: inherit;
+}
+.note-markdown :is(th, td) {
+  border: 1px solid var(--note-border);
+  padding: calc(2px * var(--note-scale)) calc(6px * var(--note-scale));
+}
+.note-markdown th {
+  font-weight: bold;
 }
 .note-markdown hr {
   border: 0;

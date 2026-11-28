@@ -1,17 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Keyboard, Plus, RotateCcw, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Plus, RotateCcw, X } from 'lucide-react';
 import type { InputBinding, InputOverrides } from '@sakkan/shared';
 import { saveInputOverrides } from '../api/client';
 import { actionIds, actions, type ActionId, type Group } from '../input/actions';
 import { label } from '../input/match';
 import { useInputs, type Bindings } from '../input/store';
-import { Panel } from './components';
 import { knownOverrides, planInputEdit, type Transfer } from './inputEdits';
 import { useInputRecorder } from './useInputRecorder';
-import { useMenu } from './useMenu';
 import './input-menu.css';
 
-const title = '快捷鍵和滑鼠';
 const instructions = '按下按鍵，或在框裡用滑鼠點、拖、滾';
 const groups = new Map<Group, ActionId[]>();
 for (const id of actionIds) {
@@ -147,8 +144,7 @@ function useInputSave() {
 }
 
 function useInputRecording(
-  area: ReturnType<typeof useMenu>['area'],
-  open: boolean,
+  area: RefObject<HTMLDivElement | null>,
   close: () => void,
   save: (next: InputOverrides) => Promise<void>,
 ) {
@@ -167,19 +163,12 @@ function useInputRecording(
     area,
     box,
     close,
-    cancel: open && recording ? () => stop(true) : undefined,
+    cancel: recording ? () => stop(true) : undefined,
     emit(binding) {
       if (!recording || recording.conflict) return;
       review(recording.id, recording.focus, binding);
     },
   });
-
-  useLayoutEffect(() => {
-    if (!open) {
-      resetRecorder();
-      setRecording(undefined);
-    }
-  }, [open, resetRecorder]);
 
   function review(id: ActionId, focus: HTMLButtonElement, binding?: InputBinding, confirmed?: Bindings) {
     resetRecorder();
@@ -200,19 +189,11 @@ function useInputRecording(
   return { box, recording, start, stop, review };
 }
 
-function InputPanel({
-  area,
-  open,
-  close,
-}: {
-  area: ReturnType<typeof useMenu>['area'];
-  open: boolean;
-  close: () => void;
-}) {
+export function InputPanel({ area, close }: { area: RefObject<HTMLDivElement | null>; close: () => void }) {
   const inputs = useInputs((s) => s.inputs),
     bindings = useInputs((s) => s.bindings);
   const { saving, error, save } = useInputSave();
-  const { box, recording, start, stop, review } = useInputRecording(area, open, close, save);
+  const { box, recording, start, stop, review } = useInputRecording(area, close, save);
 
   function remove(id: ActionId, index: number) {
     stop();
@@ -256,9 +237,8 @@ function InputPanel({
       </section>
     );
   }
-  return open ? (
-    <Panel className="background-menu input-menu" role="dialog" aria-label={title}>
-      <header>{title}</header>
+  return (
+    <div className="input-menu">
       <div className="input-groups">{Array.from(groups, ([name, ids]) => group(name, ids))}</div>
       <footer>
         {error && (
@@ -278,26 +258,6 @@ function InputPanel({
           全部恢復預設
         </button>
       </footer>
-    </Panel>
-  ) : null;
-}
-
-export function InputMenu() {
-  const { open, setOpen, area, button } = useMenu(true);
-  return (
-    <div className="background-control" ref={area}>
-      <button
-        type="button"
-        ref={button}
-        className="glass background-button"
-        title={title}
-        aria-label={title}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Keyboard size={14} />
-      </button>
-      <InputPanel area={area} open={open} close={() => setOpen(false)} />
     </div>
   );
 }

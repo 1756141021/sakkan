@@ -10,7 +10,8 @@ import {
   type ResponseOf,
 } from '@sakkan/shared';
 
-import { ApiError } from './apiError';
+import { ApiError, DisconnectedError } from './apiError';
+import { checkConnection, disconnected } from './connection';
 import { actions, actionIds } from '../input/actions';
 import { sameBinding } from '../input/match';
 import { loadInputs, useInputs } from '../input/store';
@@ -38,11 +39,10 @@ export async function uploadFile(id: string, file: File, clipboard: boolean, fie
       body: clipboard ? { ...body, kind: 'clipboard' } : { ...body, kind: 'file', name: file.name },
     });
   }
-  const response = await fetch(route('upload', { id }), {
+  return send('upload', route('upload', { id }), {
     method: 'POST',
     body: uploadForm(file, file.name, kind, fields),
   });
-  return parseResponse('upload', response);
 }
 export function route(key: Endpoint, params: Record<string, string | number> = {}) {
   return rest[key].path.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(params[name]));
@@ -80,7 +80,8 @@ export function queueSettingsPatch(patch: SettingsPatch | (() => SettingsPatch),
     if (typeof patch === 'function' && !settingsLoaded) {
       try {
         await readSettings();
-      } catch {
+      } catch (error) {
+        if (error instanceof DisconnectedError) throw error;
         throw Error('無法讀取設定，請重試');
       }
     }
@@ -157,13 +158,21 @@ async function call<K extends Endpoint>(key: K, input: RequestOf<K>, keepalive: 
       headers['Content-Type'] = 'application/json';
     }
   }
-  const response = await fetch(route(key, params) + (query.size ? `?${query}` : ''), {
+  return send(key, route(key, params) + (query.size ? `?${query}` : ''), {
     method: endpoint.method,
     headers,
     body,
     keepalive,
   });
-  return parseResponse(key, response);
+}
+async function send<K extends Endpoint>(key: K, url: string, init: RequestInit) {
+  try {
+    return await parseResponse(key, await fetch(url, init));
+  } catch (error) {
+    // fetch (including reading the response body) rejects with TypeError for transport failures.
+    if (error instanceof TypeError && (await checkConnection())) throw new DisconnectedError();
+    throw error;
+  }
 }
 async function parseResponse<K extends Endpoint>(key: K, response: Response): Promise<ResponseOf<K>> {
   if (!response.ok) {
@@ -190,63 +199,75 @@ async function parseResponse<K extends Endpoint>(key: K, response: Response): Pr
   }
   return rest[key].response.parse(await response.json()) as ResponseOf<K>;
 }
-export function workEvents(receive: (event: ResponseOf<'globalEvents'>) => void, refresh: () => void) {
-  if (mock) return mock.listenWorks(receive);
+// While offline, the shared health check owns retries for all streams. Otherwise preserve the SSE retry delay.
+function liveStream(url: () => string, listen: (source: EventSource) => void, recovered?: () => void) {
   let source: EventSource | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let closed = false;
+  function stop() {
+    clearTimeout(retry);
+    source?.close();
+    source = undefined;
+  }
   function connect() {
-    source = new EventSource(route('globalEvents'));
-    source.addEventListener('work.summary', (message: MessageEvent<string>) => {
-      try {
-        receive(workSummaryEventSchema.parse(JSON.parse(message.data)));
-      } catch {
-        refresh();
-      }
-    });
-    // The stream has no replay, including changes made before the first connection opened.
-    source.onopen = refresh;
-    source.onerror = () => {
-      source?.close();
-      if (!closed) retry = setTimeout(connect, 1000);
+    const current = (source = new EventSource(url()));
+    listen(current);
+    current.onerror = () => {
+      if (source !== current) return;
+      stop();
+      retry = setTimeout(connect, 1000);
+      void checkConnection();
     };
   }
-  connect();
+  const unsubscribe = disconnected.subscribe((offline) => {
+    stop();
+    if (!offline) {
+      connect();
+      recovered?.();
+    }
+  });
+  if (!disconnected.getState()) connect();
   return () => {
-    closed = true;
-    if (retry) clearTimeout(retry);
-    source?.close();
+    unsubscribe();
+    stop();
   };
+}
+export function workEvents(receive: (event: ResponseOf<'globalEvents'>) => void, refresh: () => void) {
+  if (mock) return mock.listenWorks(receive);
+  return liveStream(
+    () => route('globalEvents'),
+    (source) => {
+      source.addEventListener('work.summary', (message: MessageEvent<string>) => {
+        try {
+          receive(workSummaryEventSchema.parse(JSON.parse(message.data)));
+        } catch {
+          refresh();
+        }
+      });
+      // The stream has no replay, including changes made before the first connection opened.
+      source.onopen = refresh;
+    },
+  );
 }
 export function events(id: string, initial: number, receive: (event: CanvasEvent) => void) {
   if (mock) return mock.listen(id, receive);
-  let seq = initial,
-    source: EventSource,
-    retry: ReturnType<typeof setTimeout>,
-    closed = false;
-  function connect() {
-    source = new EventSource(`${route('events', { id })}?after=${seq}`);
-    const handle = (message: MessageEvent<string>) => {
-      try {
-        const event = eventSchema.parse(JSON.parse(message.data));
-        if (event.type === 'agent.status') return receive(event);
-        if (event.seq <= seq && event.type !== 'snapshot.reset') return;
-        seq = event.seq;
-        receive(event);
-      } catch {
-        receive({ type: 'snapshot.reset', payload: {}, seq });
-      }
-    };
-    eventNames.forEach((name) => source.addEventListener(name, handle));
-    source.onerror = () => {
-      source.close();
-      if (!closed) retry = setTimeout(connect, 1000);
-    };
-  }
-  connect();
-  return () => {
-    closed = true;
-    clearTimeout(retry);
-    source.close();
-  };
+  let seq = initial;
+  const reset = () => receive({ type: 'snapshot.reset', payload: {}, seq });
+  return liveStream(
+    () => `${route('events', { id })}?after=${seq}`,
+    (source) => {
+      const handle = (message: MessageEvent<string>) => {
+        try {
+          const event = eventSchema.parse(JSON.parse(message.data));
+          if (event.type === 'agent.status') return receive(event);
+          if (event.seq <= seq && event.type !== 'snapshot.reset') return;
+          seq = event.seq;
+          receive(event);
+        } catch {
+          reset();
+        }
+      };
+      eventNames.forEach((name) => source.addEventListener(name, handle));
+    },
+    reset,
+  );
 }

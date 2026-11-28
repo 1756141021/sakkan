@@ -30,7 +30,7 @@ const test = base.extend<{ dir: string; works: Catalog }>({
     }
   },
   works: async ({ dir }, use) => {
-    const works = new Catalog({ root: dir, platform: dir, thumbs: dir });
+    const works = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: dir });
     try {
       await use(works);
     } finally {

@@ -10,7 +10,7 @@ import { piAdapter } from '../src/agents/pi.js';
 import extension, { mcpEnv } from '../src/agents/pi-extension.js';
 import { killTree } from '../src/platform/agent-process.js';
 import { adapters } from '../src/agents/registry.js';
-import { AGENT_INFO, AGENT_KINDS } from '@sakkan/shared';
+import { AGENT_INFO, BUILTIN_AGENT_KINDS } from '@sakkan/shared';
 const fixture = (name: string) => fileURLToPath(new URL(`./fake-${name}.mjs`, import.meta.url));
 const ctx = () => ({
   cwd: import.meta.dirname,
@@ -130,7 +130,7 @@ it('pi can keep the resumed process after a startup model switch is rejected', a
   }
 });
 it('registers every agent kind with a terminal resume command', async () => {
-  for (const kind of AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
+  for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHandoff)) {
     const a = adapters[kind];
     expect(a.kind).toBe(kind);
     const ref = { ...ctx(), directory: import.meta.dirname, fresh: false, heartbeat: 0 };

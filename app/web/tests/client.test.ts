@@ -57,6 +57,10 @@ describe('shared REST and SSE transport', () => {
   it('reconnects from the last accepted seq, delivers a reset and cancels retries on switch', () => {
     vi.useFakeTimers();
     vi.stubGlobal('EventSource', Stream);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ok: true })),
+    );
     const receive = vi.fn();
     const stop = events(id, 7, receive);
     const first = Stream.instances[0];

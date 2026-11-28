@@ -29,7 +29,7 @@ const it = test.extend<{ h: WorkHandle }>({
     const parent = process.env.SAKKAN_TEST_TMP ?? tmpdir();
     await mkdir(parent, { recursive: true });
     const dir = await mkdtemp(join(parent, 'audit-12-'));
-    const works = new Catalog({ root: dir, platform: dir, thumbs: dir });
+    const works = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: dir });
     try {
       await use(works.get(works.create().id));
     } finally {

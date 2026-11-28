@@ -1,5 +1,15 @@
 import { itemMediaKind } from '../blobs/media.js';
-import { mediaKind, titleOf, rest, type Actor, type Item, type RequestOf, type FileRecord } from '@sakkan/shared';
+import {
+  mediaKind,
+  noteLimits,
+  resizedNoteMode,
+  titleOf,
+  rest,
+  type Actor,
+  type Item,
+  type RequestOf,
+  type FileRecord,
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { editCanvas, wasEmptied, type Changes, type Step } from './history.js';
@@ -19,6 +29,15 @@ export function createItem(h: WorkHandle, actor: Actor, fields: RequestOf<'creat
 export function updateFields(s: Step, item: Item, changes: Changes) {
   if (item.kind === 'group' && (changes.w !== undefined || changes.h !== undefined || changes.rotation !== undefined))
     fail(400, '群組的大小和角度由組員決定');
+  if (item.kind === 'note' && (changes.w !== undefined || changes.h !== undefined)) {
+    changes = {
+      ...changes,
+      data_json: {
+        ...(changes.data_json ?? item.data_json),
+        note_size: resizedNoteMode(item.data_json.note_size, changes.h),
+      },
+    };
+  }
   const result = change(s, item, changes);
   if (item.kind === 'group' && (changes.x !== undefined || changes.y !== undefined)) {
     const dx = result.x - item.x,
@@ -34,7 +53,7 @@ export function updateFields(s: Step, item: Item, changes: Changes) {
   }
   return result;
 }
-type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number };
+type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number; font_size?: number };
 type Revision = { item_id: string; rev: number };
 export function checkRevisions(items: Item[], revisions: Revision[], batch?: 'moveItems' | 'archiveItems') {
   const latest = items.filter((item, i) => item.rev !== revisions[i]!.rev);
@@ -46,12 +65,24 @@ export function checkRevisions(items: Item[], revisions: Revision[], batch?: 'mo
         : rest.patchItem.errors[409].parse({ latest: latest[0] }),
     });
 }
-export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title, ...fields }: ItemPatch) {
+export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title, font_size, ...fields }: ItemPatch) {
   editCanvas(h, actor, 'edit', (s) => {
     const item = liveItem(h, id);
     if (rev !== undefined) checkRevisions([item], [{ item_id: id, rev }]);
+    if (
+      item.kind === 'note' &&
+      item.owner !== 'user' &&
+      actor !== 'user' &&
+      ((fields.w !== undefined && fields.w < noteLimits.minWidth) ||
+        (fields.h !== undefined && fields.h < noteLimits.minHeight))
+    )
+      fail(400, `備註卡最小 ${noteLimits.minWidth}×${noteLimits.minHeight}`);
     if (fields.current_version_id === null && h.db.prepare('SELECT 1 FROM versions WHERE item_id=? LIMIT 1').get(id))
       fail(400, '已有版本的媒體不能清空目前版本');
+    if (font_size !== undefined) {
+      if (item.kind !== 'note') fail(400, '只有備註卡和說明卡可以調整字級');
+      fields.data_json = { ...item.data_json, ...fields.data_json, font_size };
+    }
     const checked = rest.patchItem.request.safeParse({
       params: { id: h.id, item_id: id },
       body: { ...fields, title, rev: item.rev },

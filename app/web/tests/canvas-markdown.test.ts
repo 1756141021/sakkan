@@ -13,6 +13,7 @@ it.each([
   ['```js\nreturn a < b;\n```', '<pre><code class="language-js">return a &lt; b;\n</code></pre>'],
   ['    a < b', '<pre><code>a &lt; b\n</code></pre>'],
   ['# 大\n## 中\n### 小\n###### 最小', '<h1>大</h1>\n<h2>中</h2>\n<h3>小</h3>\n<h6>最小</h6>'],
+  ['| A | B |\n| - | - |\n| 1 | 2 |', '<thead>\n<tr>\n<th>A</th>\n<th>B</th>'],
   ['---', '<hr>'],
 ])('renders supported card Markdown: %s', (source, markup) => {
   expect(renderNoteMarkdown(source)).toContain(markup);

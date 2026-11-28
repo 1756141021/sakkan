@@ -1,4 +1,12 @@
-import { AGENT_COLORS, bounds, strokeDataSchema, type Actor, type Item, type StrokeData } from '@sakkan/shared';
+import {
+  AGENT_COLORS,
+  bounds,
+  noteLimits,
+  strokeDataSchema,
+  type Actor,
+  type Item,
+  type StrokeData,
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { visibleNotePosition } from './runtime.js';
@@ -38,6 +46,8 @@ export function addNote(
   actor: Actor,
   input: {
     text: string;
+    w?: number;
+    font_size?: number;
     x?: number;
     y?: number;
     topRight?: { x: number; y: number };
@@ -50,7 +60,8 @@ export function addNote(
     const target = input.item_id ? liveItem(h, input.item_id) : undefined;
     const strokes = input.marks?.length ? marks(s, target ?? fail(400, '標記需要圖片、影片或網頁'), input.marks) : [];
     const box = target && bounds(target);
-    const size = { w: 220, h: 80 };
+    if (input.w !== undefined && input.w < noteLimits.minWidth) fail(400, '備註寬度太小');
+    const size = { w: input.w ?? 220, h: 80 };
     const topRight = !target && input.x === undefined && input.y === undefined ? input.topRight : undefined;
     const visible =
       !target && !topRight && input.x === undefined && input.y === undefined ? visibleNotePosition(h, size) : undefined;
@@ -69,7 +80,12 @@ export function addNote(
       x,
       y,
       ...size,
-      data_json: { text: input.text, ...(target ? { target_item_id: target.id } : {}) },
+      data_json: {
+        text: input.text,
+        ...(target && { target_item_id: target.id }),
+        ...(input.w !== undefined && { note_size: 'width' }),
+        ...(input.font_size !== undefined && { font_size: input.font_size }),
+      },
     });
     s.notify({ type: 'item.created', payload: note });
     s.description = { kind: 'note', item: note };

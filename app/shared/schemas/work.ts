@@ -83,6 +83,7 @@ export const agentSchema = z.strictObject({
   model: label.nullable(),
   permission: z.enum(PERMISSIONS),
   avatar_blob: sha.nullable(),
+  external_connected_at: timestamp.nullable().optional(),
   created_at: timestamp,
 });
 export type Agent = z.infer<typeof agentSchema>;

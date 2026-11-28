@@ -42,10 +42,12 @@ export function NoteMarkdown({
   captureNote?: NoteRaster | null;
   measure?: NoteMeasure;
 }) {
-  const box = noteBox(t, agent);
-  const { x, y, width, text, maxHeight } = box;
-  const key = noteContentKey(box);
-  const content = useMemo(() => ({ x, y, width, text, maxHeight, agent }), [x, y, width, text, maxHeight, agent]);
+  const { x, y, width, text, maxHeight, fixed, lineHeight, fontSize } = noteBox(t, agent);
+  const content = useMemo(
+    () => ({ x, y, width, text, maxHeight, agent, fixed, lineHeight, fontSize }),
+    [x, y, width, text, maxHeight, agent, fixed, lineHeight, fontSize],
+  );
+  const key = noteContentKey(content);
   const [ready, setReady] = useState<{ key: string; result?: NoteRaster }>();
   useEffect(() => {
     if (captureNote !== undefined) return;
@@ -54,7 +56,7 @@ export function NoteMarkdown({
       (result) => {
         if (!active) return;
         setReady({ key, result });
-        if (agent) measure?.(t.id, key, result?.height ?? 0);
+        if (agent && !fixed) measure?.(t.id, key, result?.height ?? 0);
       },
       (error) => {
         if (active) console.warn('Could not draw canvas note', error);
@@ -63,14 +65,14 @@ export function NoteMarkdown({
     return () => {
       active = false;
     };
-  }, [content, key, density, captureNote, agent, t.id, measure]);
+  }, [content, key, density, captureNote, agent, fixed, t.id, measure]);
   const raster = captureNote === undefined ? (ready?.key === key ? ready.result : undefined) : captureNote;
   return raster ? (
     <KImage
       name="note-markdown"
       listening={false}
-      x={box.x}
-      y={box.y}
+      x={x}
+      y={y}
       width={width}
       height={raster.height}
       image={raster.image}

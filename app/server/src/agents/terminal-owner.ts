@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
-import { AGENT_INFO, type Agent } from '@sakkan/shared';
+import { join } from 'node:path';
+import { AGENT_INFO, type BuiltinAgentKind, type Agent } from '@sakkan/shared';
 import {
   getAgent,
   getSession,
   nativeSessionOptions,
+  sessionDirectory,
   saveNativePosition,
   saveNativeSession,
   sessionWriter,
@@ -25,7 +26,7 @@ export class TerminalOwner {
   private scan?: Promise<void>;
   private stopped = false;
   constructor(
-    private registry: Record<Agent['kind'], AgentAdapter>,
+    private registry: Record<BuiltinAgentKind, AgentAdapter>,
     private platform: string,
     private token: string,
     private active: (h: WorkHandle, id: string) => boolean,
@@ -75,11 +76,11 @@ export class TerminalOwner {
       state = this.state(h, id);
     return {
       agent,
-      adapter: this.registry[agent.kind],
+      adapter: agent.kind === 'external' ? undefined : this.registry[agent.kind],
       session,
       state,
       ref: {
-        cwd: dirname(h.root),
+        cwd: sessionDirectory(h, id),
         nativeSessionId: session.native_session_id,
         model: session.model,
         effort: session.effort,
@@ -93,7 +94,7 @@ export class TerminalOwner {
   async occupied(h: WorkHandle, id: string) {
     if (this.preparing.has(`${h.id}:${id}`)) return true;
     const { session, agent, ref, adapter } = this.info(h, id);
-    if (!AGENT_INFO[agent.kind].canHandoff) return false;
+    if (!adapter || !AGENT_INFO[agent.kind].canHandoff) return false;
     // While a fork is pending the native ID belongs to the original, not this copy.
     const found = !ref.forkPending && (await adapter.terminalOccupied(ref));
     if (this.stopped || this.preparing.has(`${h.id}:${id}`)) return true;
@@ -160,9 +161,9 @@ export class TerminalOwner {
     if (h.work.archived_at) fail(409, '作品已封存');
     const info = this.info(h, id);
     const { canHandoff, name } = AGENT_INFO[info.agent.kind];
-    if (!canHandoff) fail(409, `${name} 還不能交給終端`);
+    if (!info.adapter || !canHandoff) fail(409, `${name} 還不能交給終端`);
     if (this.active(h, id) || info.state?.message_ids_json) fail(409, `${info.agent.name} 正在做事，做完再交`);
-    return info;
+    return { ...info, adapter: info.adapter };
   }
   async handoff(h: WorkHandle, id: string) {
     this.checkHandoff(h, id);

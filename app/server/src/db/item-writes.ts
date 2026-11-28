@@ -5,6 +5,7 @@ import {
   isMarkdown,
   markdownSource,
   itemSchema,
+  noteStyleSchema,
   rest,
   strokeDataSchema,
   versionSchema,
@@ -64,6 +65,8 @@ export function change(s: Step, item: Item, changes: Changes) {
   const unlock = changes.locked === false && Object.keys(changes).length === 1;
   const moved = ['x', 'y', 'w', 'h', 'rotation', 'parent_id'].some((key) => key in changes);
   if (!unlock) requireAvailable(h, actor, item, moved);
+  if (item.kind === 'note' && changes.data_json && !noteStyleSchema.safeParse(changes.data_json).success)
+    fail(400, '備註字級或大小設定無效');
   validateLinks(h, item.id, item.kind === 'stroke' ? { ...item, ...changes } : changes, item.kind === 'stroke');
   if (changes.parent_id && (actor !== 'user' || item.kind !== 'stroke'))
     requireAvailable(h, actor, liveItem(h, changes.parent_id));
@@ -105,6 +108,7 @@ export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
     archived_at: null,
     ...newMark(actor),
   });
+  if (item.kind === 'note' && !noteStyleSchema.safeParse(item.data_json).success) fail(400, '備註字級或大小設定無效');
   validateLinks(h, item.id, item, item.kind === 'stroke');
   if (item.parent_id) {
     const addingMark = item.kind === 'stroke' && (s.action === 'mark' || s.action === 'note');

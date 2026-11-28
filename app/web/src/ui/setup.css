@@ -1,0 +1,79 @@
+.setup-page {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: radial-gradient(ellipse at 48% 38%, #1e2c44, var(--canvas-bg) 73%);
+}
+.setup-card {
+  width: min(460px, 100%);
+  margin: auto;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-pop);
+  background: var(--glass);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-pop);
+  padding: 24px;
+}
+.setup-card h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  color: var(--text-strong);
+}
+.setup-card > p,
+.folder-field p {
+  color: var(--text-soft);
+  font-size: 13px;
+  margin: 0;
+}
+.folder-field {
+  margin-top: 22px;
+}
+.folder-field label {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.folder-input {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.folder-input input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.28);
+  font: 13.5px/1.5 monospace;
+}
+.folder-input input:focus-visible {
+  border-color: var(--accent);
+}
+.folder-input input::placeholder {
+  color: var(--text-faint);
+}
+.folder-input button,
+.setup-start {
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--hover);
+}
+.folder-field [role='status'],
+.setup-card .setup-error {
+  color: var(--red);
+  font-size: 12px;
+}
+.setup-card footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.setup-start {
+  background: var(--accent);
+  color: var(--mark-text);
+  font-weight: 700;
+}

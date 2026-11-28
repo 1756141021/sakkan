@@ -54,7 +54,7 @@ function applyMoves(moves: Move[]) {
   }
 }
 
-function workFolders(root: string) {
+export function workFolders(root: string) {
   return readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== settingsName && entry.name !== oldSettingsName)
     .map((entry) => entry.name)
@@ -73,12 +73,18 @@ export function migrateStorage(env: string) {
   const rootMove = planMove(env, oldWorksName, worksName);
   const root = rootMove?.from ?? directPath(env, worksName);
   if (!lstatSync(root, { throwIfNoEntry: false })) return;
+  applyMoves(settingsMoves(root, rootMove));
+}
+function settingsMoves(root: string, rootMove?: Move) {
   const settingsMove = planMove(root, oldSettingsName, settingsName);
   const moves = planSettingsMoves(root, workFolders(root));
   if (settingsMove) moves.unshift(settingsMove);
   // Keep child paths stable until every child move succeeds, including during rollback.
   if (rootMove) moves.push(rootMove);
-  applyMoves(moves);
+  return moves;
+}
+export function migrateSettings(root: string) {
+  applyMoves(settingsMoves(root));
 }
 
 export function scanWorkFolders(root: string) {

@@ -55,6 +55,7 @@ test('refuses both root names with no changes to either directory', ({ f }) => {
 
 test('creates a fresh Sakkan root when neither name exists', ({ f }) => {
   const dir = join(dirname(f.env.root), 'empty');
+  mkdirSync(dir);
   const env = environment(dir);
   expect(env.root).toBe(join(dir, 'SakkanWorks'));
   expect(existsSync(env.thumbs)).toBe(true);

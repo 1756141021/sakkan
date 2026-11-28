@@ -18,7 +18,7 @@ import { AgentBadge } from './AgentBadge';
 import { TileContent } from './TileContent';
 import type { NotePictureProps } from './NoteMarkdown';
 import { actorAgent } from '../api/agentView';
-import { AGENT_COLORS, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
+import { AGENT_COLORS, noteLimits, type Agent, type ImageLayer, type StrokeData } from '@sakkan/shared';
 import type { Stroke } from './pen/drawing';
 const noSubscribe = () => () => {};
 const colors = () => ({
@@ -29,10 +29,12 @@ const colors = () => ({
   placeholder: token('placeholder'),
   font: token('font-family'),
 });
-function previewResize(s: Konva.Rect, g: Konva.Group) {
+function previewResize(s: Konva.Rect, g: Konva.Group, scaleContent: boolean) {
   const origin = s.getAbsolutePosition();
   s.position({ x: 0, y: 0 });
   g.setAbsolutePosition(origin);
+  // Notes reflow their Markdown at the new width; only media should stretch its pixels.
+  if (!scaleContent) return;
   for (const child of g.getChildren()) {
     if (child === s) continue;
     if (child.name() === 'caption') child.y(s.height() * s.scaleY() + 8);
@@ -40,15 +42,36 @@ function previewResize(s: Konva.Rect, g: Konva.Group) {
   }
 }
 export function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group, trace?: DragTrace) {
-  const w = Math.max(8, s.width() * s.scaleX()),
-    h = Math.max(8, s.height() * s.scaleY());
+  const note = t.kind === 'note';
+  const rawW = s.width() * s.scaleX(),
+    rawH = s.height() * s.scaleY();
+  const x = g.x(),
+    y = g.y();
+  // A click on an anchor must not freeze an automatically measured note's height.
+  if (
+    note &&
+    Math.abs(rawW - t.w) < 1e-6 &&
+    Math.abs(rawH - t.h) < 1e-6 &&
+    Math.abs(x - t.x) < 1e-6 &&
+    Math.abs(y - t.y) < 1e-6
+  ) {
+    trace?.end('大小沒有改變');
+    return;
+  }
+  const w = Math.max(note ? noteLimits.minWidth : 8, rawW),
+    h = Math.max(note ? noteLimits.minHeight : 8, rawH);
   s.size({ width: w, height: h });
   g.getChildren().forEach((c) => c.scale({ x: 1, y: 1 }));
   run(async () =>
     observeInput(async () => {
-      const x = g.x(),
-        y = g.y();
-      await patch(id, t.id, { x, y, w, h, rev: t.rev });
+      await patch(id, t.id, {
+        x,
+        y,
+        w,
+        h,
+        rev: t.rev,
+        ...(note && { data_json: { ...t.data_json, note_size: 'fixed' } }),
+      });
       if (trace && w === t.w && h === t.h && x === t.x && y === t.y) return '大小沒有改變';
     }, trace?.end),
   );
@@ -106,6 +129,8 @@ export const TileNode = memo(function TileNode({
   captureNote,
   measure,
 }: TileProps & NotePictureProps) {
+  const [noteResize, setNoteResize] = useState<Pick<Tile, 'w' | 'h'> | null>(null);
+  const contentTile = noteResize ? { ...t, ...noteResize, data_json: { ...t.data_json, note_size: 'fixed' } } : t;
   const resizeTrace = useRef<DragTrace>(undefined);
   const group = useRef<Konva.Group>(null),
     shape = useRef<Konva.Rect>(null),
@@ -207,11 +232,14 @@ export const TileNode = memo(function TileNode({
             operating?.(t.id);
           }}
           onTransform={() => {
-            previewResize(shape.current!, group.current!);
+            const s = shape.current!;
+            previewResize(s, group.current!, t.kind !== 'note');
+            if (t.kind === 'note') setNoteResize({ w: s.width() * s.scaleX(), h: s.height() * s.scaleY() });
             syncPosition();
           }}
           onTransformEnd={() => {
             operating?.(null);
+            if (t.kind === 'note') setNoteResize(null);
             finishResize(id, t, shape.current!, group.current!, resizeTrace.current);
             resizeTrace.current = undefined;
           }}
@@ -220,7 +248,7 @@ export const TileNode = memo(function TileNode({
           <RasterCard {...{ id, t, quality, scale }} {...palette} />
         ) : (
           <TileContent
-            t={t}
+            t={contentTile}
             picture={
               <MediaPicture
                 {...{ id, t, quality, scale, captureImage }}
@@ -242,7 +270,7 @@ export const TileNode = memo(function TileNode({
         {badges?.length ? (
           <AgentBadge
             id={id}
-            t={t}
+            t={contentTile}
             marks={badges}
             agents={agents}
             selected={selected || !!selectedMark}

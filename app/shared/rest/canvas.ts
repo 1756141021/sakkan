@@ -44,6 +44,9 @@ const historyRequest = idRequest.extend({ params: idRequest.shape.params.extend(
 const snap = z.strictObject({ guides: z.boolean(), grid: z.boolean() });
 const settings = z.strictObject({
   new_mark: z.enum(['click', 'seen']),
+  bubble_scale: z.int().min(70).max(200).multipleOf(10).optional(),
+  ui_scale: z.int().min(80).max(150).multipleOf(10).optional(),
+  placement: z.enum(['left', 'right', 'below']).optional(),
   inputs: inputOverridesSchema.optional(),
   snap: snap.optional(),
 });
@@ -59,12 +62,16 @@ const settingsPatch = settings
   })
   .refine((patch) => Object.values(patch).some((value) => value !== undefined));
 export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {
+  const { snap, inputs: inputPatch, ...fields } = patch;
   const next = { ...current };
-  if (patch.new_mark !== undefined) next.new_mark = patch.new_mark;
-  if (patch.snap) next.snap = { guides: true, grid: false, ...current.snap, ...patch.snap };
-  if (patch.inputs) {
+  if (fields.new_mark !== undefined) next.new_mark = fields.new_mark;
+  if (fields.bubble_scale !== undefined) next.bubble_scale = fields.bubble_scale;
+  if (fields.ui_scale !== undefined) next.ui_scale = fields.ui_scale;
+  if (fields.placement !== undefined) next.placement = fields.placement;
+  if (snap) next.snap = { guides: true, grid: false, ...current.snap, ...snap };
+  if (inputPatch) {
     const inputs = new Map(Object.entries(current.inputs ?? {}));
-    for (const [id, bindings] of Object.entries(patch.inputs)) {
+    for (const [id, bindings] of Object.entries(inputPatch)) {
       if (bindings === null) inputs.delete(id);
       else inputs.set(id, bindings);
     }

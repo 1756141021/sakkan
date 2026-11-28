@@ -1,48 +1,117 @@
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { directPath, fail, inside, programRoot } from './paths.js';
-import { migrateStorage, settingsName, worksName } from './storage-migration.js';
+import { migrateSettings, migrateStorage, settingsName, workFolders, worksName } from './storage-migration.js';
 
-function canonical(path: string): string {
+export type Paths = { agentDir: string; worksDir: string };
+export type FolderSelection = Paths & { source: 'env' | 'config' | 'setup'; configPath: string };
+export const defaultConfigPath = join(programRoot, 'config.json');
+
+function flag(args: string[], name: string) {
+  const i = args.lastIndexOf(name);
+  if (i < 0) return;
+  if (!args[i + 1] || args[i + 1].startsWith('--')) fail(400, `${name} 需要路徑`);
+  return args[i + 1];
+}
+function ancestorOf(path: string) {
   let ancestor = path;
-  while (!existsSync(ancestor)) {
+  while (!lstatSync(ancestor, { throwIfNoEntry: false })) {
     const parent = dirname(ancestor);
-    if (parent === ancestor) fail(400, '找不到環境資料夾的磁碟根目錄，請檢查 --env 或 SAKKAN_ENV');
+    if (parent === ancestor) fail(400, '找不到這個資料夾所在的磁碟');
     ancestor = parent;
   }
-  return join(realpathSync.native(ancestor), relative(ancestor, path));
+  return ancestor;
 }
-
-export function resolveEnvDir(args = process.argv.slice(2), env = process.env) {
-  const i = args.lastIndexOf('--env');
-  if (i >= 0 && (!args[i + 1] || args[i + 1].startsWith('--'))) fail(400, '--env 需要資料夾');
-  return environmentPath(i >= 0 ? args[i + 1] : env.SAKKAN_ENV || env.INIT_CWD || process.cwd());
+function checkWindowsName(path: string) {
+  const names = path.slice(parse(path).root.length).split('\\');
+  if (
+    names.some(
+      (name) =>
+        /[<>:"|?*\u0000-\u001f]|[. ]$/.test(name) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name),
+    )
+  )
+    fail(400, '路徑包含 Windows 不支援的資料夾名稱');
 }
-
-export function resolveEnv(args = process.argv.slice(2), env = process.env) {
-  return prepareEnvironment(resolveEnvDir(args, env));
+export function folderPath(which: 'agent' | 'works', input: string) {
+  if (!isAbsolute(input) || (process.platform === 'win32' && !/^(?:[a-z]:[\\/]|[\\/]{2}[^?.])/i.test(input)))
+    fail(400, '請輸入完整路徑');
+  try {
+    const path = resolve(input);
+    if (process.platform === 'win32') checkWindowsName(path);
+    const ancestor = ancestorOf(path);
+    const real = realpathSync.native(ancestor);
+    if (!statSync(real).isDirectory()) fail(400, '路徑必須是資料夾');
+    const canonical = join(real, relative(ancestor, path));
+    if (inside(join(realpathSync.native(programRoot), 'app'), canonical))
+      fail(400, '資料夾不能位於 Sakkan 的 app 資料夾內');
+    if (ancestor !== path && which === 'agent') fail(400, '找不到這個資料夾');
+    accessSync(real, constants.R_OK | (which === 'works' ? constants.W_OK : 0));
+    return canonical;
+  } catch (e) {
+    if ((e as { statusCode?: number }).statusCode) throw e;
+    return fail(400, '無法存取這個資料夾，請檢查路徑與權限');
+  }
 }
-
-function environmentPath(input: string) {
-  const env = canonical(resolve(input));
-  if (inside(realpathSync.native(programRoot), env)) fail(400, '請在你的工作資料夾啟動，或設定 SAKKAN_ENV');
-  return env;
+export function checkFolder(which: 'agent' | 'works', input: string) {
+  try {
+    const path = folderPath(which, input);
+    return {
+      ok: true,
+      ...(which === 'works' && {
+        has_works: !!lstatSync(path, { throwIfNoEntry: false }) && workFolders(path).length > 0,
+      }),
+    };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : '無法存取這個資料夾' };
+  }
 }
-
-export function environment(input: string) {
-  return prepareEnvironment(environmentPath(input));
+export function readSelection(args = process.argv.slice(2), fallback = defaultConfigPath): FolderSelection {
+  const env = flag(args, '--env');
+  const explicit = flag(args, '--config');
+  const configPath = explicit ? resolve(explicit) : fallback;
+  if (env) {
+    const agentDir = folderPath('agent', resolve(env));
+    return { source: 'env', agentDir, worksDir: folderPath('works', directPath(agentDir, worksName)), configPath };
+  }
+  if ('VITEST' in process.env && (!explicit || !relative(defaultConfigPath, configPath)))
+    fail(400, '測試必須指定 --env 或 --config，不得使用預設 config.json');
+  let config: Partial<Paths> | null;
+  try {
+    config = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') fail(400, '無法讀取資料夾設定，請檢查設定檔格式與權限');
+    config = null;
+  }
+  const agentDir = typeof config?.agentDir === 'string' ? config.agentDir : '';
+  const worksDir = typeof config?.worksDir === 'string' ? config.worksDir : '';
+  if (agentDir && worksDir) {
+    try {
+      return {
+        source: 'config',
+        agentDir: folderPath('agent', agentDir),
+        worksDir: folderPath('works', worksDir),
+        configPath,
+      };
+    } catch {
+      /* Let the user repair unavailable paths on the setup screen. */
+    }
+  }
+  return { source: 'setup', agentDir, worksDir, configPath };
 }
-
-function prepareEnvironment(env: string) {
-  mkdirSync(env, { recursive: true });
-  migrateStorage(env);
-  const root = directPath(env, worksName);
+export function prepareEnvironment(selection: FolderSelection) {
+  const { agentDir, worksDir: root } = selection;
+  if (selection.source === 'setup') fail(503, '尚未設定資料夾');
+  if (selection.source === 'env') migrateStorage(agentDir);
   mkdirSync(root, { recursive: true });
+  if (selection.source !== 'env') migrateSettings(root);
   const platform = directPath(root, settingsName);
   mkdirSync(platform, { recursive: true });
   const cache = directPath(platform, 'cache');
   mkdirSync(cache, { recursive: true });
   const thumbs = directPath(cache, 'thumbs');
   mkdirSync(thumbs, { recursive: true });
-  return { root, platform, thumbs };
+  return { ...selection, root, platform, thumbs };
+}
+export function environment(input: string) {
+  return prepareEnvironment(readSelection(['--env', input]));
 }

@@ -1,12 +1,25 @@
+import { HOST, API_PORT } from '@sakkan/shared';
+import { installedAgentDiscovery } from '../agents/installed.js';
+import { agentMcpPath } from '../mcp/route.js';
+import { externalPrompt } from '../mcp/instructions.js';
 import type { FastifyInstance } from 'fastify';
 import type { Catalog } from '../works/catalog.js';
 import { agentReply, replyActor, createMessage, retryMessage, patchThread, threadDetail } from '../db/discussion.js';
-import { createAgent, createSession, patchAgent, patchSessionModel } from '../db/agents.js';
+import { pendingExternal, createAgent, createSession, patchAgent, patchSessionModel } from '../db/agents.js';
 import { fail } from '../works/paths.js';
 import type { AgentRunner } from '../agents/runner.js';
 import { register } from './register.js';
 
-export function discussionRoutes(app: FastifyInstance, works: Catalog, runner?: AgentRunner) {
+export function discussionRoutes(app: FastifyInstance, works: Catalog, token: string, runner?: AgentRunner) {
+  register(app, 'installedAgents', installedAgentDiscovery());
+  register(app, 'externalPrompt', ({ params }, reply) => {
+    const h = works.get(params.id),
+      agent = pendingExternal(h);
+    const address = app.server.address();
+    const port = address && typeof address === 'object' ? address.port : API_PORT;
+    reply.header('Cache-Control', 'no-store');
+    return { agent, prompt: externalPrompt(`http://${HOST}:${port}${agentMcpPath(h.id, agent.id)}`, token) };
+  });
   register(app, 'createMessage', async ({ params, body }) => {
     const h = works.get(params.id);
     const result = await createMessage(h, body);

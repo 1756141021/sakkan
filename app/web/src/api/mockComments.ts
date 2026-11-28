@@ -243,7 +243,7 @@ function notify(d: Detail, s: Session, m: Message, emit: Emit, itemFor: LookupIt
   emit({ seq: 0, type: 'message.created', payload: m });
 }
 function simulateAgent(d: Detail, s: Session, m: Message, emit: Emit, itemFor: LookupItem) {
-  if (m.role !== 'user') return;
+  if (m.role !== 'user' || agents.find((a) => a.id === s.agent_id)?.kind === 'external') return;
   setTimeout(() => {
     if (s.writer_mode === 'attached') return;
     s.writer_mode = 'managed';
@@ -283,8 +283,19 @@ export async function commentDispatch(
       if (owner) emit({ seq: 0, type: 'thread.updated', payload: summary(owner, itemFor) });
       return request;
     }
+    case 'externalPrompt': {
+      const existing = agents.find((a) => a.work_id === id && a.kind === 'external' && !a.external_connected_at);
+      const agent = existing ?? addAgent(id, 'external', AGENT_INFO.external.name);
+      if (!existing) emit({ seq: 0, type: 'agent.updated', payload: agent });
+      return {
+        agent,
+        prompt: `Sakkan 是我用來和 agent 一起審閱美術作品的本機畫布。\nStreamable HTTP：http://127.0.0.1:8800/mcp/works/${id}/agents/${agent.id}\nAuthorization: Bearer <展示模式>\n接上後先呼叫 sakkan_info，用 get_feedback（claim: true）拿我的留言。`,
+      };
+    }
     case 'createAgent': {
       const { body } = rest.createAgent.request.parse(input);
+      const existing = agents.find((a) => a.work_id === id && a.kind === body.kind);
+      if (existing) return existing;
       const a = addAgent(id, body.kind, body.name);
       emit({ seq: 0, type: 'agent.updated', payload: a });
       return a;

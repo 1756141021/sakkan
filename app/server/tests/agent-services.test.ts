@@ -96,7 +96,7 @@ test('view agents claim, reply and resolve their own feedback only', async ({ f 
   await permission('view');
   const { thread, message } = await f.success('createMessage', { id }, body),
     ids = [message.id];
-  const other = await f.success('createAgent', { id }, { kind: 'pi', name: '另一位' });
+  const other = await f.success('createAgent', { id }, { kind: 'codex', name: '另一位' });
   const outsider = `agent:${other.id}` as const;
   for (const action of [
     () => agentReply(h, outsider, thread.id, '文字'),

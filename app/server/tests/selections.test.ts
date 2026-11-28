@@ -239,5 +239,5 @@ test('invalid or truncated PNG, forged metadata and missing or archived elements
     expect(h.db.prepare(`SELECT COUNT(*) n FROM ${table}`).get()?.n).toBe(0);
   const dir = join(h.dir, 'selections');
   expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
-  expect((await f.success('getWork', { id })).sessions[0].title).toBe('新的 session');
+  expect((await f.success('getWork', { id })).sessions[0].title).toBe('新的對話');
 });

@@ -1,7 +1,7 @@
 import { token } from '../ui/components';
 import type { Tile } from './geometry';
 import { renderNoteMarkdown } from './markdown';
-import { agentLineHeight, noteBox, noteContentKey, noteLayout, type NoteBox } from './noteLayout';
+import { defaultNoteFont, noteBox, noteContentKey, noteLayout, type NoteBox } from './noteLayout';
 import { embedNoteFonts } from './noteFonts';
 import css from './noteMarkdown.css?inline';
 import './noteMarkdown.css';
@@ -10,7 +10,7 @@ export type NoteRaster = { image: HTMLImageElement; height: number };
 const XHTML = 'http://www.w3.org/1999/xhtml';
 export const noteZoomDelay = 300;
 
-const layoutKey = (note: NoteBox) => JSON.stringify([note.text, note.width, note.agent]);
+const layoutKey = (note: NoteBox) => JSON.stringify([note.text, note.width, note.agent, note.fontSize]);
 const layouts = new Map<string, Promise<Layout>>();
 const rasters = new Map<string, Promise<NoteRaster>>();
 function cached<V>(map: Map<string, Promise<V>>, key: string, limit: number, make: () => Promise<V>) {
@@ -38,11 +38,13 @@ function layout(note: NoteBox) {
     node.style.setProperty('--note-font', font);
     node.style.setProperty('--note-ink', token(note.agent ? 'text' : 'text-soft'));
     node.style.setProperty('--note-soft', token('text-soft'));
-    node.style.setProperty('--note-size', note.agent ? '12px' : '14px');
-    node.style.setProperty('--note-line-height', `${note.agent ? agentLineHeight : 14}px`);
+    node.style.setProperty('--note-border', token('line'));
+    node.style.setProperty('--note-size', `${note.fontSize}px`);
+    node.style.setProperty('--note-scale', String(note.fontSize / defaultNoteFont(note.agent)));
+    node.style.setProperty('--note-line-height', `${note.lineHeight}px`);
     const text = node.textContent ?? '';
     // Request the specific glyph subsets even if this is the only note using them.
-    await document.fonts.load(`12px ${font}`, text).catch(() => {});
+    await document.fonts.load(`${note.fontSize}px ${font}`, text).catch(() => {});
     await document.fonts.ready;
     const probe = document.createElement('div');
     probe.style.cssText = 'position:fixed; top:0; left:0; width:0; height:0; overflow:hidden; visibility:hidden;';
@@ -57,6 +59,7 @@ function layout(note: NoteBox) {
 }
 
 export async function layoutAgentNote(t: Tile) {
+  if (t.data_json.note_size === 'fixed') return t;
   const { height } = await layout(noteBox(t, true));
   return noteLayout(t, height);
 }
@@ -66,8 +69,8 @@ export function notePixels(width: number, height: number, density: number) {
   return [Math.max(1, Math.ceil(width * scale)), Math.max(1, Math.ceil(height * scale))] as const;
 }
 
-export function noteOverflow(height: number, { agent, maxHeight }: NoteBox) {
-  return { height: Math.min(height, maxHeight), fade: agent && height > maxHeight };
+export function noteOverflow(height: number, { agent, fixed, maxHeight }: NoteBox) {
+  return { height: Math.min(height, maxHeight), fade: (agent || fixed) && height > maxHeight };
 }
 
 export async function rasterNote(note: NoteBox, density: number): Promise<NoteRaster | undefined> {

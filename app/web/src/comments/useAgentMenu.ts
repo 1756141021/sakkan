@@ -1,45 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AGENT_INFO, type Agent } from '@sakkan/shared';
+import { AGENT_INFO, type BuiltinAgentKind } from '@sakkan/shared';
 import { api } from '../api/client';
 import { run, select } from '../api/workspace';
 import type { Scene } from '../canvas/geometry';
-import type { Target } from './model';
+import { agentSessions, type Target } from './model';
 import { editDraft, useComments } from './state';
+import { useAgentMenuPosition } from './useAgentMenuPosition';
+import { menuAgents, type MenuAgent } from './menuAgents';
+
 export function useAgentMenu(scene: Scene, context: boolean) {
   const draftId = useComments((s) => s.draft?.id);
-  const menu = useComments((s) => (context ? s.picking : s.menu)),
-    [branch, setBranch] = useState<string | null>(null),
-    [left, setLeft] = useState(false),
-    [adding, setAdding] = useState<number | null>(null);
+  const menu = useComments((s) => (context ? s.picking : s.menu));
+  const [branch, setBranch] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const id = scene.work.id;
   const intent = useRef(0),
-    busy = adding === intent.current;
-  const ref = useRef<HTMLDivElement>(null),
-    main = useRef<HTMLDivElement>(null),
-    id = scene.work.id;
-  function position() {
-    const panel = main.current,
-      trigger = ref.current;
-    if (!panel || !trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    if (!context)
-      panel.style.top = `${Math.max(12 - rect.top, Math.min(rect.height + 4, innerHeight - 12 - panel.offsetHeight - rect.top))}px`;
-    const box = panel.getBoundingClientRect();
-    setLeft(box.right + (context ? 224 : 184) > innerWidth);
-    const sub = panel.querySelector<HTMLElement>('.agent-sub');
-    const row = panel.querySelector<HTMLElement>(`[data-branch="${branch}"]`);
-    if (sub && row)
-      sub.style.top = `${Math.max(-box.top, Math.min(innerHeight - sub.offsetHeight - box.top, row.getBoundingClientRect().top - box.top))}px`;
-  }
-  useLayoutEffect(() => {
-    if (menu) {
-      position();
-      if (context && !branch) main.current?.focus({ preventScroll: true });
-      window.addEventListener('resize', position);
-      return () => window.removeEventListener('resize', position);
-    }
-  }, [menu, branch, scene.agents.length]);
+    auto = useRef(true);
+  const [installed, setInstalled] = useState<BuiltinAgentKind[]>();
+  const rows = menuAgents(scene.agents, scene.sessions, installed ?? []);
+  const { ref, main, left, position } = useAgentMenuPosition(menu, context, branch, rows.length);
   useEffect(() => {
     if (!menu) return;
+    let live = true;
+    setInstalled(undefined);
+    run(async () => {
+      const data = await api('installedAgents', {});
+      if (live) setInstalled(data);
+    });
     const close = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return;
       if (context) {
@@ -48,50 +35,56 @@ export function useAgentMenu(scene: Scene, context: boolean) {
       } else useComments.setState({ menu: false });
     };
     window.addEventListener('pointerdown', close, true);
-    return () => window.removeEventListener('pointerdown', close, true);
-  }, [menu]);
-  useLayoutEffect(
-    () => () => {
+    return () => {
+      live = false;
+      window.removeEventListener('pointerdown', close, true);
+    };
+  }, [id, menu, context]);
+  useLayoutEffect(() => {
+    auto.current = true;
+    setBusy(false);
+    return () => {
       ++intent.current;
-    },
-    [id, draftId, menu],
-  );
-  const applyChoice = (value: Target) => {
-    const { draft, hidden, picking, menu } = useComments.getState();
-    if (!draft || draft.workId !== id || draft.id !== draftId || hidden || !(context ? picking : menu)) return;
+    };
+  }, [id, draftId, menu]);
+  const choose = (value: Target) => {
+    ++intent.current;
+    const s = useComments.getState();
+    if (s.draft?.workId !== id || s.draft.id !== draftId || s.hidden || !(context ? s.picking : s.menu)) return;
     editDraft({ target: value });
     useComments.setState({ menu: false, picking: false });
     ref.current?.closest('.composer')?.querySelector('textarea')?.focus();
   };
-  const choose = (value: Target) => {
-    ++intent.current;
-    applyChoice(value);
-  };
-  const mutate = (fn: () => Promise<Target>) =>
+  const create = (row: MenuAgent) => {
+    if (row.saved) return choose({ agentId: row.saved.id, sessionId: null });
+    if (row.kind === 'external' || busy) return;
+    const kind = row.kind;
+    const selection = ++intent.current;
+    setBusy(true);
     run(async () => {
-      if (busy) return;
-      const selection = ++intent.current;
-      setAdding(selection);
       try {
-        const value = await fn();
-        if (selection === intent.current) applyChoice(value);
+        const a = await api('createAgent', { params: { id }, body: { kind, name: AGENT_INFO[kind].name } });
+        if (selection === intent.current) {
+          setBusy(false);
+          choose({ agentId: a.id, sessionId: null });
+        }
       } finally {
-        setAdding((pending) => (pending === selection ? null : pending));
+        if (selection === intent.current) setBusy(false);
       }
     });
-  const add = (kind: Agent['kind']) =>
-    mutate(async () => {
-      const base = AGENT_INFO[kind].name;
-      let name: string = base;
-      for (let n = 2; scene.agents.some((a) => a.name === name); n++) name = `${base} ${n}`;
-      const a = await api('createAgent', { params: { id }, body: { kind, name } });
-      return { agentId: a.id, sessionId: null };
-    });
-  const create = (agent_id: string) => choose({ agentId: agent_id, sessionId: null });
+  };
+  useEffect(() => {
+    if (!context || !menu || installed === undefined || !auto.current || branch) return;
+    auto.current = false;
+    if (rows.length !== 1) return;
+    const sessions = agentSessions(scene.sessions, rows[0].saved?.id);
+    if (sessions.length === 0) create(rows[0]);
+    else if (sessions.length === 1) choose({ agentId: sessions[0].agent_id, sessionId: sessions[0].id });
+  }, [context, menu, installed, draftId, branch]);
   const toggle = () => {
     if (useComments.getState().sending) return;
-    setBranch(scene.agents.length ? null : 'add');
+    setBranch(null);
     useComments.setState({ menu: !menu, modelMenu: false });
   };
-  return { menu, branch, setBranch, left, busy, ref, main, choose, add, create, toggle, position };
+  return { menu, branch, setBranch, left, busy, ref, main, rows, choose, create, toggle, position };
 }

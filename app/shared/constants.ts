@@ -1,4 +1,4 @@
-export const DEFAULT_SESSION_TITLE = '新的 session';
+export const DEFAULT_SESSION_TITLE = '新的對話';
 export const HOST = '127.0.0.1';
 export const API_PORT = 8800;
 export const HTML_PORT = 8801;
@@ -14,13 +14,6 @@ export const PERMISSIONS = ['view', 'edit', 'full'] as const;
 export const AGENT_INFO = {
   'claude-code': { name: 'Claude Code', avatar: 'C', color: '#f5c27a', canHandoff: true },
   pi: { name: 'pi', avatar: 'π', color: '#9be0c0', canHandoff: true },
-  codex: {
-    name: 'Codex',
-    avatar: 'Cx',
-    color: '#9fb8f5',
-    canHandoff: false,
-    avatarStyle: { background: 'linear-gradient(140deg,#dbe6ff,#8eaef5)', color: '#0f2147' },
-  },
   agy: {
     name: 'agy',
     avatar: 'A',
@@ -28,8 +21,27 @@ export const AGENT_INFO = {
     canHandoff: false,
     avatarStyle: { background: 'linear-gradient(140deg,#ecdcff,#b28cf2)', color: '#2a1450' },
   },
+  codex: {
+    name: 'Codex',
+    avatar: 'Cx',
+    color: '#9fb8f5',
+    canHandoff: false,
+    avatarStyle: { background: 'linear-gradient(140deg,#dbe6ff,#8eaef5)', color: '#0f2147' },
+  },
+  external: {
+    name: '其他 agent',
+    avatar: '?',
+    color: '#7f838c',
+    canHandoff: false,
+    avatarStyle: { background: 'var(--text-faint)', color: 'var(--send-ink)' },
+  },
 } as const;
 export const AGENT_KINDS = Object.keys(AGENT_INFO) as (keyof typeof AGENT_INFO)[];
+export const BUILTIN_AGENT_KINDS = AGENT_KINDS.filter((kind) => kind !== 'external');
+export type BuiltinAgentKind = (typeof BUILTIN_AGENT_KINDS)[number];
+export function agentAvatar(kind: keyof typeof AGENT_INFO, connectedName?: string) {
+  return kind === 'external' && connectedName ? Array.from(connectedName)[0] : AGENT_INFO[kind].avatar;
+}
 export const AGENT_COLORS = Object.fromEntries(AGENT_KINDS.map((kind) => [kind, AGENT_INFO[kind].color])) as {
   [Kind in keyof typeof AGENT_INFO]: (typeof AGENT_INFO)[Kind]['color'];
 };

@@ -48,7 +48,7 @@ async function tools(h: WorkHandle) {
 const test = base.extend<{ h: WorkHandle; mcp: Awaited<ReturnType<typeof tools>> }>({
   h: async ({}, use) => {
     const dir = mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'mcp-media-'));
-    const works = new Catalog({ root: dir, platform: dir, thumbs: join(dir, 'thumbs') });
+    const works = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: join(dir, 'thumbs') });
     try {
       await use(works.get(works.create().id));
     } finally {

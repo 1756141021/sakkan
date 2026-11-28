@@ -1,42 +1,5 @@
-.settings-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  border-top: 1px solid var(--line);
-  padding: 8px;
-  font-size: 13px;
-}
-.settings-row:hover,
 .history-row:hover {
   background: var(--hover);
-}
-.settings-placement {
-  position: absolute;
-  left: min(326px, calc(100vw - 304px));
-  top: 38px;
-}
-.settings-panel {
-  width: min(280px, calc(100vw - 24px));
-  padding: 10px;
-}
-.settings-panel fieldset {
-  border: 0;
-  padding: 8px 0 0;
-  margin: 10px 0 0;
-}
-.settings-panel legend {
-  color: var(--text-soft);
-}
-.settings-panel label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 0;
-}
-.settings-panel input {
-  accent-color: var(--accent);
 }
 .history-menu {
   width: min(320px, calc(100vw - 128px));

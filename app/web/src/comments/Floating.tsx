@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Point } from '../canvas/geometry';
+import { useUiScale, layoutSize, layoutPoint, layoutRect } from '../ui/scale';
 import { popupPosition, panelPosition, type Rect, type Size } from './model';
 export function Floating({
   rect,
@@ -26,11 +27,13 @@ export function Floating({
     o.observe(el);
     return () => o.disconnect();
   }, []);
+  const zoom = useUiScale(),
+    viewport = layoutSize(size, zoom);
   const home = at
-    ? popupPosition(at, size, Math.min(width, size.width - 24), height)
-    : panelPosition(rect, size, height);
+    ? popupPosition(layoutPoint(at, zoom), viewport, Math.min(width, viewport.width - 24), height)
+    : panelPosition(layoutRect(rect, zoom), viewport, height);
   return (
-    <div className={'comment-stack ' + className} ref={ref} style={home}>
+    <div className={'comment-stack ' + className} ref={ref} style={{ ...home, zoom }}>
       {children(home)}
     </div>
   );

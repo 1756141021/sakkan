@@ -154,7 +154,7 @@ test('duplicate agent names are allowed; creation, rename, permissions and sessi
   expect(renamed.name).toBe('主 agent');
   const changed = await f.success('patchAgent', p, { permission: 'view' });
   const session = await f.success('createSession', p);
-  expect(session).toMatchObject({ agent_id: agent.id, title: '新的 session', writer_mode: 'idle' });
+  expect(session).toMatchObject({ agent_id: agent.id, title: '新的對話', writer_mode: 'idle' });
   expect(events.map(({ type, payload }) => [type, payload])).toEqual([
     ['agent.updated', agent],
     ['agent.updated', other],

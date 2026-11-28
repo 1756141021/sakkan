@@ -3,7 +3,6 @@ import type { WorkSummary } from '@sakkan/shared';
 import { ChevronDown, ChevronRight, Plus, Search } from 'lucide-react';
 import { lists, newWork, run, useSpace } from '../api/workspace';
 import { Panel } from './components';
-import { useNewMarkSettings } from './NewMarkSettings';
 import { WorkRow } from './WorkRow';
 interface Props {
   current: string;
@@ -20,7 +19,6 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
     [expanded, expand] = useState(false),
     active = useSpace((s) => s.active),
     archived = useSpace((s) => s.archived);
-  const settings = useNewMarkSettings();
   const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     run(lists);
@@ -58,8 +56,7 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
       <Panel
         className="work-list"
         onKeyDown={(e) => {
-          if (editing || menuOpen || e.nativeEvent.isComposing || (e.target as HTMLElement).closest('.settings-row'))
-            return;
+          if (editing || menuOpen || e.nativeEvent.isComposing) return;
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             highlight(Math.max(-1, Math.min(filtered.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1))));
@@ -103,9 +100,7 @@ export function WorkList({ current, editing, menuOpen, close, choose, finish, co
             {expanded && archived.filter(matches).map((w) => row(w))}
           </>
         )}
-        {settings.button}
       </Panel>
-      {settings.panel}
     </>
   );
 }

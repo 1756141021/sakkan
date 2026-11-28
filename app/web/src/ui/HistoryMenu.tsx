@@ -110,7 +110,7 @@ function HistoryPanel({ id }: { id: string }) {
           return (
             <div key={r.id} data-step={r.id} className={'history-row' + (!r.applied ? ' undone' : '')}>
               <button className="step-target" title={title} onClick={() => jump(r)}>
-                <Avatar kind={agent?.kind} />
+                <Avatar agent={agent} />
                 {sub && <small>{sub}</small>}
                 <span className="step-title">{title}</span>
                 <time>{edited(r.created_at)}</time>

@@ -32,6 +32,11 @@ const messageBody = {
 };
 type Examples = { [K in Endpoint]: [RequestOf<K>, unknown, ResponseOf<K>, unknown] };
 const examples: Examples = {
+  getFolders: [{}, badId, { agent_dir: '', works_dir: '', source: 'setup', can_pick: true }, {}],
+  checkFolder: [{ body: { which: 'agent', path: '/tmp' } }, {}, { ok: true }, {}],
+  pickFolder: [{ body: { which: 'works' } }, {}, { path: null }, {}],
+  setFolders: [{ body: { agent_dir: '/a', works_dir: '/b', move_works: false } }, {}, { restarting: true }, {}],
+  setupFolders: [{ body: { agent_dir: '/a', works_dir: '/b' } }, {}, { ok: true }, {}],
   patchLayer: [
     { params: { ...params, layer_id: f.id }, body: { opacity: 0.5 } },
     { params: { ...params, layer_id: f.id }, body: { opacity: 2 } },
@@ -54,6 +59,8 @@ const examples: Examples = {
     { ok: true },
     { ok: false },
   ],
+  installedAgents: [{}, badId, ['pi', 'codex'], ['external']],
+  externalPrompt: [byId, badId, { agent: { ...f.agent, kind: 'external' }, prompt: 'prompt' }, {}],
   listWorks: [{ query: { archived: '1' } }, { query: { archived: '0' } }, [f.workSummary], [f.work]],
   createWork: [{ body: { title: '草稿', copy_settings_from: f.id } }, { body: { copy_agents_from: f.id } }, f.work, {}],
   patchWork: [{ params, body: { viewport_json: { x: 3, y: -8, scale: 2 } } }, { params, body: {} }, f.work, {}],

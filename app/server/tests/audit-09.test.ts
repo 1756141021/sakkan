@@ -22,7 +22,7 @@ import { placePage } from './page-fixture.js';
 
 async function work() {
   const root = await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'sakkan-audit-09-'));
-  const catalog = new Catalog({ root, platform: root, thumbs: root });
+  const catalog = new Catalog({ agentDir: root, root, platform: root, thumbs: root });
   onTestFinished(async () => {
     catalog.close();
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

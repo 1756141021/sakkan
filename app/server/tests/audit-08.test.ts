@@ -30,7 +30,7 @@ function setup() {
   const dir = mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'catalog-08-'));
   const root = join(dir, 'works');
   mkdirSync(root);
-  const catalog = new Catalog({ root, platform: dir, thumbs: dir });
+  const catalog = new Catalog({ agentDir: dir, root, platform: dir, thumbs: dir });
   onTestFinished(() => {
     try {
       catalog.close();

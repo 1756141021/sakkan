@@ -4,7 +4,8 @@ import { Transformer } from 'react-konva';
 import { useSpace } from '../api/workspace';
 import { Rect } from 'react-konva';
 import { type Tile, world } from './geometry';
-import type { Handle } from './snap';
+import { noteLimits } from '@sakkan/shared';
+import { clampResize, type Handle } from './snap';
 import type { CanvasSnap } from './useCanvasSnap';
 
 export function SelectionOutline({ t, accent }: { t: Tile; accent: string }) {
@@ -42,6 +43,7 @@ export function Selection({
   snap?: CanvasSnap;
   handles?: boolean;
 }) {
+  const note = t.kind === 'note';
   const tr = useRef<Konva.Transformer>(null);
   const event = useRef<MouseEvent | TouchEvent>(null);
   useLayoutEffect(() => {
@@ -68,7 +70,7 @@ export function Selection({
       anchorStrokeWidth={1.5}
       borderStroke={accent}
       borderStrokeWidth={1.5}
-      keepRatio
+      keepRatio={!note}
       shiftBehavior="inverted"
       onTransformStart={() => snap?.begin(t.id)}
       onTransformEnd={() => {
@@ -81,27 +83,26 @@ export function Selection({
       }}
       boundBoxFunc={(old, b) => {
         const view = useSpace.getState().view;
-        const min = Math.max(8, 8 / view.scale);
-        const valid = b.width >= min * view.scale && b.height >= min * view.scale;
+        const mediaMin = Math.max(8, 8 / view.scale);
+        const min = note ? { w: noteLimits.minWidth, h: noteLimits.minHeight } : { w: mediaMin, h: mediaMin };
         const anchor = tr.current?.getActiveAnchor();
-        if (!snap || !anchor || !event.current) return valid ? b : old;
+        if (!anchor) return old;
         const handle: Handle = {
           x: anchor.endsWith('left') ? -1 : anchor.endsWith('right') ? 1 : 0,
           y: anchor.startsWith('top') ? -1 : anchor.startsWith('bottom') ? 1 : 0,
         };
-        const box = snap.apply(
-          t.id,
-          {
-            ...world(valid ? b : old, view),
-            w: (valid ? b : old).width / view.scale,
-            h: (valid ? b : old).height / view.scale,
-            rotation: (b.rotation * 180) / Math.PI,
-          },
-          event.current,
-          handle,
-          min,
-        );
-        if (!valid) return old;
+        const eventNow = event.current;
+        const proposed = {
+          ...world(b, view),
+          w: b.width / view.scale,
+          h: b.height / view.scale,
+          rotation: (b.rotation * 180) / Math.PI,
+        };
+        const valid = proposed.w >= min.w && proposed.h >= min.h;
+        if (!note && !valid) return old;
+        const clamped = valid ? proposed : clampResize(proposed, handle, min, eventNow?.altKey);
+        const box =
+          eventNow && snap ? snap.apply(t.id, clamped, eventNow, handle, min, !note && !eventNow.shiftKey) : clamped;
         return {
           x: box.x * view.scale + view.x,
           y: box.y * view.scale + view.y,

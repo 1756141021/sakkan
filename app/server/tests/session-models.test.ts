@@ -53,11 +53,13 @@ test('creates sessions with a draft model, then patches and clears session model
 
 test('caches discovery per agent for ten minutes, coalesces misses and returns safe errors', async ({ f }) => {
   const { id, agent } = await conversation(f);
-  const other = await f.success('createAgent', { id }, { kind: 'pi', name: 'Other' });
+  const other = await f.success('createAgent', { id }, { kind: 'codex', name: 'Other' });
   await f.app.close();
   const catalog = { models: [{ id: choice.model, name: 'Fixture', efforts: ['high'] }] };
   const listModels = vi.fn(async () => catalog);
-  const s = await createServer(f.env, { adapters: { ...adapters, pi: { ...adapters.pi, listModels } } });
+  const s = await createServer(f.env, {
+    adapters: { ...adapters, pi: { ...adapters.pi, listModels }, codex: { ...adapters.codex, listModels } },
+  });
   const time = Date.now();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
   const models = (a = agent.id) =>

@@ -20,7 +20,7 @@ import { directPath, diskName, fail } from './paths.js';
 import type { environment } from './environment.js';
 import { scanWorkFolders } from './storage-migration.js';
 
-type Env = ReturnType<typeof environment>;
+type Env = Pick<ReturnType<typeof environment>, 'agentDir' | 'root' | 'platform' | 'thumbs'>;
 type WorkListener = (h: WorkHandle, event: CanvasEvent) => void;
 type SummaryFlags = Pick<WorkSummary, 'unread_count' | 'busy' | 'asking'>;
 function flags(db: DatabaseSync, active: boolean, readOnly = false): SummaryFlags {
@@ -130,6 +130,7 @@ export class WorkHandle {
   private readonly observers = new Set<(event: CanvasEvent) => void>();
   constructor(
     readonly root: string,
+    readonly agentDir: string,
     readonly folder: string,
     readonly id: string,
     readonly identity: string,
@@ -250,6 +251,7 @@ export class Catalog {
   private handle(folder: string, id: string, identity: string, db?: DatabaseSync) {
     return new WorkHandle(
       this.env.root,
+      this.env.agentDir,
       folder,
       id,
       identity,
@@ -369,7 +371,7 @@ export class Catalog {
     const h = this.handles.get(id) ?? fail(404, '找不到作品');
     return readExisting(h.path, h.identity, (db) => {
       checkId(db, id);
-      return read(new WorkHandle(h.root, h.folder, id, h.identity, undefined, db));
+      return read(new WorkHandle(h.root, h.agentDir, h.folder, id, h.identity, undefined, db));
     });
   }
   get(id: string) {
@@ -385,7 +387,7 @@ export class Catalog {
   }
   create(title = '未命名', source?: string) {
     const previous = source ? this.get(source) : undefined;
-    const agents = previous?.agents() ?? [];
+    const agents = previous?.agents().filter((a) => a.kind !== 'external') ?? [];
     const background = previous?.work.background_json ?? DEFAULT_BACKGROUND;
     const file = previous && background.kind === 'image' ? fileRecord(previous, background.sha) : null;
     const stamp = new Date();

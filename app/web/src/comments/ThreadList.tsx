@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useUiScale, layoutSize } from '../ui/scale';
 import { Clock, EyeOff } from 'lucide-react';
 import type { Agent, Session, ThreadSummary } from '@sakkan/shared';
 import type { Point, Scene } from '../canvas/geometry';
@@ -31,7 +32,7 @@ export function ThreadRow({
 }) {
   return (
     <button role="menuitem" onClick={() => choose(t)}>
-      <Avatar kind={agent?.kind} />
+      <Avatar agent={agent} />
       <span className="list-copy">
         <span className="list-title">
           <span>
@@ -89,7 +90,9 @@ export function ThreadList({
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [close]);
-  const width = Math.min(280, size.width - 24);
+  const zoom = useUiScale(),
+    viewport = layoutSize(size, zoom);
+  const width = Math.min(280, viewport.width - 24);
   return (
     <div
       className="glass thread-list"
@@ -97,7 +100,13 @@ export function ThreadList({
       tabIndex={-1}
       role="menu"
       aria-label="對話"
-      style={{ width, left: Math.min(at.x, size.width - width), top: Math.min(at.y, size.height - height) }}
+      style={{
+        width,
+        zoom,
+        maxHeight: viewport.height - 24,
+        left: Math.min(at.x / zoom, viewport.width - width),
+        top: Math.min(at.y / zoom, viewport.height - height),
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();

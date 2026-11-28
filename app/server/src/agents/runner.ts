@@ -1,22 +1,29 @@
-import { dirname } from 'node:path';
 import { TerminalOwner } from './terminal-owner.js';
 import { mcpUrl } from './terminal-files.js';
 import {
   SAKKAN_AUTHOR,
   defaultModelChoice,
   type Actor,
-  type Agent,
+  type BuiltinAgentKind,
   type ModelCatalog,
   type ModelChoice,
   type Session,
 } from '@sakkan/shared';
 import { type Catalog, type WorkHandle } from '../works/catalog.js';
-import { getAgent, getSession, nativeSessionOptions, saveNativePosition, saveNativeSession } from '../db/agents.js';
+import {
+  getAgent,
+  getSession,
+  nativeSessionOptions,
+  sessionDirectory,
+  saveNativePosition,
+  saveNativeSession,
+} from '../db/agents.js';
 import { claimManagedMessage, finishManagedTurn, retainClaim } from '../db/feedback.js';
 import { agentReply, hasMessageAnswer } from '../db/discussion.js';
 import { setStatus } from '../db/runtime.js';
 import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentContext, type AgentProcess } from './adapter.js';
+import { fail } from '../works/paths.js';
 import { ModelCache } from './model-cache.js';
 import { ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
 import { turnInput } from './input.js';
@@ -241,7 +248,7 @@ class SessionRunner {
       if (this.process) this.permissions = new PermissionWait(this.h, this.sessionId, subject);
       const proc = await this.prepareProcess(
         {
-          cwd: dirname(this.h.root),
+          cwd: sessionDirectory(this.h, this.sessionId),
           defaultModel: this.defaultModel,
           ...(subject && { debugLabel: `${this.adapter.kind} ${subject}` }),
           mcp: { url: mcpUrl(this.h.id, agentId, this.sessionId), token: this.token },
@@ -315,7 +322,7 @@ export class AgentRunner {
   readonly terminal: TerminalOwner;
   constructor(
     private works: Catalog,
-    private registry: Record<Agent['kind'], AgentAdapter>,
+    private registry: Record<BuiltinAgentKind, AgentAdapter>,
     private token: string,
   ) {
     this.terminal = new TerminalOwner(
@@ -357,8 +364,11 @@ export class AgentRunner {
   }
   models(h: WorkHandle, agentId: string) {
     const agent = getAgent(h, agentId);
+    if (agent.kind === 'external') fail(409, '模型由 agent 自己決定');
     return this.modelCache.get(h, agentId, this.registry[agent.kind], async () => {
-      for (const row of h.db.prepare('SELECT id FROM sessions WHERE agent_id=?').all(agentId)) {
+      for (const row of h.db
+        .prepare('SELECT id FROM sessions WHERE agent_id=? AND (agent_dir IS NULL OR agent_dir=?)')
+        .all(agentId, h.agentDir)) {
         const catalog = await this.sessions
           .get(`${h.id}:${String(row.id)}`)
           ?.discovery()
@@ -380,6 +390,7 @@ export class AgentRunner {
     let runner = this.sessions.get(key);
     if (!runner) {
       const agent = getAgent(h, getSession(h, id).agent_id);
+      if (agent.kind === 'external') return;
       runner = new SessionRunner(
         h,
         id,

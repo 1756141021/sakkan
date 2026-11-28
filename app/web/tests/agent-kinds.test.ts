@@ -7,21 +7,29 @@ import { AgentMenu, Avatar } from '../src/comments/AgentMenu';
 import { Handoff } from '../src/comments/Handoff';
 
 vi.mock('../src/comments/useAgentMenu', () => ({
-  useAgentMenu: () => ({ menu: true, branch: 'add', ref: { current: null }, main: { current: null } }),
+  useAgentMenu: () => ({
+    menu: true,
+    branch: null,
+    rows: ['agy', 'codex'].map((key) => ({ key, kind: key, name: AGENT_INFO[key as 'agy' | 'codex'].name })),
+    ref: { current: null },
+    main: { current: null },
+  }),
 }));
 
-it('provides agy in the add-agent menu with the shared name, avatar and color', () => {
+it('provides installed agy in the agent menu with the shared name, avatar and color', () => {
   const scene = { agents: [], sessions: [] } as unknown as Scene;
   const menu = renderToStaticMarkup(createElement(AgentMenu, { scene, target: { agentId: '', sessionId: '' } }));
-  expect(menu).toMatch(/av-agy[^>]+linear-gradient\(140deg,#ecdcff,#b28cf2\);color:#2a1450[^>]*>A<\/span>agy/);
+  expect(menu).toMatch(/av-agy[^>]+linear-gradient\(140deg,#ecdcff,#b28cf2\);color:#2a1450[^>]*>A<\/span><span>agy/);
   expect(AGENT_COLORS.agy).toBe('#c9a4ff');
   expect(AGENT_INFO.agy.canHandoff).toBe(false);
 });
 
-it('lists Codex with its own avatar in the add menu', () => {
+it('lists installed Codex with its own avatar', () => {
   const scene = { agents: [], sessions: [] } as unknown as Scene;
   const menu = renderToStaticMarkup(createElement(AgentMenu, { scene, target: { agentId: '', sessionId: '' } }));
-  expect(menu).toMatch(/av-codex[^>]+linear-gradient\(140deg,#dbe6ff,#8eaef5\);color:#0f2147[^>]*>Cx<\/span>Codex/);
+  expect(menu).toMatch(
+    /av-codex[^>]+linear-gradient\(140deg,#dbe6ff,#8eaef5\);color:#0f2147[^>]*>Cx<\/span><span>Codex/,
+  );
   expect(AGENT_COLORS.codex).toBe('#9fb8f5');
   expect(AGENT_INFO.codex.canHandoff).toBe(false);
 });

@@ -18,10 +18,24 @@ export const useAgentView = create(() => ({
   conflict: null as { work: string; step: string } | null,
   hiddenWork: null as string | null,
 }));
+export type DisplaySettings = Required<Pick<ResponseOf<'getSettings'>, 'ui_scale' | 'bubble_scale' | 'placement'>>;
+const displayDefaults: DisplaySettings = { ui_scale: 100, bubble_scale: 100, placement: 'left' };
+export const useDisplay = create<DisplaySettings>(() => displayDefaults);
+let displayRevision = 0;
+function applyDisplay({ ui_scale = 100, bubble_scale = 100, placement = 'left' }: ResponseOf<'getSettings'>) {
+  useDisplay.setState({ ui_scale, bubble_scale, placement });
+}
+export async function saveDisplay(patch: Partial<DisplaySettings>) {
+  const saved = await api('patchSettings', { body: patch });
+  ++displayRevision;
+  applyDisplay(saved);
+}
 export async function loadSettings() {
-  const { new_mark, debug } = await api('getSettings', {});
-  setDebugReports(debug === true);
-  if (useAgentView.getState().mode === null) useAgentView.setState({ mode: new_mark });
+  const revision = displayRevision;
+  const settings = await api('getSettings', {});
+  if (revision === displayRevision) applyDisplay(settings);
+  setDebugReports(settings.debug === true);
+  if (useAgentView.getState().mode === null) useAgentView.setState({ mode: settings.new_mark });
 }
 export async function saveMode(new_mark: Mode) {
   const saved = await api('patchSettings', { body: { new_mark } });

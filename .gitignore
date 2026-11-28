@@ -18,6 +18,7 @@ dist/
 
 # runtime data (works, database, thumbnails, token)
 data/
+/config.json
 SakkanWorks/
 
 # local screenshots made during verification

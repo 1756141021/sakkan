@@ -62,7 +62,7 @@ function scene(works: Catalog) {
 const test = base.extend<{ work: ReturnType<typeof scene> }>({
   work: async ({}, use) => {
     const dir = mkdtempSync(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'mcp-transport-'));
-    const works = new Catalog({ root: dir, platform: dir, thumbs: join(dir, 'thumbs') });
+    const works = new Catalog({ agentDir: dir, root: dir, platform: dir, thumbs: join(dir, 'thumbs') });
     try {
       await use(scene(works));
     } finally {
@@ -296,8 +296,9 @@ test('151/148: handshake and sakkan_info agree on managed vs terminal coordinate
 }) => {
   const guide = (await post(initialize)).json().result.instructions;
   expect(guide).toBe(instructions);
-  expect(guide).toMatch(/Only omit x and y[^.]+place_here/);
-  expect(guide).toMatch(/terminal turn[^.]+explicit x and y[^.]+position/);
+  expect(guide).toMatch(/place_here, omit both x and y/);
+  expect(guide).toContain('according to the user’s placement setting');
+  expect(guide).toMatch(/terminal turns[^.]+free spot/);
   expect(guide).toContain(mediaSizeHint);
   expect(guide).toMatch(/absolute local path[^.]+64 MiB/);
   expect((await post(toolCall('sakkan_info'))).json().result.content[0].text).toBe(guide);

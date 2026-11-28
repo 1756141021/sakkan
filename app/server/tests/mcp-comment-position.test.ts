@@ -49,7 +49,7 @@ test('place_item and add_note keep their old placement without a usable session 
   f,
 }) => {
   const work = await scene(f);
-  const other = await f.success('createAgent', { id: work.id }, { kind: 'pi', name: 'other' });
+  const other = await f.success('createAgent', { id: work.id }, { kind: 'codex', name: 'other' });
   const otherSession = await f.success('createSession', { id: work.id, agent_id: other.id });
   const idle = await f.success('createSession', { id: work.id, agent_id: work.agent.id });
   const { claim } = await comment(f, work);

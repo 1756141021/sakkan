@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';
 import { mediaTile } from './media/session';
+import { NoteFontSlider } from './NoteFontSlider';
 import { EditorTools, TakeOut } from './EditorTools';
 import { Brushes } from './pen/Brushes';
 import { update } from './actions';
@@ -58,15 +59,18 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
   return (
     <Panel className="editor" aria-label="編輯區">
       {t.kind === 'note' ? (
-        <textarea
-          aria-label="備註文字"
-          defaultValue={String(t.data_json.text ?? '')}
-          disabled={t.locked}
-          onBlur={(e) => {
-            const text = e.target.value;
-            if (text !== t.data_json.text) run(() => update(scene, t, { data_json: { ...t.data_json, text } }));
-          }}
-        />
+        <>
+          <textarea
+            aria-label="備註文字"
+            defaultValue={String(t.data_json.text ?? '')}
+            disabled={t.locked}
+            onBlur={(e) => {
+              const text = e.target.value;
+              if (text !== t.data_json.text) run(() => update(scene, t, { data_json: { ...t.data_json, text } }));
+            }}
+          />
+          <NoteFontSlider scene={scene} t={t} />
+        </>
       ) : mediaTile(t) ? (
         <VersionRow id={scene.work.id} t={t} />
       ) : null}

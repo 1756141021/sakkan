@@ -4,6 +4,18 @@ import { ITEM_KINDS, RELATIONS } from '../constants.js';
 import { actor, id, jsonObject, label, rev, sha, timestamp, timestamps } from './common.js';
 import { validateStrokeData } from './stroke.js';
 
+// Absent on old notes: cap agent cards at 220px and measure their height from the Markdown.
+export const noteLimits = { minWidth: 80, minHeight: 32, minFont: 10, maxFont: 48 } as const;
+export const noteFontSizeSchema = z.int().min(noteLimits.minFont).max(noteLimits.maxFont);
+export const noteStyleSchema = z.object({
+  font_size: noteFontSizeSchema.optional(),
+  note_size: z.enum(['width', 'fixed']).optional(),
+});
+// A width-only change keeps automatic height unless the card already has a fixed height.
+export function resizedNoteMode(current: unknown, height?: number) {
+  return height !== undefined || current === 'fixed' ? 'fixed' : 'width';
+}
+
 export const itemSchema = z
   .strictObject({
     id,

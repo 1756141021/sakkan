@@ -23,7 +23,7 @@ import { mp4 } from './video-fixture.js';
 const test = base.extend<{ h: WorkHandle }>({
   h: async ({}, use) => {
     const root = await mkdtemp(join(process.env.SAKKAN_TEST_TMP || tmpdir(), 'audit-10-'));
-    const catalog = new Catalog({ root, platform: root, thumbs: root });
+    const catalog = new Catalog({ agentDir: root, root, platform: root, thumbs: root });
     try {
       await use(catalog.get(catalog.create().id));
     } finally {

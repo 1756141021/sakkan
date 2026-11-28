@@ -1,4 +1,3 @@
-import { dirname } from 'node:path';
 import { modelCatalogSchema, type ModelCatalog, type Agent } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
@@ -21,7 +20,7 @@ export class ModelCache {
         .then(async () => {
           const active = await live?.();
           if (active?.current) return active;
-          const independent = await adapter.listModels({ cwd: dirname(h.root) });
+          const independent = await adapter.listModels({ cwd: h.agentDir });
           // A resumed session may know its model options but not the user's default.
           return active ? { ...active, current: independent.current } : independent;
         })

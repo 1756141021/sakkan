@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
 
-const card = new MarkdownIt({ html: false, breaks: true }).disable('table');
+const card = new MarkdownIt({ html: false, breaks: true });
 card.renderer.rules.link_open = () => '<span class="note-link">';
 card.renderer.rules.link_close = () => '</span>';
 card.renderer.rules.image = (tokens, i, options, env, renderer) =>
