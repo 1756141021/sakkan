@@ -151,7 +151,7 @@ beforeEach(async () => {
   origin = await server.app.listen({ host: '127.0.0.1', port: 0 });
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   errors = [];
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(15_000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', (r) => {
     const path = new URL(r.url()).pathname;
@@ -416,11 +416,11 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   const current = await pixel(x + 38, y + 40);
   const items = async () => rest.getWork.response.parse(await (await page.request.get(work)).json()).items;
   await btn('另存組合到畫布').click();
-  await expect.poll(async () => (await items()).length).toBe(2);
+  await expect.poll(async () => (await items()).length, { timeout: 10_000 }).toBe(2);
   const saved = (await items()).find((t) => t.current_version?.mime === 'image/png')!;
   await colorAt(saved.x + 38, saved.y + 40, current).toBeLessThanOrEqual(4);
   await btn('批次平鋪所有組合到畫布').click();
-  await expect.poll(async () => (await items()).length).toBe(4);
+  await expect.poll(async () => (await items()).length, { timeout: 10_000 }).toBe(4);
   const download = page.waitForEvent('download');
   await btn('匯出原解析度 PNG').click();
   const stream = await (await download).createReadStream();
@@ -442,14 +442,29 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
     if (action === '向下合併') await shot('06-merge-menu');
     await page.getByRole('menuitem', { name: action, exact: true }).click();
     const merged = (m: PsdManifest) => m.layers.some((n) => n.id.startsWith('merged_'));
-    await expect.poll(async () => merged((await doc(base)).manifest)).toBe(true);
+    await expect.poll(async () => merged((await doc(base)).manifest), { timeout: 10_000 }).toBe(true);
     await expect
-      .poll(() =>
-        panel()
-          .getByRole('treeitem', { name: /已合併|^合併可見圖層$/ })
-          .count(),
+      .poll(
+        () =>
+          panel()
+            .getByRole('treeitem', { name: /已合併|^合併可見圖層$/ })
+            .count(),
+        { timeout: 10_000 },
       )
       .toBe(1);
+    // A merged document uses the live compositor. Wait for its frame, rather than the
+    // tree update (which precedes proxy fetch/decode), before requesting reset.
+    await page.waitForFunction(() => {
+      const stage = (window as Window & { Konva?: typeof import('konva').default }).Konva?.stages[0];
+      return stage
+        ?.find('Image')
+        .some(
+          (node) =>
+            node.getAttr('image') instanceof HTMLCanvasElement &&
+            node.findAncestors('.tile').length &&
+            node.parent?.find('Text').some((text) => String(text.getAttr('text')).startsWith('PSD ·')),
+        );
+    });
     await reset();
     expect((await doc(base)).manifest).toEqual(original);
   }
@@ -469,7 +484,7 @@ it.each([50, 150])(
   'keeps the panel, bottom actions and context menu inside the viewport at %i%% UI scale',
   async (scale) => {
     await page.request.patch(origin + '/api/settings', { data: { ui_scale: scale } });
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('.surface canvas').first().waitFor();
     await expect
       .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')))

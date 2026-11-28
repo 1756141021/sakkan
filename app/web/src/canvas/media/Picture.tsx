@@ -3,10 +3,31 @@ import { Group, Image, Rect, Text } from 'react-konva';
 import type Konva from 'konva';
 import { useLayoutEffect, useRef } from 'react';
 import { token } from '../../ui/components';
+import { compositeOp, cutout } from '../overlapLayers';
 import type { Tile } from '../geometry';
 
-export function Picture({ t, image, ref }: { t: Tile; image?: CanvasImageSource; ref?: Ref<Konva.Image> }) {
-  return <Image ref={ref} image={image} width={t.w} height={t.h} cornerRadius={10} listening={false} />;
+export function Picture({
+  t,
+  image,
+  ref,
+  globalCompositeOperation = compositeOp(t),
+}: {
+  t: Tile;
+  image?: CanvasImageSource;
+  ref?: Ref<Konva.Image>;
+  globalCompositeOperation?: GlobalCompositeOperation;
+}) {
+  return (
+    <Image
+      ref={ref}
+      image={image}
+      width={t.w}
+      height={t.h}
+      cornerRadius={cutout(t) ? 0 : 10}
+      globalCompositeOperation={globalCompositeOperation}
+      listening={false}
+    />
+  );
 }
 export function Pill({
   x,

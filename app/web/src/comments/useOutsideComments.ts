@@ -19,7 +19,7 @@ export function useOutsideComments() {
     };
     const inside = (el: Element | null, selector: string) => !!el?.closest(selector);
     const overlays =
-      '.model-menu,.model-effort-menu,.transfer-backdrop,.compare-backdrop,[data-compare-trigger],.psd-layer-panel,.psd-context-menu';
+      '.model-menu,.model-effort-menu,.transfer-backdrop,[data-compare-trigger],.psd-layer-panel,.psd-context-menu,.overlap-layer-panel,.overlap-context-menu';
     const composerSelector = `.composer,${overlays}`;
     const down = (e: PointerEvent) => {
       if (!e.isPrimary) return;

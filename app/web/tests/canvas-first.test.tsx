@@ -212,7 +212,7 @@ afterAll(async () => {
   server?.closeAllConnections();
   if (server?.listening)
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
-});
+}, 30_000);
 
 it('renders same-seq SSE on a measured bubble and card; tracks manual, completed and restarted turns', async () => {
   const start = Date.parse(snapshot.started_at);

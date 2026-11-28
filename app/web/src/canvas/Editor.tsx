@@ -5,18 +5,19 @@ import { api } from '../api/client';
 import { patch, run } from '../api/workspace';
 import { Panel } from '../ui/components';
 import { NumberField } from '../ui/NumberField';
-import { mediaTile } from './media/session';
+import { mediaTile, useMediaSession } from './media/session';
 import { NoteFontField } from './NoteFontField';
 import { EditorTools, TakeOut } from './EditorTools';
 import { Brushes } from './pen/Brushes';
 import { update } from './actions';
-import { editorComparePair, ImageCompareModal, type ComparePair } from './ImageCompareModal';
+import { editorComparePair, openCompareCard } from './compareCard';
 import { opacityOf, type Scene, type Tile } from './geometry';
 
 function VersionRow({ scene, t }: { scene: Scene; t: Tile }) {
   const id = scene.work.id;
   const [versions, setVersions] = useState<Version[] | null>(null);
-  const [compare, setCompare] = useState<ComparePair | null>(null);
+  const [busy, setBusy] = useState(false);
+  const session = useMediaSession();
   useEffect(() => {
     let live = true;
     run(async () => {
@@ -53,18 +54,20 @@ function VersionRow({ scene, t }: { scene: Scene; t: Tile }) {
       {pair && (
         <button
           type="button"
-          className="compare-entry"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
           data-compare-trigger
           title="對比"
           aria-label="對比版本"
-          aria-haspopup="dialog"
-          disabled={!versions}
-          onClick={() => setCompare(pair)}
+          disabled={busy || !versions || !versions.some((v) => v.id === t.current_version_id)}
+          onClick={() => {
+            if (busy) return;
+            setBusy(true);
+            run(() => openCompareCard(scene, pair, t, session).finally(() => setBusy(false)));
+          }}
         >
           <Columns2 size={14} /> 對比
         </button>
       )}
-      {compare && <ImageCompareModal scene={scene} initial={compare} known={versions} close={() => setCompare(null)} />}
     </div>
   );
   function patchVersion(version: string) {

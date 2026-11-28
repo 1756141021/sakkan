@@ -15,7 +15,8 @@ import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupN
 import { itemTree, outerFrame } from './groupGeometry';
 import { renderGroupMarkdown } from './markdown';
 import { titleOf, visible, world, type Point, type Scene, type Tile, type View } from './geometry';
-import { selectionComparePair, ImageCompareModal, type ComparePair } from './ImageCompareModal';
+import { selectionComparePair, openCompareCard } from './compareCard';
+import { useMediaSession } from './media/session';
 import type { CanvasMovement } from './useCanvasMovement';
 import './groups.css';
 
@@ -62,7 +63,8 @@ export function Marquee({ state, view }: { state: StoreApi<Box | null>; view: Vi
   );
 }
 export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: Tile[]; view: View }) {
-  const [compare, setCompare] = useState<ComparePair | null>(null);
+  const [busy, setBusy] = useState(false);
+  const session = useMediaSession();
   const hint = useInputs((s) => bindingHint('createGroup', s.bindings));
   const box = items.length > 1 && outerFrame(items);
   if (!box) return null;
@@ -82,12 +84,21 @@ export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: 
         分組
       </button>
       {pair && (
-        <button type="button" data-compare-trigger aria-haspopup="dialog" onClick={() => setCompare(pair)}>
+        <button
+          type="button"
+          data-compare-trigger
+          disabled={busy}
+          onClick={() => {
+            if (busy) return;
+            const anchor = items.find((t) => t.id === pair[1].item_id) ?? items[0];
+            setBusy(true);
+            run(() => openCompareCard(scene, pair, anchor, session).finally(() => setBusy(false)));
+          }}
+        >
           <Columns2 size={14} /> 對比
         </button>
       )}
       <IconButton icon={Trash2} label="刪除" onClick={() => run(() => deleteSelection(scene))} />
-      {compare && <ImageCompareModal scene={scene} initial={compare} close={() => setCompare(null)} />}
     </Pill>
   );
 }

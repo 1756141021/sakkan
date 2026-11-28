@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { endpoint, idRequest, itemRequest, itemPath } from './base.js';
-import { id } from '../schemas/common.js';
-import { itemSchema } from '../schemas/item.js';
+import { id, label } from '../schemas/common.js';
+import { itemSchema, versionSchema } from '../schemas/item.js';
 import { psdAssetNameSchema, psdManifestSchema, psdKeySchema, psdViewStateSchema } from '../schemas/psd.js';
 const path = `${itemPath}/psd` as const;
 const stateResult = z.strictObject({ version_id: id, state: psdViewStateSchema });
@@ -22,7 +22,28 @@ const merge = z.discriminatedUnion('op', [
   }),
   z.strictObject({ op: z.literal('merge-visible'), ...state }),
 ]);
+const stack = z.strictObject({
+  item_ids: id
+    .array()
+    .min(2)
+    .max(64)
+    .refine((ids) => new Set(ids).size === ids.length),
+  bounds: z.enum(['base', 'union']).default('base'),
+});
 export const psdEndpoints = {
+  stackCanvasImages: endpoint(
+    'POST',
+    '/api/works/:id/psd/stack',
+    idRequest.extend({
+      body: stack.extend({
+        mode: z.enum(['psd', 'flatten']),
+        replace: z.boolean().default(false),
+        title: label.optional(),
+      }),
+    }),
+    z.strictObject({ item: itemSchema, version: versionSchema, archived_ids: id.array() }),
+  ),
+  exportCanvasStack: endpoint('POST', '/api/works/:id/psd/stack-export', idRequest.extend({ body: stack }), bytes),
   getPsdManifest: endpoint('GET', path, itemRequest, result),
   patchPsdState: endpoint(
     'PATCH',

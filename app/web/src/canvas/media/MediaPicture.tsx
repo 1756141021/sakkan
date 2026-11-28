@@ -12,12 +12,13 @@ import { rasterFrame, rasterUrl } from './raster';
 import { rasterPreview } from './rasterPreview';
 import { copyFrame, type Frame, type FrameSource, type MediaModule, type PictureProps } from './frames';
 import { mediaKey, tileMedia, useMediaSession, type MediaSession } from './session';
+import { compositeOp } from '../overlapLayers';
 import { Picture } from './Picture';
 
 function Raster({ id, t, quality, scale }: PictureProps) {
   const image = useImage(rasterUrl({ id, t, quality }));
   const preview = rasterPreview(image, Math.max(t.w, t.h) * scale * devicePixelRatio);
-  return <Picture t={t} image={preview} />;
+  return <Picture t={t} image={preview} globalCompositeOperation={compositeOp(t)} />;
 }
 const cards = new WeakMap<HTMLImageElement, Map<string, ReturnType<typeof renderCard>>>();
 function renderCard(

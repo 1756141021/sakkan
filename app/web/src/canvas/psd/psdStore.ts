@@ -110,6 +110,18 @@ class Entry {
   private generation = 0;
   private rendered = -1;
   private drawing?: Promise<HTMLCanvasElement | null>;
+  private structural?: Promise<void>;
+  async pauseDraw(resume: Promise<void>) {
+    this.structural = resume;
+    if (this.raf !== undefined) cancelAnimationFrame(this.raf);
+    this.raf = undefined;
+    this.controller?.abort();
+    await this.drawing?.catch(() => {});
+  }
+  resumeDraw() {
+    this.structural = undefined;
+    this.schedule();
+  }
   private saved: PsdViewState | null = null;
   private timer?: ReturnType<typeof setTimeout>;
   private saving?: Promise<void>;
@@ -181,6 +193,7 @@ class Entry {
   }
   install(doc: ResponseOf<'getPsdManifest'>) {
     if (doc.version_id !== this.doc.versionId) throw Error('PSD 版本已切換，請重新開啟面板');
+    this.controller?.abort();
     this.saved = doc.state;
     this.change({
       state: doc.state,
@@ -208,6 +221,7 @@ class Entry {
   }
   schedule() {
     if (
+      this.structural ||
       this.raf !== undefined ||
       this.drawing ||
       !this.listeners.size ||
@@ -266,6 +280,10 @@ class Entry {
   async capture() {
     await this.load();
     while (needsCanvas(this.doc)) {
+      if (this.structural) {
+        await this.structural;
+        continue;
+      }
       if (this.rendered === this.generation && this.doc.canvas) return this.doc.canvas;
       if (this.raf !== undefined) cancelAnimationFrame(this.raf);
       this.raf = undefined;
@@ -460,10 +478,17 @@ export function deleteLayerComp(doc: PsdDocument, id: string) {
   });
 }
 /** Serializes structural and output operations with outstanding slider writes, not with transient previews. */
-async function command<T>(doc: PsdDocument, action: (e: Entry) => Promise<T>) {
+async function command<T>(doc: PsdDocument, action: (e: Entry) => Promise<T>, structural = false) {
   const e = ready(doc);
+  let resume: (() => void) | undefined;
   e.set({ busy: true, error: null });
   try {
+    if (structural)
+      await e.pauseDraw(
+        new Promise<void>((r) => {
+          resume = r;
+        }),
+      );
     await e.flush();
     e.assertVersion();
     return await action(e);
@@ -471,18 +496,30 @@ async function command<T>(doc: PsdDocument, action: (e: Entry) => Promise<T>) {
     e.set({ error: message(err) });
     throw err;
   } finally {
+    if (resume) {
+      e.resumeDraw();
+      resume();
+    }
     e.set({ busy: false, placing: null });
     e.idle();
   }
 }
 export const mergeLayers = (doc: PsdDocument, body: PsdMerge) =>
-  command(doc, async (e) => {
-    e.install(await api('mergePsdLayers', { params: params(doc), body: { ...body, state: exportState(e.doc) } }));
-  });
+  command(
+    doc,
+    async (e) => {
+      e.install(await api('mergePsdLayers', { params: params(doc), body: { ...body, state: exportState(e.doc) } }));
+    },
+    true,
+  );
 export const resetDocument = (doc: PsdDocument) =>
-  command(doc, async (e) => {
-    e.install(await api('resetPsd', { params: params(doc), body: {} }));
-  });
+  command(
+    doc,
+    async (e) => {
+      e.install(await api('resetPsd', { params: params(doc), body: {} }));
+    },
+    true,
+  );
 export function materializeCurrent(doc: PsdDocument) {
   return command(doc, async (e) => {
     const d = e.doc,

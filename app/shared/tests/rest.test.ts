@@ -197,6 +197,33 @@ const examples: Examples = {
     { item: f.item, version: f.version },
     f.item,
   ],
+  createCompareCard: [
+    {
+      params,
+      body: {
+        left: { item_id: f.item.id, version_id: f.version.id },
+        right: { item_id: f.item.id, version_id: nextVersion.id },
+      },
+    },
+    { params, body: { left: { item_id: f.item.id, version_id: f.version.id } } },
+    { item: f.item, version: f.version },
+    f.item,
+  ],
+  stackCanvasImages: [
+    {
+      params,
+      body: { item_ids: [f.item.id, nextVersion.id], mode: 'psd', bounds: 'base', replace: false },
+    },
+    { params, body: { item_ids: [f.item.id, f.item.id], mode: 'psd' } },
+    { item: f.item, version: f.version, archived_ids: [] },
+    f.item,
+  ],
+  exportCanvasStack: [
+    { params, body: { item_ids: [f.item.id, nextVersion.id], bounds: 'union' } },
+    { params, body: { item_ids: [f.item.id] } },
+    bytes,
+    new Uint8Array(),
+  ],
   putPoster: [{ params: { ...byItem.params, version_id: f.version.id }, body: bytes }, byItem, f.version, {}],
   listVersions: [byItem, byId, [f.version, nextVersion], [nextVersion, f.version]],
   createVersion: [{ ...byItem, body: versionInput }, { ...byItem, body: { ...versionInput, num: 2 } }, f.version, {}],

@@ -36,6 +36,7 @@ const upload = z
       isMarkdownFile(body.kind === 'file' ? body.name : '', body.mime),
     '上傳內容不能為空',
   );
+const compareSide = z.strictObject({ item_id: id, version_id: id });
 const mediaResult = z.strictObject({ item: itemSchema, version: versionSchema });
 const versionsPath = `${itemPath}/versions` as const;
 const versionList = z
@@ -51,6 +52,19 @@ export const mediaEndpoints = {
   downloadItem: endpoint('GET', `${itemPath}/download`, itemRequest, binary),
   revealItem: endpoint('POST', `${itemPath}/reveal`, itemRequest, okResponse),
   upload: endpoint('POST', '/api/works/:id/upload', idRequest.extend({ body: upload }), mediaResult),
+  createCompareCard: endpoint(
+    'POST',
+    '/api/works/:id/compare-card',
+    idRequest.extend({
+      body: z.strictObject({
+        left: compareSide,
+        right: compareSide,
+        anchor_item_id: id.optional(),
+        title: label.optional(),
+      }),
+    }),
+    mediaResult,
+  ),
   putPoster: endpoint(
     'PUT',
     `${versionsPath}/:version_id/poster`,

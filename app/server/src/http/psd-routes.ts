@@ -36,6 +36,7 @@ import {
   psdAssetPath,
 } from '../blobs/psd-composite.js';
 import { register } from './register.js';
+import { stackCanvasImages, exportCanvasStack } from './psd-stack.js';
 
 function document(h: WorkHandle, id: string) {
   const item = liveItem(h, id),
@@ -294,6 +295,15 @@ async function materialize(doc: Doc, body: RequestOf<'materializePsd'>['body'], 
   return { items };
 }
 export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
+  register(app, 'stackCanvasImages', ({ params, body }) => stackCanvasImages(works.get(params.id), body, thumbs));
+  register(app, 'exportCanvasStack', async ({ params, body }, reply) => {
+    const png = await exportCanvasStack(works.get(params.id), body);
+    reply
+      .type('image/png')
+      .header('Cache-Control', 'no-store')
+      .header('Content-Disposition', 'attachment; filename="composition.png"');
+    return png;
+  });
   register(app, 'getPsdManifest', ({ params: p }) => document(works.get(p.id), p.item_id).result);
   register(app, 'patchPsdState', ({ params: p, body }) => {
     const doc = document(works.get(p.id), p.item_id),

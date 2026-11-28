@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { AGENT_INFO, AGENT_KINDS, DEFAULT_USER_NAME, type AvatarTarget } from '@sakkan/shared';
 import { deleteAvatar, saveUserName, uploadAvatar, useProfile } from '../api/agentView';
 import { Avatar } from '../comments/AgentMenu';
+import { AvatarCropDialog } from './AvatarCropDialog';
 
 function NameField() {
   const saved = useProfile((s) => s.user_name);
@@ -65,6 +66,7 @@ function NameField() {
 function AvatarRow({ target, label, children }: { target: AvatarTarget; label: string; children?: ReactNode }) {
   const custom = useProfile((s) => !!s.avatars[target]);
   const input = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function change(write: () => Promise<void>) {
@@ -100,7 +102,10 @@ function AvatarRow({ target, label, children }: { target: AvatarTarget; label: s
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
-          if (file) void change(() => uploadAvatar(target, file));
+          if (file) {
+            setError('');
+            setPendingFile(file);
+          }
         }}
       />
       <div className="profile-actions">
@@ -114,6 +119,15 @@ function AvatarRow({ target, label, children }: { target: AvatarTarget; label: s
         )}
       </div>
       {error && <small role="alert">{error}</small>}
+      {pendingFile && (
+        <AvatarCropDialog
+          file={pendingFile}
+          label={label}
+          onSelect={setPendingFile}
+          onApply={(png) => uploadAvatar(target, png)}
+          onDismiss={() => setPendingFile(null)}
+        />
+      )}
     </div>
   );
 }

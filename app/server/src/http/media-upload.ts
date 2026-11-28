@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { rest, multipartMediaFields, isMarkdownFile, markdownMime } from '@sakkan/shared';
 import { fileRecord, stageUpload, withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { compareCardRoutes } from './compare-card.js';
 import { download } from '../blobs/download.js';
 import { maxVideoBytes } from '../blobs/media.js';
 import { placeItem } from '../db/canvas.js';
@@ -65,6 +66,7 @@ async function readUpload(req: FastifyRequest, h: WorkHandle) {
   };
 }
 export function mediaUpload(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
+  compareCardRoutes(app, works, thumbs);
   const contract = rest.upload;
   app.route({
     method: contract.method,

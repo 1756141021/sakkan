@@ -1,0 +1,383 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, beforeEach, afterAll, afterEach, expect, it } from 'vitest';
+import { chromium, type Browser, type Page, type Locator } from 'playwright-core';
+import { build } from 'vite';
+import { psdMime, rest } from '@sakkan/shared';
+import { createServer } from '../../server/src/http/app';
+import { newKeys } from '../../server/src/http/security';
+import { environment } from '../../server/src/works/environment';
+
+const sharp = createRequire(new URL('../../server/package.json', import.meta.url))(
+  'sharp',
+) as typeof import('../../server/node_modules/sharp');
+const root = fileURLToPath(new URL('..', import.meta.url)),
+  evidence = process.env.SAKKAN_OVERLAP_EVIDENCE;
+let files: Map<string, string | Uint8Array>,
+  browser: Browser,
+  page: Page,
+  server: Awaited<ReturnType<typeof createServer>>,
+  dir: string,
+  origin: string,
+  work: string,
+  errors: string[];
+// Flat colour swatches in the overlapping corner make both alpha and blend results measurable.
+// Away from the sampling region, a little artwork makes the screenshots easier to read.
+const art = (w: number, h: number, inside: string) =>
+  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${inside}</svg>`))
+    .png()
+    .toBuffer();
+const base = '夜色底圖.png',
+  upper = '金色月光.png';
+let sky: Buffer, moon: Buffer;
+beforeAll(async () => {
+  const out = await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    logLevel: 'error',
+    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
+    esbuild: { jsx: 'automatic' },
+    build: { target: 'es2022', write: false },
+  });
+  if (!('output' in out)) throw Error('Missing web bundle');
+  files = new Map(out.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  browser = await chromium.launch({
+    ...(process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' }),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  sky = await art(
+    180,
+    150,
+    '<rect width="180" height="150" fill="#6090c0"/><path fill="#284767" d="M0 135 49 64 107 125 146 92 180 131V150H0Z"/><path fill="#182f45" d="M0 146 44 105 90 134 132 120 180 148V150H0Z"/>',
+  );
+  moon = await art(
+    120,
+    100,
+    '<circle cx="20" cy="72" r="18" fill="#e0a060"/><g fill="#ffe8ac"><circle cx="68" cy="29" r="4"/><circle cx="48" cy="37" r="2"/><circle cx="86" cy="56" r="2.5"/></g>',
+  );
+  if (evidence) await mkdir(evidence, { recursive: true });
+}, 120_000);
+beforeEach(async () => {
+  dir = await mkdtemp(join(process.env.SAKKAN_TEST_TMP ?? tmpdir(), 'overlap-layers-'));
+  server = await createServer(environment(dir), { adapters: false, port: 0, keys: newKeys() });
+  origin = await server.app.listen({ host: '127.0.0.1', port: 0 });
+  page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(15_000);
+  errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('response', (r) => {
+    if (r.status() >= 400 && new URL(r.url()).pathname.includes('/api/'))
+      errors.push(`${r.status()} ${new URL(r.url()).pathname}`);
+  });
+  await page.route('**/*', (route) => {
+    const path = new URL(route.request().url()).pathname,
+      content = files.get(path === '/' ? '/index.html' : path);
+    return content === undefined
+      ? route.continue()
+      : route.fulfill({
+          body: typeof content === 'string' ? content : Buffer.from(content),
+          contentType:
+            path === '/'
+              ? 'text/html'
+              : path.endsWith('.js')
+                ? 'text/javascript'
+                : path.endsWith('.css')
+                  ? 'text/css'
+                  : 'application/octet-stream',
+        });
+  });
+  expect((await page.request.get(origin + server.loginPath, { maxRedirects: 0 })).status()).toBe(302);
+  const result = await page.request.post(origin + '/api/works', { data: { title: '重疊畫布' } });
+  work = `${origin}/api/works/${rest.createWork.response.parse(await result.json()).id}`;
+  await page.request.patch(origin + '/api/settings', { data: { snap: { grid: false, guides: false } } });
+  await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  await page.locator('.surface canvas').first().waitFor();
+}, 35_000);
+afterEach(async () => {
+  try {
+    await page?.close();
+    await server?.app.close();
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+afterAll(async () => {
+  await browser?.close();
+}, 30_000);
+const panel = () => page.getByRole('region', { name: '重疊圖層面板' }),
+  row = (name: string) => panel().getByRole('treeitem', { name, exact: true }),
+  btn = (name: string) => panel().getByRole('button', { name, exact: true }),
+  eye = (name: string) => btn(name + '可見度');
+async function drop(name: string, png: Buffer, x: number, y: number) {
+  const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST');
+  await page.evaluate(
+    ({ name, png, x, y }) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], name, { type: 'image/png' }));
+      document
+        .querySelector('.surface')!
+        .dispatchEvent(
+          new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }),
+        );
+    },
+    { name, png: png.toString('base64'), x, y },
+  );
+  const response = await done;
+  expect(response.status(), await response.text()).toBe(200);
+  const item = rest.upload.response.parse(await response.json()).item;
+  work = `${origin}/api/works/${item.work_id}`;
+  return item;
+}
+async function waitArtwork(ids: string[], at?: { id: string; x: number; y: number }) {
+  // A successful HTTP mutation predates SSE snapshot installation and the next Konva
+  // hit-canvas draw. A coordinate click at that point would select blank space (or the old merge).
+  await page.waitForFunction(
+    ({ ids, at }) => {
+      const stage = (window as Window & { Konva?: typeof import('konva').default }).Konva?.stages[0];
+      if (
+        !stage ||
+        !ids.every((id) =>
+          stage
+            .findOne('#' + id)
+            ?.findOne('Image')
+            ?.getAttr('image'),
+        )
+      )
+        return false;
+      return !at || stage.getIntersection(at)?.findAncestor('.tile', true)?.id() === at.id;
+    },
+    { ids, at },
+  );
+}
+async function prepare(x = 140, y = 240) {
+  const b = await drop(base, sky, x, y),
+    u = await drop(upper, moon, x + 130, y - 60);
+  await waitArtwork([b.id, u.id], { id: b.id, x: x + 55, y: y + 66 });
+  await page.mouse.click(x + 55, y + 66);
+  await panel().waitFor();
+  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(2);
+  return { b, u };
+}
+const items = async () => rest.getWork.response.parse(await (await page.request.get(work)).json()).items;
+async function pixel(x: number, y: number) {
+  return page
+    .locator('.surface .konvajs-content canvas')
+    .first()
+    .evaluate(
+      (el, { x, y }) => {
+        const c = el as HTMLCanvasElement,
+          r = c.getBoundingClientRect();
+        return [
+          ...c.getContext('2d')!.getImageData(((x - r.x) * c.width) / r.width, ((y - r.y) * c.height) / r.height, 1, 1)
+            .data,
+        ];
+      },
+      { x, y },
+    );
+}
+const near = (x: number, y: number, rgba: number[]) =>
+  expect.poll(
+    async () => {
+      const p = await pixel(x, y);
+      return Math.max(...p.map((v, i) => Math.abs(v - rgba[i])));
+    },
+    { timeout: 8000 },
+  );
+async function center(el: Locator) {
+  const b = await el.boundingBox();
+  if (!b) throw Error('Missing element');
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+async function shot(name: string) {
+  if (evidence) {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await page.screenshot({ path: join(evidence, name + '.png') });
+  }
+}
+async function menu(layer: string, action: string) {
+  await row(layer).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+async function output(name: string) {
+  const [r] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/psd/stack')), btn(name).click()]);
+  expect(r.status(), await r.text()).toBe(200);
+  return rest.stackCanvasImages.response.parse(await r.json());
+}
+async function fit(el: Locator) {
+  const b = (await el.boundingBox())!;
+  expect(b.x).toBeGreaterThanOrEqual(0);
+  expect(b.y).toBeGreaterThanOrEqual(0);
+  expect(b.x + b.width).toBeLessThanOrEqual(1281);
+  expect(b.y + b.height).toBeLessThanOrEqual(801);
+  return b;
+}
+
+it('anchors the PSD-style panel to the whole cluster, measures blend and cutout pixels, sweeps, solos, scrubs and drags apart live', async () => {
+  const { u } = await prepare();
+  expect((await fit(panel())).x).toBeCloseTo(404, 0);
+  expect((await panel().boundingBox())!.y).toBeCloseTo(180, 0);
+  expect(await panel().locator('header svg').count()).toBe(3);
+  expect(await panel().getByRole('combobox').locator('option').count()).toBe(16);
+  await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
+  await near(313, 260, [96, 144, 192, 255]).toBeLessThanOrEqual(5);
+  await shot('01-imperfect-corner');
+  await btn('釘選面板').click();
+  await page.mouse.click(830, 650);
+  expect(await panel().count()).toBe(1);
+  await btn('釘選面板').click();
+  await panel().waitFor({ state: 'detached' });
+  await page.mouse.click(287, 252);
+  await panel().waitFor();
+  await row(upper).click();
+  await panel().getByRole('combobox').selectOption('multiply');
+  await near(290, 252, [84, 90, 72, 255]).toBeLessThanOrEqual(5);
+  const a = await center(eye(upper)),
+    b = await center(eye(base));
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await items()).filter((t) => t.hidden).length).toBe(2);
+  expect(await panel().getByRole('treeitem').count()).toBe(2);
+  await eye(upper).click({ modifiers: ['Alt'] });
+  await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
+  expect((await items()).every((t) => t.hidden)).toBe(true);
+  await eye(upper).click({ modifiers: ['Alt'] });
+  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await eye(base).click();
+  await eye(upper).click();
+  await near(290, 252, [84, 90, 72, 255]).toBeLessThanOrEqual(5);
+  const pill = panel().getByRole('button', { name: /^不透明度 / });
+  const p = await center(pill);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x - 60, p.y, { steps: 8 });
+  await near(290, 252, [88, 106, 108, 255]).toBeLessThanOrEqual(5);
+  expect((await items()).find((t) => t.id === u.id)?.data_json.opacity).toBeUndefined();
+  await page.mouse.up();
+  await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.data_json.opacity).toBe(0.7);
+  await pill.click();
+  await panel().getByRole('spinbutton').fill('45');
+  await panel().getByRole('spinbutton').press('Enter');
+  await btn('不透明度 45%').waitFor();
+  await shot('02-blend-opacity');
+  await btn('重設目前圖層').click();
+  await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
+  await page.mouse.move(340, 210);
+  await page.mouse.down();
+  await page.mouse.move(690, 210, { steps: 12 });
+  await panel().waitFor({ state: 'detached' });
+  await page.mouse.up();
+  await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(620);
+  await shot('03-free-separated');
+}, 65_000);
+
+it('reorders rows, merges in place with one keyboard undo, copies base/union bounds, downloads union pixels and opens a real packed PSD', async () => {
+  const { b, u } = await prepare();
+  const top = () => panel().getByRole('treeitem').first().getAttribute('aria-label');
+  await menu(upper, '下移一層');
+  await expect.poll(top).toBe(base);
+  await row(upper).dragTo(row(base));
+  await expect.poll(top).toBe(upper);
+  await row(upper).click();
+  await row(base).click({ modifiers: ['Shift'] });
+  expect(await panel().locator('[aria-selected=true]').count()).toBe(2);
+  await row(base).click({ modifiers: ['Control'] });
+  expect(await panel().locator('[aria-selected=true]').count()).toBe(1);
+  await row(upper).click({ button: 'right' });
+  await shot('04-merge-menu');
+  const [merged] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/psd/stack')),
+    page.getByRole('menuitem', { name: '向下合併' }).click(),
+  ]);
+  const mergedId = rest.stackCanvasImages.response.parse(await merged.json()).item.id;
+  await waitArtwork([mergedId], { id: mergedId, x: b.x + 50, y: b.y + 80 });
+  await panel().waitFor({ state: 'detached' });
+  await expect.poll(async () => (await items()).length).toBe(1);
+  expect((await items())[0]).toMatchObject({ x: b.x, y: b.y, w: b.w, h: b.h });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await items()).map((t) => t.id).sort()).toEqual([b.id, u.id].sort());
+  await waitArtwork([b.id, u.id], { id: b.id, x: b.x + 50, y: b.y + 80 });
+  await page.mouse.click(b.x + 50, b.y + 80);
+  await panel().waitFor();
+  const copy = await output('另存組合到畫布');
+  expect(copy.item).toMatchObject({ x: 414, y: 240, w: 180, h: 150 });
+  expect(copy.archived_ids).toEqual([]);
+  await btn('保留全部範圍').click();
+  const union = await output('另存組合到畫布');
+  expect(union.item).toMatchObject({ y: 180, w: 250, h: 210 });
+  const downloading = page.waitForEvent('download');
+  await btn('匯出原解析度 PNG').click();
+  const stream = await (await downloading).createReadStream(),
+    chunks = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  const png = sharp(Buffer.concat(chunks));
+  expect(await png.metadata()).toMatchObject({ width: 250, height: 210, format: 'png' });
+  const rgb = await png.extract({ left: 150, top: 72, width: 1, height: 1 }).ensureAlpha().raw().toBuffer();
+  expect([...rgb]).toEqual([224, 160, 96, 255]);
+  const psd = await output('打包為 PSD 圖層');
+  expect(psd.version.mime).toBe(psdMime);
+  const native = page.getByRole('region', { name: 'PSD 圖層面板' });
+  await native.getByRole('treeitem', { name: upper }).waitFor();
+  expect(await native.locator('select option').count()).toBe(27);
+  expect((await items()).length).toBe(5);
+  await shot('05-native-psd');
+}, 60_000);
+
+it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visible leaves the bridge untouched', async () => {
+  const b = await drop(base, sky, 150, 230);
+  const bridge = await drop('連接層.png', moon, 429, 379);
+  // At +90° about its top left the bridge spans x=329..429,y=379..499. It
+  // intersects the base at 329..330/379..380 and the third image at its far corner.
+  const p = await page.request.patch(`${work}/items/${bridge.id}`, {
+    data: { rotation: 90, hidden: true, rev: bridge.rev },
+  });
+  expect(p.status()).toBe(200);
+  const c = await drop('遠端圖層.png', sky, 428, 498);
+  await waitArtwork([b.id, c.id], { id: b.id, x: 192, y: 288 });
+  await page.mouse.click(192, 288);
+  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(3);
+  expect((await fit(panel())).x).toBeCloseTo(622, 0);
+  expect(await eye('連接層.png').getAttribute('aria-pressed')).toBe('false');
+  await btn('保留全部範圍').click();
+  await menu(base, '合併可見圖層');
+  await expect.poll(async () => (await items()).length).toBe(2);
+  const live = await items();
+  expect(live.find((t) => t.id === bridge.id)).toMatchObject({ hidden: true, x: 429, y: 379, rotation: 90 });
+  expect(live.find((t) => t.id !== bridge.id)).toMatchObject({
+    x: b.x,
+    y: b.y,
+    w: c.x + c.w - b.x,
+    h: c.y + c.h - b.y,
+    z: b.z,
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await items()).length).toBe(3);
+}, 35_000);
+
+it.each([50, 150])(
+  'flips and clamps the panel and portaled menu at %i%% UI scale',
+  async (scale) => {
+    await page.request.patch(origin + '/api/settings', { data: { ui_scale: scale } });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.surface canvas').first().waitFor();
+    await prepare(994, 555);
+    const box = await fit(panel());
+    expect(box.width).toBeCloseTo((288 * scale) / 100, 0);
+    expect(box.x + box.width).toBeCloseTo(980, 0);
+    await fit(btn('匯出原解析度 PNG'));
+    await shot(`06-scale-${scale}`);
+    await row(upper).click({ button: 'right' });
+    await fit(page.getByRole('menu'));
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+  },
+  35_000,
+);

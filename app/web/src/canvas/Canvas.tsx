@@ -1,4 +1,7 @@
 import { useBackgroundDraft } from '../api/background';
+import { OverlapLayerPanel } from './OverlapLayerPanel';
+import { noPreview, overlapIndex, type OverlapPreview } from './overlapLayers';
+import { useStore } from 'zustand';
 import { LayerPanel } from './LayerPanel';
 import { PsdLayerPanel } from './psd/PsdLayerPanel';
 import { CanvasTiles } from './CanvasTiles';
@@ -11,7 +14,7 @@ import { useAgentView } from '../api/agentView';
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { useNotePreview } from './NoteFontField';
 import type { NoteMeasure, NoteMeasurements } from './noteLayout';
-import { MediaContext, MediaSession } from './media/session';
+import { MediaContext, MediaSession, tileMedia } from './media/session';
 import { MediaOverlay } from './media/MediaOverlay';
 import Konva from 'konva';
 import { Stage, Layer } from 'react-konva';
@@ -183,13 +186,87 @@ function useSurfaceDrawing(scene: Scene, size: Size, setOperating: (ids: string 
   });
   return { drawing, rendered, groups, ids, selection, selected, target, snap, movement, measureNote, setPreview };
 }
+function useCanvasOverlap(scene: Scene, media: MediaSession) {
+  const positions = useStore(media.state, (s) => s.positions);
+  const overlaps = useMemo(() => overlapIndex(scene.items, positions), [scene.items, positions]);
+  const [pin, setPin] = useState<string | null>(null);
+  const focus = useSpace((s) => s.selected);
+  const chosen = scene.items.find((t) => t.id === focus);
+  const cluster = chosen && tileMedia(chosen) === 'psd' ? undefined : overlaps.byId.get(pin ?? focus ?? '');
+  useEffect(() => {
+    if (pin && !overlaps.byId.has(pin)) setPin(null);
+  }, [pin, overlaps]);
+  const [local, setLocal] = useState<OverlapPreview>(noPreview);
+  const displayScene = useMemo(() => {
+    const solo = cluster?.layers.some((t) => t.id === local.solo) && local.solo;
+    if (!overlaps.upper.size && !local.opacity && !solo) return scene;
+    return {
+      ...scene,
+      items: scene.items.map((t) => {
+        const upper = overlaps.upper.has(t.id);
+        const hidden = solo && overlaps.byId.get(t.id) === cluster ? t.id !== solo : t.hidden;
+        const opacity = cluster && local.opacity?.id === t.id ? local.opacity.value : null;
+        return upper || hidden !== t.hidden || opacity !== null
+          ? { ...t, hidden, inOverlapUpper: upper, ...(opacity !== null && { data_json: { ...t.data_json, opacity } }) }
+          : t;
+      }),
+    };
+  }, [scene, overlaps, local, cluster]);
+  return { cluster, pin, setPin, local, setLocal, displayScene };
+}
+function CanvasLayers({
+  scene,
+  size,
+  selected,
+  tile,
+  drawing,
+  setPreview,
+  overlap,
+}: {
+  scene: Scene;
+  size: Size;
+  selected: string | null;
+  tile?: Tile;
+  drawing: Drawing;
+  setPreview: ComponentProps<typeof LayerPanel>['preview'];
+  overlap: ReturnType<typeof useCanvasOverlap>;
+}) {
+  const { cluster, pin, setPin, local, setLocal } = overlap;
+  if (cluster)
+    return (
+      <OverlapLayerPanel
+        workId={scene.work.id}
+        cluster={cluster}
+        size={size}
+        selected={selected}
+        pinned={!!pin}
+        pin={() => setPin(pin ? null : (selected ?? cluster.layers[0].id))}
+        preview={local}
+        setPreview={setLocal}
+      />
+    );
+  return (
+    <>
+      <LayerPanel
+        scene={scene}
+        t={tile}
+        layers={selected ? drawing.stacks.get(selected) : undefined}
+        size={size}
+        preview={setPreview}
+      />
+      <PsdLayerPanel workId={scene.work.id} selected={selected} tiles={scene.items} size={size} />
+    </>
+  );
+}
 function Surface({ scene }: { scene: Scene }) {
   const id = scene.work.id,
     surface = useSurface(id),
     { size, stage } = surface;
+  const [media] = useState(() => new MediaSession());
+  const overlap = useCanvasOverlap(scene, media);
   const [operating, setOperating] = useState<string | string[] | null>(null);
   const { drawing, rendered, groups, ids, selection, selected, target, snap, movement, measureNote, setPreview } =
-    useSurfaceDrawing(scene, size, setOperating);
+    useSurfaceDrawing(overlap.displayScene, size, setOperating);
   const tile = scene.items.find((t) => t.id === selected && t.kind !== 'group'),
     pen = usePenGesture(id, tile);
   usePresence(id, scene.items, operating, pen.drawingId, rendered.tiles, groups, size);
@@ -198,7 +275,6 @@ function Surface({ scene }: { scene: Scene }) {
     commentBinding = useInputs((s) => s.bindings.comment[0]);
   const fading = useSpace((s) => s.fading);
   const list = useThreadList();
-  const [media] = useState(() => new MediaSession());
   useEffect(() => (stage.current ? bindCanvasWheel(stage.current) : undefined), [stage]);
   const closeMedia = useCallback(() => media.closePage(), [media]);
   const pointer = useCanvasPointer(id, drawing.tiles, surface, list.show, closeMedia, drawing.groups);
@@ -263,14 +339,7 @@ function Surface({ scene }: { scene: Scene }) {
         </span>
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
-      <LayerPanel
-        scene={scene}
-        t={tile}
-        layers={selected ? drawing.stacks.get(selected) : undefined}
-        size={size}
-        preview={setPreview}
-      />
-      <PsdLayerPanel workId={id} selected={selected} tiles={rendered.tiles} size={size} />
+      <CanvasLayers {...{ scene, size, selected, tile, drawing, setPreview, overlap }} />
       <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />
     </MediaContext.Provider>
   );

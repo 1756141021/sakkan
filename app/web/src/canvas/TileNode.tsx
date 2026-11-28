@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Konva from 'konva';
 import { Group, Rect } from 'react-konva';
+import { cutout } from './overlapLayers';
 import { MediaPicture, RasterCard, tileBackdrop } from './media/MediaPicture';
 import { isRaster, mediaKey, tileMedia, useMediaSession } from './media/session';
 import { MediaControls, MediaFlash } from './media/MediaControls';
@@ -162,7 +163,9 @@ export const TileNode = memo(function TileNode({
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
   const opacity = opacityOf(t);
+  const transparent = cutout(t);
   const cached =
+    !transparent &&
     captureImage === undefined &&
     Math.max(t.w, t.h) * scale * devicePixelRatio <= 128 &&
     !selected &&
@@ -219,9 +222,14 @@ export const TileNode = memo(function TileNode({
       >
         <Rect
           ref={shape}
-          {...tileBackdrop(t, palette.placeholder, palette.shadow, noteColor || undefined)}
+          {...tileBackdrop(
+            t,
+            transparent ? 'transparent' : palette.placeholder,
+            palette.shadow,
+            noteColor || undefined,
+          )}
           // RasterCard already includes the shadow. Konva still paints it at opacity zero.
-          shadowEnabled={!cached}
+          shadowEnabled={!transparent && !cached}
           opacity={cached ? 0 : 1}
           onTransformStart={(e) => {
             if (inputDebugEnabled)

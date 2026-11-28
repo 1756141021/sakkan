@@ -1,0 +1,314 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { writePsdBuffer, type Layer, type PixelData } from 'ag-psd';
+import {
+  bounds,
+  titleOf,
+  initialPsdState,
+  psdMime,
+  versionSchema,
+  psdManifestSchema,
+  psdViewStateSchema,
+  visibleLayers,
+  type PsdLayerNode,
+  type PsdManifest,
+  type Item,
+  type RequestOf,
+} from '@sakkan/shared';
+import type { WorkHandle } from '../works/catalog.js';
+import { fail } from '../works/paths.js';
+import { archiveStamp, decode, getItem } from '../db/records.js';
+import { create, liveItem, writeVersion } from '../db/item-writes.js';
+import { editCanvas, type Step } from '../db/history.js';
+import { emptyRight } from '../db/copies.js';
+import { placeItem } from '../db/canvas.js';
+import { requireAvailable } from '../db/protection.js';
+import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { listLayers } from '../db/layer-records.js';
+import { renderLayers } from '../blobs/layer-image.js';
+import { composePng, psdAssetPath, psdDir, psdJob } from '../blobs/psd-composite.js';
+import { capabilities } from '../blobs/psd-parse.js';
+
+type Stack = RequestOf<'stackCanvasImages'>['body'];
+type Export = RequestOf<'exportCanvasStack'>['body'];
+const modes = new Set([
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color dodge',
+  'color burn',
+  'hard light',
+  'soft light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+]);
+const overBudget = () => fail(413, '組合的圖層像素超過上限，請縮小素材或減少圖層');
+function sources(h: WorkHandle, ids: string[]) {
+  return ids
+    .map((id) => {
+      const item = liveItem(h, id);
+      if (item.kind !== 'image' || !item.current_version_id || !(item.w > 0 && item.h > 0))
+        fail(400, '請選取有圖片的圖層');
+      const version = versionSchema.parse(
+        decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(item.current_version_id)!),
+      );
+      const doc =
+        version.mime === psdMime
+          ? h.db
+              .prepare('SELECT manifest_json,state_json,updated_at FROM psd_documents WHERE version_id=?')
+              .get(version.id)
+          : undefined;
+      const overlays = version.mime === psdMime ? [] : visibleLayers(listLayers(h, version.id));
+      return { item, box: bounds(item), version, doc, overlays };
+    })
+    .sort((a, b) => (a.item.z < b.item.z ? -1 : a.item.z > b.item.z ? 1 : a.item.id.localeCompare(b.item.id)));
+}
+type Source = ReturnType<typeof sources>[number];
+function layout(rows: Source[], mode: Export['bounds']) {
+  const base = rows[0],
+    boxes = rows.map((r) => r.box);
+  const x = Math.min(...boxes.map((r) => r.x)),
+    y = Math.min(...boxes.map((r) => r.y));
+  const union = {
+    x,
+    y,
+    w: Math.max(...boxes.map((r) => r.x + r.w)) - x,
+    h: Math.max(...boxes.map((r) => r.y + r.h)) - y,
+  };
+  const rect = mode === 'union' ? union : base.box;
+  const density = Math.min((base.version.width ?? base.item.w) / base.item.w, 4096 / rect.w, 4096 / rect.h);
+  if (!Number.isFinite(density) || density <= 0 || !Number.isFinite(rect.x + rect.w + rect.y + rect.h)) overBudget();
+  const px = (v: number) => Math.max(1, Math.round(v * density));
+  let total = px(rect.w) * px(rect.h);
+  for (const { item, box } of rows) {
+    const w = px(box.w),
+      h = px(box.h);
+    // In base mode a tiny visible corner can belong to a gigantic off-canvas material.
+    // Bound the *uncropped* transformation and cumulative writer allocation before decoding.
+    total += w * h;
+    if (
+      w > 30_000 ||
+      h > 30_000 ||
+      w * h > 32_000_000 ||
+      total > 48_000_000 ||
+      Math.abs(box.x - rect.x) * density > 2 ** 30 ||
+      Math.abs(box.y - rect.y) * density > 2 ** 30
+    )
+      overBudget();
+    if (!Number.isFinite(total)) overBudget();
+    if (px(item.w) > 30_000 || px(item.h) > 30_000) overBudget();
+  }
+  return { rect, union, density, px, width: px(rect.w), height: px(rect.h) };
+}
+async function imageSource(h: WorkHandle, { version, doc, overlays }: Source) {
+  if (doc) {
+    const m = psdManifestSchema.parse(JSON.parse(String(doc.manifest_json))),
+      s = psdViewStateSchema.parse(JSON.parse(String(doc.state_json)));
+    if (!s.useOriginalComposite || !version.poster_sha) return composePng(psdDir(h.dir, version.id), m, s);
+  }
+  const path = filePath(h, fileRecord(h, version.poster_sha ?? version.blob_sha));
+  return overlays.length ? renderLayers(h, path, overlays) : path;
+}
+const imageData = (data: Buffer, width: number, height: number): PixelData => ({
+  width,
+  height,
+  data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
+});
+async function transform(h: WorkHandle, dir: string, source: Source, size: ReturnType<typeof layout>, pack: boolean) {
+  const { item, box } = source;
+  // libvips may rotate before resizing in one pipeline. Materialize the EXIF-oriented,
+  // stretched layer first; its world rotation must always be the final operation.
+  const scaled = await sharp(await imageSource(h, source), { limitInputPixels: imagePixelLimit })
+    .autoOrient()
+    .resize(size.px(item.w), size.px(item.h), { fit: 'fill' })
+    .toColourspace('srgb')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const transformed =
+    item.rotation % 360
+      ? await sharp(scaled.data, { raw: scaled.info })
+          .rotate(item.rotation % 360, { background: '#00000000' })
+          .raw()
+          .toBuffer({ resolveWithObject: true })
+      : scaled;
+  const { width, height } = transformed.info,
+    left = Math.round((box.x - size.rect.x) * size.density),
+    top = Math.round((box.y - size.rect.y) * size.density);
+  const bbox = { left, top, right: left + width, bottom: top + height },
+    name = `${item.id}.png`;
+  await sharp(transformed.data, { raw: transformed.info }).png().toFile(psdAssetPath(dir, name));
+  const mode = String(item.data_json.blend_mode ?? 'normal').replaceAll('-', ' ');
+  const node: PsdLayerNode = {
+    id: item.id,
+    kind: 'pixel',
+    name: titleOf(item),
+    visible: !item.hidden,
+    opacity: typeof item.data_json.opacity === 'number' ? Math.max(0, Math.min(1, item.data_json.opacity)) : 1,
+    fillOpacity: 1,
+    clipping: false,
+    transparencyShapesLayer: true,
+    blendClippedElements: true,
+    blendMode: modes.has(mode) ? mode : 'normal',
+    bbox,
+    assets: { original: name, proxy: name, thumbnail: name },
+  };
+  const layer: Layer | undefined = pack
+    ? {
+        ...bbox,
+        name: node.name,
+        hidden: item.hidden,
+        opacity: node.opacity,
+        blendMode: node.blendMode as Layer['blendMode'],
+        imageData: imageData(transformed.data, width, height),
+      }
+    : undefined;
+  return { node, layer };
+}
+async function render(h: WorkHandle, body: Export, pack: boolean) {
+  return psdJob(async () => {
+    const rows = sources(h, body.item_ids),
+      size = layout(rows, body.bounds);
+    const dir = await mkdtemp(join(h.dir, '.stack-'));
+    try {
+      const layers: PsdLayerNode[] = [],
+        children: Layer[] = [];
+      for (const source of rows) {
+        if (!pack && source.item.hidden) continue;
+        const { node, layer } = await transform(h, dir, source, size, pack);
+        layers.push(node);
+        if (layer) children.push(layer);
+      }
+      const { width, height } = size;
+      const m: PsdManifest = {
+        schemaVersion: 1,
+        isPsb: false,
+        sourceSoftwareHint: 'Sakkan',
+        width,
+        height,
+        colorMode: 'RGB',
+        bitsPerChannel: 8,
+        workingColorSpace: 'sRGB',
+        hasCompositePreview: false,
+        layers,
+        layerComps: [],
+        capabilitiesReport: capabilities(layers),
+      };
+      const png = await composePng(dir, m, initialPsdState(m));
+      if (!pack) return { bytes: png, rows, size };
+      const pixels = await sharp(png).ensureAlpha().raw().toBuffer();
+      const bytes = writePsdBuffer(
+        {
+          width,
+          height,
+          children,
+          imageData: imageData(pixels, width, height),
+          imageResources: {
+            versionInfo: { hasRealMergedData: true, writerName: 'Sakkan', readerName: 'Photoshop', fileVersion: 1 },
+          },
+        },
+        { compress: true, noBackground: true },
+      );
+      return { bytes, rows, size };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+function archiveSource(s: Step, item: Item, stamp: string) {
+  // Include attached annotations, and record every row in the same history step.
+  const descendants = s.h.db
+    .prepare(
+      `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT i.id FROM items i JOIN tree ON i.parent_id=tree.id WHERE i.archived_at IS NULL) SELECT id FROM tree`,
+    )
+    .all(item.id);
+  for (const r of descendants) {
+    const t = getItem(s.h.db, s.h.id, String(r.id));
+    requireAvailable(s.h, s.actor, t);
+    s.write(t, { archived_at: stamp });
+  }
+}
+export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thumbnails) {
+  h.pending++;
+  try {
+    const pack = body.mode === 'psd';
+    // stagePsd itself queues a psdJob: release the render slot before entering the native import pipeline.
+    const { bytes, size, rows } = await render(h, body, pack),
+      base = rows[0].item;
+    const input = pack ? { filename: 'stack.psd', stream: Readable.from([bytes]) } : bytes;
+    return await withStagedFile(h, input, { kind: 'upload', original: pack ? 'stack.psd' : 'stack.png' }, (publish) => {
+      const current = sources(h, body.item_ids);
+      if (
+        rows.some(
+          (r, i) =>
+            r.item.id !== current[i].item.id ||
+            r.item.rev !== current[i].item.rev ||
+            r.doc?.updated_at !== current[i].doc?.updated_at ||
+            JSON.stringify(r.overlays) !== JSON.stringify(current[i].overlays),
+        )
+      )
+        fail(409, '組合中的圖層已更新，請重試');
+      const { file, meta } = publish(),
+        rect = size.rect,
+        title = body.title ?? `${titleOf(base)} · ${pack ? 'PSD 圖層' : '合併圖層'}`;
+      const placed = body.replace
+        ? editCanvas(h, 'user', 'edit', (s) => {
+            const stamp = archiveStamp(h.db);
+            const item = create(s, {
+              kind: 'image',
+              ...rect,
+              z: base.z,
+              parent_id: base.parent_id,
+              data_json: { name: title },
+            });
+            const version = writeVersion(
+              s,
+              item,
+              {
+                blob_sha: file.sha,
+                mime: file.mime,
+                width: file.width,
+                height: file.height,
+                media_json: meta.media_json,
+                parent_version_id: null,
+                source_tool: null,
+                gen_meta_json: null,
+              },
+              true,
+            );
+            for (const r of rows) archiveSource(s, r.item, stamp);
+            s.description = { kind: 'compose', item, version: version.num };
+            return { item: { ...item, current_version_id: version.id }, version };
+          })
+        : placeItem(h, 'user', file, {
+            title,
+            w: rect.w,
+            design: { width: rect.w, height: rect.h },
+            x: emptyRight(h, { ...rect, rotation: 0 }, { ...size.union, rotation: 0 }),
+            y: rect.y,
+            media_json: meta.media_json,
+          });
+      thumbs.enqueue(h, placed.version.poster_sha ? fileRecord(h, placed.version.poster_sha) : file);
+      return { ...placed, archived_ids: body.replace ? rows.map((r) => r.item.id) : [] };
+    });
+  } finally {
+    h.pending--;
+  }
+}
+export async function exportCanvasStack(h: WorkHandle, body: Export) {
+  h.pending++;
+  try {
+    return (await render(h, body, false)).bytes;
+  } finally {
+    h.pending--;
+  }
+}
