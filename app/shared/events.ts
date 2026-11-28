@@ -4,6 +4,7 @@ import { imageLayerSchema, itemSchema, versionSchema } from './schemas/item.js';
 import { messageSchema, messageStatus, threadSummarySchema } from './schemas/discussion.js';
 import { agentSchema, sessionSchema, workSchema, workSummarySchema } from './schemas/work.js';
 import { permissionRequestSchema } from './schemas/permission.js';
+import { threadProgressSchema } from './schemas/progress.js';
 
 import { historyStepSchema } from './schemas/history.js';
 export const agentStatusSchema = z.strictObject({
@@ -30,6 +31,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('layer.archived', imageLayerSchema),
   event('layer.restored', imageLayerSchema),
   event('thread.updated', threadSummarySchema),
+  event('thread.progress', threadProgressSchema),
   event('message.created', messageSchema),
   event('message.status', z.strictObject({ id, status: messageStatus })),
   event('session.updated', sessionSchema),

@@ -11,7 +11,7 @@ import { arrangeGroup, groupItems, moveItems, ungroup } from '../db/layout.js';
 import { listLayers } from '../db/layer-records.js';
 import { changeLayer, composeLayers } from '../db/layers.js';
 import { undoRedo, listHistory } from '../db/history.js';
-import { currentStatuses, putPresence, presenceConnection, markSeen } from '../db/runtime.js';
+import { currentProgresses, currentStatuses, putPresence, presenceConnection, markSeen } from '../db/runtime.js';
 import { getSettings, saveSettings } from '../works/settings.js';
 import { cover, filePath, fileRecord, putFile, setPoster, Thumbnails } from '../blobs/store.js';
 import { mediaUpload } from './media-upload.js';
@@ -206,7 +206,10 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
     const events = after === undefined ? [] : replay(h, after);
     const stream = streamEvents(reply);
     const send = (event: (typeof events)[number]) =>
-      stream.send(rest.events.response.parse(event), event.type === 'agent.status' ? undefined : event.seq);
+      stream.send(
+        rest.events.response.parse(event),
+        event.type === 'agent.status' || event.type === 'thread.progress' ? undefined : event.seq,
+      );
     h.listeners.add(send);
     presenceConnection(h);
     stream.onClose(() => {
@@ -215,6 +218,8 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
       h.touched = Date.now();
     });
     for (const event of events) send(event);
-    for (const payload of currentStatuses(h)) send({ type: 'agent.status', seq: latest(h), payload });
+    const seq = latest(h);
+    for (const payload of currentStatuses(h)) send({ type: 'agent.status', seq, payload });
+    for (const payload of currentProgresses(h)) send({ type: 'thread.progress', seq, payload });
   });
 }

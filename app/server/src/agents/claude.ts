@@ -16,6 +16,7 @@ import {
   MCP_SERVER_NAME,
   type ModelCatalog,
   type ModelChoice,
+  type SlashCommand,
 } from '@sakkan/shared';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
@@ -31,6 +32,7 @@ import {
 
 import { terminalCommand, terminalOption, claudeOccupied } from '../platform/terminal.js';
 import { claudePermission } from './claude-permission.js';
+import { displayToolValue, permissionDisplayText } from './permission-display.js';
 import { changeModel, ModelRollbackFailure, modelRequest } from './model-control.js';
 import { claudeTranscriptPosition, transcriptTail } from './claude-transcript.js';
 
@@ -147,6 +149,30 @@ async function personalSettings(cwd: string, path: string, model: string | null)
     await probe.close();
   }
 }
+const localCommands = new Set(
+  'theme vim statusline terminal-setup login logout exit quit clear doctor config permissions mcp model cost memory'.split(
+    ' ',
+  ),
+);
+async function claudeCommands(stream: Query) {
+  const commands = new Map<string, SlashCommand>();
+  try {
+    for (const row of await modelRequest(stream.supportedCommands())) {
+      const name = typeof row?.name === 'string' ? row.name.trim().replace(/^\//, '') : '';
+      if (!name || /[\s/]/.test(name) || localCommands.has(name) || (commands.has(name) && !row.builtin)) continue;
+      commands.set(name, {
+        name,
+        description: typeof row.description === 'string' ? row.description : '',
+        kind: row.builtin || name === 'compact' ? 'builtin' : 'custom',
+        ...(typeof row.argumentHint === 'string' && row.argumentHint && { hint: row.argumentHint }),
+      });
+    }
+  } catch {
+    // Older SDKs/CLIs do not implement command discovery.
+    return { commands: [] };
+  }
+  return { commands: [...commands.values()] };
+}
 function managedClaudeModels(stream: Query, ctx: AgentContext, initial: ModelChoice, path: string) {
   let active = initial;
   let flaggedEffort = !!initial.effort;
@@ -167,6 +193,7 @@ function managedClaudeModels(stream: Query, ctx: AgentContext, initial: ModelCho
     return claudeEffort(current.effort)!;
   };
   return {
+    listCommands: () => claudeCommands(stream),
     async listModels(): Promise<ModelCatalog | undefined> {
       // supportedModels() holds the original initialization result.
       await modelRequest(stream.initializationResult());
@@ -228,6 +255,7 @@ async function forkClaude(ctx: AgentContext) {
 function workerOptions(ctx: AgentContext, rememberTranscript: (file: string) => void): Options {
   const choice = ctx.modelChoice ?? defaultModelChoice;
   return {
+    includePartialMessages: true,
     ...(ctx.nativeSessionId ? { resume: ctx.nativeSessionId } : {}),
     hooks: {
       SessionStart: [
@@ -247,6 +275,67 @@ function workerOptions(ctx: AgentContext, rememberTranscript: (file: string) => 
     canUseTool: claudePermission(ctx.ask),
   };
 }
+const toolTitles = new Map(
+  Object.entries({
+    Bash: '執行指令',
+    PowerShell: '執行指令',
+    Write: '寫入檔案',
+    Read: '讀取檔案',
+    Edit: '修改檔案',
+    MultiEdit: '修改檔案',
+    NotebookEdit: '修改檔案',
+    WebFetch: '讀取網頁',
+    WebSearch: '搜尋網路',
+  }),
+);
+function friendlyToolTitle(name: string) {
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  return mcp
+    ? mcp[1] === MCP_SERVER_NAME
+      ? `使用畫布工具 ${mcp[2]}`
+      : `使用 ${mcp[1]} 的 ${mcp[2]}`
+    : (toolTitles.get(name) ?? `使用 ${name}`);
+}
+type ToolSummary = { title: string; detail?: string };
+function claudeProgress(
+  event: SDKMessage,
+  tools: Map<string, ToolSummary>,
+  emit: NonNullable<AgentContext['onProgress']>,
+) {
+  const running = (id: string, name: string, input?: unknown) => {
+    const summary: ToolSummary = { title: permissionDisplayText(friendlyToolTitle(name)) };
+    if (input && typeof input === 'object') {
+      const fields = input as Record<string, unknown>;
+      const first = ['file_path', 'command', 'path', 'url', 'query', 'item_id']
+        .map((key) => fields[key])
+        .find((v): v is string => typeof v === 'string' && !!v);
+      const detail = first ?? displayToolValue(input);
+      if (detail && detail !== '{}') summary.detail = permissionDisplayText(detail).slice(0, 300);
+    }
+    tools.set(id, summary);
+    emit({ type: 'step', id, ...summary, status: 'running' });
+  };
+  if (event.type === 'stream_event') {
+    const frame = event.event;
+    if (frame.type === 'content_block_delta') {
+      if (frame.delta.type === 'thinking_delta' && frame.delta.thinking)
+        emit({ type: 'thinking', delta: frame.delta.thinking });
+      if (frame.delta.type === 'text_delta' && frame.delta.text) emit({ type: 'text', delta: frame.delta.text });
+    } else if (frame.type === 'content_block_start' && frame.content_block.type === 'tool_use') {
+      running(frame.content_block.id, frame.content_block.name);
+    }
+  } else if (event.type === 'assistant' && Array.isArray(event.message.content)) {
+    for (const block of event.message.content)
+      if (block.type === 'tool_use') running(block.id, block.name, block.input);
+  } else if (event.type === 'user' && Array.isArray(event.message.content)) {
+    for (const block of event.message.content) {
+      if (block.type !== 'tool_result') continue;
+      const prior = tools.get(block.tool_use_id);
+      if (prior) emit({ type: 'step', id: block.tool_use_id, ...prior, status: block.is_error ? 'error' : 'done' });
+      tools.delete(block.tool_use_id);
+    }
+  }
+}
 type ClaudeResult = Extract<SDKMessage, { type: 'result' }>;
 function turnResult(event: ClaudeResult): AgentResult {
   if (event.subtype === 'success' && !event.is_error) return { ok: true, text: event.result };
@@ -265,7 +354,7 @@ async function openWorker(ctx: AgentContext, path: string) {
   });
   const { stream, input, close } = claudeTransport(ctx.cwd, path, options, ctx.debugLabel ?? 'claude-code');
   let id = ctx.nativeSessionId;
-  let turn: { uuid: string; finish(r: AgentResult): void } | undefined;
+  let turn: { uuid: string; tools: Map<string, ToolSummary>; finish(r: AgentResult): void } | undefined;
   let stopped = false;
   const checkpoint = async (id: string) => {
     if (!ctx.onNativePosition) return;
@@ -288,6 +377,8 @@ async function openWorker(ctx: AgentContext, path: string) {
           event.uuid
         )
           lastMessage = event.uuid;
+        if (turn && ctx.onProgress && (!id || event.session_id === id))
+          claudeProgress(event, turn.tools, ctx.onProgress);
         if (turn && event.type === 'result' && matches(event, turn.uuid)) {
           if (id) await checkpoint(id);
           turn.finish(turnResult(event));
@@ -336,7 +427,7 @@ async function openWorker(ctx: AgentContext, path: string) {
       const uuid = randomUUID();
       const message = userMessage(prompt, uuid, id ?? '');
       return new Promise((resolve) => {
-        turn = { uuid, finish: resolve };
+        turn = { uuid, tools: new Map(), finish: resolve };
         input.push(message);
       });
     },
@@ -374,6 +465,7 @@ async function openClaude(ctx: AgentContext, path: string): Promise<AgentProcess
       return worker.nativeSessionId;
     },
     listModels: () => worker.listModels(),
+    listCommands: () => worker.listCommands(),
     async applyModel(choice) {
       try {
         await worker.applyModel(choice);
@@ -421,6 +513,14 @@ export function claudeAdapter(
           terminalOption('--effort', ref.effort, q),
         os,
       ),
+    async listCommands({ cwd }) {
+      const { stream, close } = claudeTransport(cwd, executable(), { persistSession: false }, 'claude-code commands');
+      try {
+        return await claudeCommands(stream);
+      } finally {
+        await close();
+      }
+    },
     async listModels({ cwd }) {
       const { stream, close } = claudeTransport(cwd, executable(), { persistSession: false }, 'claude-code models');
       try {

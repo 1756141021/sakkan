@@ -30,6 +30,10 @@ export async function turnInput(
     thread,
     messages: [{ message, selections }],
   } = threadDetail(h, threadId, messageId);
+  const trimmed = message.text.trimStart();
+  // The terminal bridge uses the leading JSON paragraph for pi batch receipts.
+  const isSlashCommand = sakkanPlaces && trimmed.startsWith('/');
+  if (isSlashCommand && !selections.length) return { text: trimmed, isSlashCommand, rawText: trimmed, images: [] };
   const position = commentPosition(h, messageAnchor(h, thread, message.id));
   const images: AgentInput['images'] = [];
   const context = [];
@@ -50,8 +54,14 @@ export async function turnInput(
       media: selectionMedia(h, selection),
     });
   }
-  return {
-    text: `${JSON.stringify({ work: h.work.title, thread_id: threadId, message_id: messageId, position, ...(sakkanPlaces && { place_here: placeHere }), selections: context })}\n\n${message.text}`,
-    images,
-  };
+  const contextJson = JSON.stringify({
+    work: h.work.title,
+    thread_id: threadId,
+    message_id: messageId,
+    position,
+    ...(sakkanPlaces && { place_here: placeHere }),
+    selections: context,
+  });
+  if (isSlashCommand) return { text: `${trimmed}\n\n${contextJson}`, isSlashCommand, rawText: trimmed, images };
+  return { text: `${contextJson}\n\n${message.text}`, rawText: message.text, images };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BUILTIN_AGENT_KINDS } from '../constants.js';
+import { commandCatalogSchema } from '../schemas/commands.js';
 import { modelCatalogSchema, modelChoiceSchema } from '../schemas/models.js';
 import { agentSchema, sessionSchema } from '../schemas/work.js';
 import { emptyRequest, endpoint, idRequest } from './base.js';
@@ -79,6 +80,13 @@ export const agentEndpoints = {
   createAgent: endpoint('POST', agentsPath, idRequest.extend({ body: createBody }), agentSchema),
   patchAgent: endpoint('PATCH', agentPath, agentRequest.extend({ body: patchBody }), agentSchema),
   getAgentModels: endpoint('GET', `${agentPath}/models`, agentRequest, modelCatalogSchema),
+  getAgentCommands: endpoint('GET', `${agentPath}/commands`, agentRequest, commandCatalogSchema),
+  sessionInfo: endpoint(
+    'GET',
+    `${sessionPath}/info`,
+    sessionRequest,
+    z.strictObject({ text: z.string().min(1), native_session_id: z.string().min(1), cwd: z.string().min(1) }),
+  ),
   patchSessionModel: endpoint(
     'PATCH',
     `${sessionPath}/model`,

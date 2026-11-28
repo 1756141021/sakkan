@@ -258,7 +258,7 @@ export function events(id: string, initial: number, receive: (event: CanvasEvent
       const handle = (message: MessageEvent<string>) => {
         try {
           const event = eventSchema.parse(JSON.parse(message.data));
-          if (event.type === 'agent.status') return receive(event);
+          if (event.type === 'agent.status' || event.type === 'thread.progress') return receive(event);
           if (event.seq <= seq && event.type !== 'snapshot.reset') return;
           seq = event.seq;
           receive(event);

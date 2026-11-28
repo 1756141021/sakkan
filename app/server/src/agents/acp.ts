@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   ClientApp,
@@ -19,7 +20,14 @@ import {
   type SessionNotification,
   type StopReason,
 } from '@agentclientprotocol/sdk/unstable';
-import { AGENT_INFO, MCP_SERVER_NAME, type AskRequest, type ModelCatalog, type ModelChoice } from '@sakkan/shared';
+import {
+  AGENT_INFO,
+  MCP_SERVER_NAME,
+  type AskRequest,
+  type ModelCatalog,
+  type ModelChoice,
+  type SlashCommand,
+} from '@sakkan/shared';
 import { redactPermissionText } from '../db/permissions-ask.js';
 import { currentDebugLog, debugLog } from '../debug-log.js';
 import { agentCommand } from '../platform/agent-command.js';
@@ -38,7 +46,7 @@ import { displayToolValue, permissionDisplayText } from './permission-display.js
 
 export type AcpConfig = { kind: AgentAdapter['kind']; command: string; args: readonly string[] };
 type Command = ReturnType<typeof agentCommand>;
-type Context = Pick<AgentContext, 'cwd' | 'debugLabel' | 'ask' | 'onExit'>;
+type Context = Pick<AgentContext, 'cwd' | 'debugLabel' | 'ask' | 'onExit' | 'onProgress'>;
 type Capabilities = AgentCapabilities & { sessionCapabilities?: { load?: object } };
 const stopText: Record<Exclude<StopReason, 'end_turn'>, string> = {
   cancelled: '已中斷這一輪',
@@ -104,6 +112,9 @@ class AcpProcess {
   private readonly connection: ClientConnection;
   private readonly model: AcpModels;
   private readonly lifecycle = new AbortController();
+  private commands: SlashCommand[] = [];
+  // session/new and session/fork may deliver notifications before the response names the new session.
+  private earlyCommands = new Map<string, SlashCommand[]>();
   private capabilities?: Capabilities;
   private turn?: { chunks: string[]; signal: AbortController; interrupted: boolean; tools: Map<string, ToolSummary> };
   private closing?: Promise<void>;
@@ -244,6 +255,8 @@ class AcpProcess {
     if (this.managed?.forkPending && id === this.managed.nativeSessionId)
       throw new AgentFailure(`${this.name} 沒有建立獨立的分岔對話`);
     this.nativeSessionId = id;
+    this.commands = this.earlyCommands.get(id) ?? [];
+    this.earlyCommands.clear();
     this.provisional = true;
     this.model.update(state, fresh);
   }
@@ -255,15 +268,42 @@ class AcpProcess {
     if (this.position) this.managed?.onNativePosition?.(this.nativeSessionId, this.position);
   }
   private update({ sessionId, update }: SessionNotification) {
+    if (update.sessionUpdate === 'available_commands_update') {
+      if (this.nativeSessionId && sessionId !== this.nativeSessionId) return;
+      const catalog = new Map<string, SlashCommand>();
+      for (const row of update.availableCommands) {
+        const name = typeof row?.name === 'string' ? row.name.trim().replace(/^\//, '') : '';
+        if (name && !/[\s/]/.test(name))
+          catalog.set(name, {
+            name,
+            description: typeof row.description === 'string' ? row.description : '',
+            kind: 'custom',
+            ...(typeof row.input?.hint === 'string' && row.input.hint && { hint: row.input.hint }),
+          });
+      }
+      const commands = [...catalog.values()];
+      if (this.nativeSessionId) this.commands = commands;
+      else this.earlyCommands.set(sessionId, commands);
+      return;
+    }
     if (sessionId !== this.nativeSessionId) return;
-    if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
+    if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
       this.turn?.chunks.push(update.content.text);
-    if (
-      this.turn &&
-      !this.turn.interrupted &&
-      (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
-    )
-      rememberTool(this.turn.tools, update, update.sessionUpdate === 'tool_call');
+      if (this.turn && !this.turn.interrupted) this.ctx.onProgress?.({ type: 'text', delta: update.content.text });
+    } else if (this.turn && !this.turn.interrupted) {
+      if (update.sessionUpdate === 'agent_thought_chunk' && update.content.type === 'text') {
+        this.ctx.onProgress?.({ type: 'thinking', delta: update.content.text });
+      } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+        const summary = rememberTool(this.turn.tools, update, update.sessionUpdate === 'tool_call');
+        this.ctx.onProgress?.({
+          type: 'step',
+          id: update.toolCallId,
+          title: summary.title || '執行工具',
+          detail: summary.detail,
+          status: update.status === 'completed' ? 'done' : update.status === 'failed' ? 'error' : 'running',
+        });
+      }
+    }
     if (update.sessionUpdate === 'config_option_update') this.model.update(update);
     if (update.sessionUpdate === 'cursor_update' && update.capabilities !== undefined) {
       if (update.capabilities?.fork) this.position = update.cursorId;
@@ -299,6 +339,9 @@ class AcpProcess {
   }
   get canCloseSession() {
     return !!this.capabilities?.sessionCapabilities?.close;
+  }
+  async listCommands() {
+    return { commands: [...this.commands] };
   }
   async listModels() {
     if (!this.managed) return this.model.probeCatalog();
@@ -422,6 +465,19 @@ export function acpAdapter(config: AcpConfig, locate: (command: string) => Comma
       }
     },
     listModels: probeModels,
+    async listCommands({ cwd }) {
+      const proc = start({ cwd, ask: async () => null, onExit() {} });
+      try {
+        await proc.initialize();
+        if (!proc.canCloseSession) return { commands: [] };
+        await proc.openSession();
+        // Command discovery is a separate notification, not part of session/new's reply.
+        await delay(100);
+        return await proc.listCommands();
+      } finally {
+        await proc.close();
+      }
+    },
     terminalCommand() {
       throw new AgentFailure(`${name} 還不能交給終端`);
     },

@@ -10,6 +10,9 @@ import { ModelPicker } from './ModelPicker';
 import { SelectionMark } from './SelectionMark';
 import { MessageText } from './MessageText';
 import { Handoff } from './Handoff';
+import { CopySession } from './CopySession';
+import { useThreadProgress } from './progress';
+import { ThreadProgress } from './ThreadProgress';
 import { ThreadFrame } from './ThreadFrame';
 import { ThreadStatus } from './ThreadStatus';
 import { PermissionResult } from './PermissionResult';
@@ -54,11 +57,16 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
   const loaded = useThread(t),
     detail = loaded?.thread.work_id === t.work_id && loaded.thread.id === t.id ? loaded : undefined,
     reply = useReplies((s) => s[replyKey(t)]);
+  const progress = useThreadProgress(t.id);
   const list = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [detail, t.state]);
-  const session = scene.sessions.find((s) => s.id === t.session_id);
+  useLayoutEffect(() => {
+    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [progress]);
+  const session = scene.sessions?.find((s) => s.id === t.session_id);
   let n = 0;
   const timeline = detail
     ? [
@@ -98,21 +106,37 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
             <span>
               {agent.name} · {session?.title}
             </span>
-            <Handoff
-              kind={agent.kind}
-              work={t.work_id}
-              session={t.session_id}
-              busy={
-                session?.writer_mode === 'managed' || (session?.writer_mode === 'attached' && t.state === 'working')
-              }
-            />
+            {agent.kind !== 'external' && (
+              <div className="thread-header-actions">
+                <CopySession
+                  kind={agent.kind}
+                  work={t.work_id}
+                  session={t.session_id}
+                  hasNative={!!session?.native_session_id}
+                />
+                <Handoff
+                  kind={agent.kind}
+                  work={t.work_id}
+                  session={t.session_id}
+                  busy={
+                    session?.writer_mode === 'managed' || (session?.writer_mode === 'attached' && t.state === 'working')
+                  }
+                />
+              </div>
+            )}
           </>
         }
       >
         {session?.writer_mode === 'attached' && (
           <div className="terminal-notice">正在終端使用中，畫布的留言會在它回完下一句時交給它</div>
         )}
-        <div className="thread-messages" ref={list}>
+        <div
+          className="thread-messages"
+          ref={list}
+          onScroll={({ currentTarget: el }) => {
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+          }}
+        >
           {timeline.map((row) =>
             'permission' in row ? (
               <PermissionResult key={row.permission.id} request={row.permission} />
@@ -135,7 +159,10 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
               </article>
             ),
           )}
-          <ThreadStatus state={t.state} working_since={t.working_since} />
+          {progress && <ThreadProgress progress={progress} agent={agent} />}
+          {(!progress?.active || t.state !== 'working') && (
+            <ThreadStatus state={t.state} working_since={t.working_since} />
+          )}
         </div>
         <div className="thread-reply">
           <div className="thread-reply-model">
@@ -154,6 +181,11 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
             onSend={() => sendReply(t)}
             disabledReason={reply?.busy ? '回覆正在送出' : undefined}
             placeholder="回覆…"
+            slashContext={
+              session?.writer_mode === 'attached'
+                ? undefined
+                : { workId: t.work_id, agentId: agent.id, agentKind: agent.kind, agentName: agent.name }
+            }
           />
         </div>
       </ThreadFrame>

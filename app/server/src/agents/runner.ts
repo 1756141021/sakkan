@@ -5,6 +5,7 @@ import {
   defaultModelChoice,
   type Actor,
   type BuiltinAgentKind,
+  type CommandCatalog,
   type ModelCatalog,
   type ModelChoice,
   type Session,
@@ -25,6 +26,8 @@ import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentContext, type AgentProcess } from './adapter.js';
 import { fail } from '../works/paths.js';
 import { ModelCache } from './model-cache.js';
+import { CommandCache } from './command-cache.js';
+import { ProgressTracker } from './progress.js';
 import { ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
 import { turnInput } from './input.js';
 import { hasRecoveryNotice, unfinishedPrefix, unfinishedTurnPrefix } from './interrupted-notice.js';
@@ -79,6 +82,8 @@ class SessionRunner {
   private generation = 0;
   private applied?: ModelChoice;
   private discovering?: Promise<ModelCatalog | undefined>;
+  private discoveringCommands?: Promise<CommandCatalog | undefined>;
+  private progress?: ProgressTracker;
   private timer?: NodeJS.Timeout;
   private closing?: Promise<void>;
   private stopped = false;
@@ -129,11 +134,18 @@ class SessionRunner {
     } while (this.again && !this.stopped);
   }
   discovery() {
-    if (this.running || !this.process?.listModels) return;
+    if (this.running || this.discoveringCommands || !this.process?.listModels) return;
     this.discovering ??= this.process.listModels().finally(() => {
       this.discovering = undefined;
     });
     return this.discovering;
+  }
+  commandDiscovery() {
+    if (this.running || this.discovering || !this.process?.listCommands) return;
+    this.discoveringCommands ??= this.process.listCommands().finally(() => {
+      this.discoveringCommands = undefined;
+    });
+    return this.discoveringCommands;
   }
   private async prepareProcess(
     ctx: Omit<AgentContext, 'nativeSessionId' | 'onExit'>,
@@ -155,6 +167,10 @@ class SessionRunner {
         nativeSessionId: getSession(this.h, this.sessionId).native_session_id,
         ...nativeSessionOptions(this.h, this.sessionId),
         modelChoice: settings,
+        // A reused process reports to the current turn; a retired one must never report to its replacement.
+        onProgress: (update) => {
+          if (!exited && this.generation === generation) this.progress?.apply(update);
+        },
         onExit: () => {
           if (this.generation !== generation) return;
           exited = true;
@@ -221,6 +237,9 @@ class SessionRunner {
       this.h.pending--;
       this.running = false;
       try {
+        const progress = this.progress;
+        this.progress = undefined;
+        progress?.finish(succeeded);
         this.permissions?.close();
         this.permissions = undefined;
         if (claimed) this.busy(false);
@@ -233,6 +252,7 @@ class SessionRunner {
   }
   private async runClaim(actor: Actor, session: Session, thread: string, id: string, subject: string) {
     const agentId = session.agent_id;
+    this.progress = new ProgressTracker(this.h, { thread_id: thread, session_id: session.id, agent_id: agentId });
     let modelWarning: string | undefined;
     const note = () => {
       if (!modelWarning) return;
@@ -244,6 +264,7 @@ class SessionRunner {
       const input = await turnInput(this.h, thread, id);
       await this.closing;
       await this.discovering?.catch(() => undefined);
+      await this.discoveringCommands?.catch(() => undefined);
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
       if (this.process) this.permissions = new PermissionWait(this.h, this.sessionId, subject);
       const proc = await this.prepareProcess(
@@ -272,8 +293,9 @@ class SessionRunner {
       const autoReply = !hasMessageAnswer(this.h, id);
       note();
       if (autoReply) {
-        if (!result.text.trim()) throw new AgentFailure('agent 沒有回傳文字');
-        agentReply(this.h, actor, thread, result.text, { answers: [id] });
+        const text = input.isSlashCommand && !result.text.trim() ? '已完成指令。' : result.text;
+        if (!text.trim()) throw new AgentFailure('agent 沒有回傳文字');
+        agentReply(this.h, actor, thread, text, { answers: [id] });
       }
       finishManagedTurn(this.h, actor, this.sessionId, id, 'resolved');
     } finally {
@@ -315,6 +337,7 @@ class SessionRunner {
 }
 export class AgentRunner {
   private modelCache = new ModelCache();
+  private commandCache = new CommandCache();
   private sessions = new Map<string, SessionRunner>();
   private working = new Map<string, number>();
   private stopped = false;
@@ -365,17 +388,30 @@ export class AgentRunner {
   models(h: WorkHandle, agentId: string) {
     const agent = getAgent(h, agentId);
     if (agent.kind === 'external') fail(409, '模型由 agent 自己決定');
-    return this.modelCache.get(h, agentId, this.registry[agent.kind], async () => {
-      for (const row of h.db
-        .prepare('SELECT id FROM sessions WHERE agent_id=? AND (agent_dir IS NULL OR agent_dir=?)')
-        .all(agentId, h.agentDir)) {
-        const catalog = await this.sessions
-          .get(`${h.id}:${String(row.id)}`)
-          ?.discovery()
-          ?.catch(() => undefined);
-        if (catalog) return catalog;
-      }
-    });
+    return this.modelCache.get(h, agentId, this.registry[agent.kind], () =>
+      this.idleCatalog(h, agentId, (r) => r.discovery()),
+    );
+  }
+  commands(h: WorkHandle, agentId: string) {
+    const agent = getAgent(h, agentId);
+    if (agent.kind === 'external') fail(409, '這個 agent 不提供指令清單');
+    return this.commandCache.get(h, agentId, this.registry[agent.kind], () =>
+      this.idleCatalog(h, agentId, (r) => r.commandDiscovery()),
+    );
+  }
+  private async idleCatalog<T>(
+    h: WorkHandle,
+    agentId: string,
+    discover: (runner: SessionRunner) => Promise<T | undefined> | undefined,
+  ) {
+    for (const row of h.db
+      .prepare('SELECT id FROM sessions WHERE agent_id=? AND (agent_dir IS NULL OR agent_dir=?)')
+      .all(agentId, h.agentDir)) {
+      const runner = this.sessions.get(`${h.id}:${String(row.id)}`);
+      if (!runner) continue;
+      const catalog = await discover(runner)?.catch(() => undefined);
+      if (catalog) return catalog;
+    }
   }
   private status(h: WorkHandle, agent: string, working: boolean) {
     const key = `${h.id}:${agent}`;

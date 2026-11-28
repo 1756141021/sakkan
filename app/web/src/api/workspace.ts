@@ -5,6 +5,7 @@ import { ApiError } from './apiError';
 import { flushBackground } from './background';
 import { commentEvent, invalidateOpenThread } from './commentEvents';
 import { switchCommentWork } from '../comments/state';
+import { applyProgress } from '../comments/progress';
 import { createViewSaver, createWorkNavigation, saveCoverSafely } from './workNavigation';
 import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
@@ -310,6 +311,7 @@ function receive(id: string, order: number, e: CanvasEvent, replayed = false) {
   let scene = get().scene;
   if (!scene || !isCurrent(id, order)) return;
   if (e.type === 'agent.status') return run(lists);
+  if (e.type === 'thread.progress') return applyProgress(e.payload);
   if (e.type !== 'snapshot.reset' && !pendingReload?.resets && e.seq <= scene.seq) return;
   if (
     e.type === 'item.updated' &&

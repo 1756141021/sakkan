@@ -179,6 +179,13 @@ const examples: Examples = {
   ],
   handoff: [{ params: { ...params, session_id: f.id } }, byId, { command: 'pi' }, {}],
   getAgentModels: [byAgent, byId, { models: [{ id: 'p/id', name: 'Demo', efforts: [] }] }, {}],
+  getAgentCommands: [byAgent, byId, { commands: [{ name: 'compact', description: '', kind: 'builtin' }] }, {}],
+  sessionInfo: [
+    { params: { ...params, session_id: f.id } },
+    byId,
+    { text: '資訊', native_session_id: 's', cwd: '/a' },
+    {},
+  ],
   patchSessionModel: [
     { params: { ...params, session_id: f.id }, body: { model: 'p/id', effort: null } },
     { params: { ...params, session_id: f.id }, body: { model: '--flag', effort: null } },
@@ -223,6 +230,8 @@ it.each([
   ['listVersions', 'GET', 'items/:item_id/versions'],
   ['createVersion', 'POST', 'items/:item_id/versions'],
   ['createSession', 'POST', 'agents/:agent_id/sessions'],
+  ['getAgentCommands', 'GET', 'agents/:agent_id/commands'],
+  ['sessionInfo', 'GET', 'sessions/:session_id/info'],
   ['patchAgent', 'PATCH', 'agents/:agent_id'],
   ['getThread', 'GET', 'threads/:thread_id'],
   ['patchThread', 'PATCH', 'threads/:thread_id'],

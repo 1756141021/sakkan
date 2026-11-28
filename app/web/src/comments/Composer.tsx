@@ -56,6 +56,7 @@ export function Composer({ scene, drawing: artwork, view, size, t }: ComposerPro
   const anchor =
     draft?.frame ?? marks.at(-1)?.world_rect_json ?? (draft ? { ...draft.point, w: 0, h: 0 } : t ? bounds(t) : null);
   const media = useMediaSession();
+  const targetAgent = scene.agents?.find((agent) => agent.id === draft?.target.agentId);
   const send = () => sendDraft(marks, artwork, media);
   return (
     <>
@@ -130,6 +131,12 @@ export function Composer({ scene, drawing: artwork, view, size, t }: ComposerPro
                   )}
                   <CommentInput
                     focusKey={draft.point}
+                    slashContext={{
+                      workId: draft.workId,
+                      agentId: targetAgent?.id,
+                      agentKind: targetAgent?.kind,
+                      agentName: targetAgent?.name,
+                    }}
                     value={draft.text}
                     onChange={(text) => editDraft({ text })}
                     onSend={send}

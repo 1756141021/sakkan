@@ -3,6 +3,7 @@ import { recentSession } from '../api/discussion';
 import { create } from 'zustand';
 import type { RequestOf, ResponseOf, ModelChoice } from '@sakkan/shared';
 import { type Point, type Scene } from '../canvas/geometry';
+import { clearProgress } from './progress';
 import { defaultTarget, remainingText, type Mark, type Rect, type Target } from './model';
 
 type Draft = {
@@ -56,6 +57,7 @@ export function nextThreadSelection(cancel?: () => void) {
   return () => selected === threadSelection;
 }
 export function resetComments() {
+  clearProgress();
   nextThreadSelection();
   workDrafts.clear();
   useComments.setState(initial);
@@ -91,6 +93,7 @@ export function finishDraft(sent: Draft, text: string) {
   });
 }
 export function switchCommentWork(id: string) {
+  clearProgress();
   nextThreadSelection();
   const { draft, picking, sending } = useComments.getState();
   if (draft && !picking) workDrafts.set(draft.workId, { draft, sending });

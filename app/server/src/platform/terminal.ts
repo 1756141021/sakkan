@@ -11,6 +11,9 @@ function quote(value: string, windows: boolean) {
     return `([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value).toString('base64')}')))`;
   return `'${windows ? value.replaceAll("'", "''") : value.replaceAll("'", "'\\''")}'`;
 }
+export function quoteTerminalArg(value: string, os = process.platform) {
+  return quote(value, os === 'win32');
+}
 export function piSessionFlag(id: string) {
   return /^[\da-f-]{36}$/i.test(id) ? '--session-id' : '--session';
 }

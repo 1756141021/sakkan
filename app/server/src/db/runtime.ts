@@ -1,4 +1,13 @@
-import { agentStatusSchema, bounds, type RequestOf, type Actor, type Item, type ResponseOf } from '@sakkan/shared';
+import {
+  agentStatusSchema,
+  threadProgressSchema,
+  bounds,
+  type ThreadProgress,
+  type RequestOf,
+  type Actor,
+  type Item,
+  type ResponseOf,
+} from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { mutation, latest } from './events.js';
 import { getItem, update } from './records.js';
@@ -95,3 +104,15 @@ export function setStatus(h: WorkHandle, actor: Actor, state: Status['state'], t
 export const currentStatuses = (h: WorkHandle) =>
   h.agents().map(({ id }) => statuses.get(h)?.get(id) ?? { agent_id: id, state: 'idle' as const });
 export const agentBusy = (h: WorkHandle) => !!statuses.get(h)?.size;
+
+const progresses = new WeakMap<WorkHandle, Map<string, ThreadProgress>>();
+export function setProgress(h: WorkHandle, progress: ThreadProgress) {
+  const snapshot = threadProgressSchema.parse(progress);
+  let map = progresses.get(h);
+  if (!map) progresses.set(h, (map = new Map()));
+  map.set(snapshot.thread_id, snapshot);
+  h.emit({ type: 'thread.progress', seq: latest(h), payload: snapshot });
+}
+export function currentProgresses(h: WorkHandle): ThreadProgress[] {
+  return [...(progresses.get(h)?.values() ?? [])];
+}

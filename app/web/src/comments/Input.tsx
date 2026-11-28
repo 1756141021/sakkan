@@ -3,6 +3,7 @@ import { run } from '../api/workspace';
 import { assignedKey } from '../input/match';
 import { traceKey, observeInput, type InputAction } from '../input/trace';
 import { ArrowUp } from 'lucide-react';
+import { SlashMenu, isCommandToken, type SlashContext, type SlashHandle } from './SlashMenu';
 export function CommentInput({
   value,
   onChange,
@@ -11,6 +12,7 @@ export function CommentInput({
   disabledReason,
   hint,
   focusKey,
+  slashContext,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -19,7 +21,9 @@ export function CommentInput({
   disabledReason?: string;
   hint?: string;
   focusKey?: unknown;
+  slashContext?: SlashContext;
 }) {
+  const slash = useRef<SlashHandle>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     ref.current?.focus({ preventScroll: true });
@@ -30,7 +34,7 @@ export function CommentInput({
     el.style.height = Math.min(140, el.scrollHeight) + 'px';
   }, [value]);
   return (
-    <>
+    <div className="comment-entry">
       <textarea
         ref={ref}
         className="comment-input"
@@ -41,7 +45,8 @@ export function CommentInput({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           const event = e.nativeEvent;
-          if (e.key !== 'Enter' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+          if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+          if (slash.current?.handleKey(e) || e.key !== 'Enter') return;
           const action = assignedKey(event, { fixed: true });
           if (action !== 'send' && action !== 'newline') return;
           const result = traceKey(action, event);
@@ -54,6 +59,16 @@ export function CommentInput({
           else run(async () => observeInput(onSend, result));
         }}
       />
+      {slashContext?.agentId && slashContext.agentKind !== 'external' && isCommandToken(value) && (
+        <SlashMenu
+          key={`${slashContext.workId}:${slashContext.agentId}`}
+          ref={slash}
+          value={value}
+          input={ref}
+          context={slashContext}
+          onChange={onChange}
+        />
+      )}
       <div className="comment-footer">
         <small>{hint}</small>
         <button
@@ -65,6 +80,6 @@ export function CommentInput({
           <ArrowUp size={17} />
         </button>
       </div>
-    </>
+    </div>
   );
 }

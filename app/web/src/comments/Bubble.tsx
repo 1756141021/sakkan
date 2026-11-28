@@ -11,6 +11,7 @@ import { useBubbleDrag } from './useBubbleDrag';
 import { type Size } from './model';
 import { Avatar } from './AgentMenu';
 import { useComments, viewThread } from './state';
+import { useThreadProgress } from './progress';
 import { CollapseButton } from './CollapseButton';
 import { useDelayedHover } from './useDelayedHover';
 
@@ -69,6 +70,7 @@ export function Bubble({
   const button = useRef<HTMLButtonElement>(null),
     [dimensions, setDimensions] = useState({ w: 38, h: 38 });
   const opened = useComments((s) => s.threadId === t.id);
+  const progress = useThreadProgress(t.id);
   const permissions = useMemo(
     () =>
       (scene.permissions ?? [])
@@ -113,9 +115,22 @@ export function Bubble({
           <BubbleFaces
             thread={t}
             agent={agent}
-            attached={scene.sessions.some((s) => s.id === t.session_id && s.writer_mode === 'attached')}
+            attached={!!scene.sessions?.some((s) => s.id === t.session_id && s.writer_mode === 'attached')}
           />
         </button>
+        {t.state === 'working' && !opened && progress?.active && progress.summary && (
+          <button
+            type="button"
+            className="bubble-progress-pill"
+            style={{ left: dimensions.w + 8, top: -dimensions.h / 2 }}
+            title={progress.summary}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={toggle}
+          >
+            <span className="dot-spin" aria-hidden="true" />
+            <span>{progress.summary}</span>
+          </button>
+        )}
         {hovered && !dragging && <CollapseButton thread={t} height={dimensions.h} />}
       </div>
       {permissions.length > 0 && bubbleVisible && (
@@ -124,7 +139,7 @@ export function Bubble({
           workId={t.work_id}
           agent={agent.kind}
           agentName={agent.name}
-          sessionTitle={scene.sessions.find((s) => s.id === t.session_id)?.title ?? ''}
+          sessionTitle={scene.sessions?.find((s) => s.id === t.session_id)?.title ?? ''}
           bubble={bubble}
           threadOpen={opened}
           size={size}

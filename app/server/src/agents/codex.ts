@@ -1,4 +1,4 @@
-import { defaultModelChoice, MCP_SERVER_NAME, type ModelChoice } from '@sakkan/shared';
+import { defaultModelChoice, MCP_SERVER_NAME, type ModelChoice, type SlashCommand } from '@sakkan/shared';
 import { agentCommand } from '../platform/agent-command.js';
 import { startChild } from '../platform/agent-process.js';
 import {
@@ -12,20 +12,71 @@ import {
 import { codexModels } from './codex-models.js';
 import { codexPermission } from './codex-permission.js';
 import { CodexRpc, codexError, type Params, type RpcId, type TurnError } from './codex-rpc.js';
+import { modelRequest } from './model-control.js';
+import { displayToolValue, permissionDisplayText } from './permission-display.js';
 
-type Item = { id: string; type: string; text?: string; command?: string; changes?: { path: string }[] };
+type Item = {
+  id: string;
+  type: string;
+  status?: string;
+  text?: string;
+  command?: string;
+  changes?: { path: string }[];
+  tool?: string;
+  arguments?: unknown;
+  query?: string;
+  review?: string;
+};
 type WireTurn = { id: string; status: string; items?: Item[]; error?: TurnError | null };
 type ThreadResponse = { thread: { id: string; turns?: WireTurn[] }; model: string; reasoningEffort: string | null };
 type ActiveTurn = {
-  started: Promise<string>;
+  started: Promise<string | undefined>;
+  compactStarted?: (id: string) => void;
+  command?: string;
+  review?: string;
   finish(result: AgentResult): void;
   signal: AbortController;
   messages: Map<string, string>;
-  details: Map<string, string>;
+  tools: Map<string, ToolSummary>;
   error?: AgentFailure;
 };
 type Command = ReturnType<typeof agentCommand>;
 const tokenEnv = 'SAKKAN_MCP_TOKEN';
+const builtins: SlashCommand[] = [
+  { name: 'compact', description: '壓縮目前對話的上下文', kind: 'builtin' },
+  { name: 'review', description: '審查目前工作區改動', kind: 'builtin' },
+  { name: 'rollback', description: '回退上一輪對話', kind: 'builtin' },
+];
+const toolTitles = new Map(
+  Object.entries({
+    commandExecution: '執行指令',
+    fileChange: '修改檔案',
+    mcpToolCall: '呼叫工具',
+    dynamicToolCall: '呼叫工具',
+    webSearch: '搜尋網路',
+    imageView: '查看圖片',
+    imageGeneration: '產生圖片',
+    contextCompaction: '壓縮對話',
+    enteredReviewMode: '開始審查',
+    exitedReviewMode: '完成審查',
+    plan: '規劃步驟',
+  }),
+);
+type ToolSummary = { title: string; detail?: string };
+function toolSummary(item: Item, prior?: ToolSummary): ToolSummary {
+  const title = item.tool ? `呼叫工具 ${item.tool}` : (prior?.title ?? toolTitles.get(item.type) ?? '執行工具');
+  const detail =
+    item.command ||
+    item.changes?.map((c) => c.path).join('\n') ||
+    item.query ||
+    (item.arguments != null && displayToolValue(item.arguments)) ||
+    prior?.detail;
+  return { title, detail };
+}
+function turnId(turn: WireTurn | undefined) {
+  if (!turn?.id) throw new AgentFailure('Codex 沒有回傳這一輪的 ID');
+  return turn.id;
+}
 
 class CodexProcess {
   private rpc: CodexRpc;
@@ -33,6 +84,7 @@ class CodexProcess {
   private previous = defaultModelChoice;
   private resumed = false;
   private active?: ActiveTurn;
+  private skillNames?: Set<string>;
   private questions = new Map<RpcId, AbortController>();
   private closing?: Promise<void>;
   nativeSessionId: string | null = null;
@@ -89,6 +141,28 @@ class CodexProcess {
       if (source && position) ctx.onNativePosition?.(id, position);
     }
   }
+  async listCommands() {
+    const catalog = new Map(builtins.map((command) => [command.name, command]));
+    try {
+      const { data } = await this.rpc.request<Params>('skills/list', { cwds: [this.cwd] });
+      for (const group of Array.isArray(data) ? data : []) {
+        for (const skill of Array.isArray(group?.skills) ? group.skills : []) {
+          const name = typeof skill?.name === 'string' ? skill.name.trim().replace(/^\//, '') : '';
+          if (!name || /[\s/]/.test(name) || catalog.has(name) || skill.enabled === false) continue;
+          catalog.set(name, {
+            name,
+            description: typeof skill.description === 'string' ? skill.description : '',
+            kind: 'skill',
+          });
+        }
+      }
+    } catch {
+      // Older app-servers may not implement skills/list. The native commands still work.
+    }
+    const commands = [...catalog.values()];
+    this.skillNames = new Set(commands.filter((c) => c.kind === 'skill').map((c) => c.name));
+    return { commands };
+  }
   async listModels() {
     return (await codexModels(this.rpc, this.cwd)).catalog;
   }
@@ -116,40 +190,72 @@ class CodexProcess {
       return;
     }
     const turn = this.active;
+    if (!turn) return;
+    const wire = params.turn as WireTurn | undefined;
+    // thread/compact/start may acknowledge with {}. Its turn id is announced separately.
+    if (turn.compactStarted && method === 'turn/started' && wire?.id) turn.compactStarted(wire.id);
     if (
-      !turn ||
-      !['turn/completed', 'error', 'item/started', 'item/completed', 'item/agentMessage/delta'].includes(method)
+      ![
+        'turn/completed',
+        'error',
+        'item/started',
+        'item/completed',
+        'item/agentMessage/delta',
+        'item/reasoning/summaryTextDelta',
+        'item/reasoning/textDelta',
+      ].includes(method)
     )
       return;
     // The child can emit notifications in the same stdout chunk as the start reply
     // (or even before it). Match the acknowledged id, never a previous turn's replay.
     void turn.started
       .then((id) => {
-        const wire = params.turn as WireTurn | undefined;
-        if (this.active !== turn || id !== (wire?.id ?? params.turnId)) return;
-        if (method === 'turn/completed' && wire) this.complete(turn, wire);
+        if (!id || this.active !== turn || id !== (wire?.id ?? params.turnId)) return;
+        if (method === 'turn/completed' && wire) return this.complete(turn, wire);
         if (method === 'error' && !params.willRetry) turn.error = codexError(params.error as TurnError);
-        if (
-          method === 'item/agentMessage/delta' &&
-          typeof params.itemId === 'string' &&
-          typeof params.delta === 'string'
-        )
-          turn.messages.set(params.itemId, (turn.messages.get(params.itemId) ?? '') + params.delta);
-        const item = params.item as Item | undefined;
-        if (method === 'item/started' && item) {
-          const detail = item.type === 'fileChange' ? item.changes?.map((c) => c.path).join('\n') : item.command;
-          if (detail) turn.details.set(item.id, detail);
+        const emit = turn.signal.signal.aborted ? undefined : this.ctx?.onProgress;
+        if (typeof params.delta === 'string') {
+          if (method === 'item/agentMessage/delta' && typeof params.itemId === 'string') {
+            turn.messages.set(params.itemId, (turn.messages.get(params.itemId) ?? '') + params.delta);
+            emit?.({ type: 'text', delta: params.delta });
+          } else if (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') {
+            emit?.({ type: 'thinking', delta: params.delta });
+          }
         }
-        if (method === 'item/completed' && item?.type === 'agentMessage') turn.messages.set(item.id, item.text ?? '');
+        const item = params.item as Item | undefined;
+        if ((method === 'item/started' || method === 'item/completed') && item?.id)
+          this.item(turn, item, method === 'item/completed', emit);
       })
       .catch(() => turn.finish({ ok: false, text: '', error: 'Codex 回傳了無效的一輪資料' }));
   }
+  private item(turn: ActiveTurn, item: Item, completed: boolean, emit: AgentContext['onProgress']) {
+    if (item.type === 'agentMessage') {
+      if (completed) turn.messages.set(item.id, item.text ?? '');
+      return;
+    }
+    if (item.type === 'userMessage' || item.type === 'reasoning') return;
+    if (completed && item.type === 'exitedReviewMode' && item.review) turn.review = item.review;
+    const summary = toolSummary(item, turn.tools.get(item.id));
+    if (completed) turn.tools.delete(item.id);
+    else turn.tools.set(item.id, summary);
+    emit?.({
+      type: 'step',
+      id: item.id,
+      title: permissionDisplayText(summary.title),
+      ...(summary.detail && { detail: permissionDisplayText(summary.detail).slice(0, 300) }),
+      status: !completed ? 'running' : item.status === 'failed' ? 'error' : 'done',
+    });
+  }
   private complete(turn: ActiveTurn, wire: WireTurn) {
-    for (const item of wire.items ?? []) if (item.type === 'agentMessage') turn.messages.set(item.id, item.text ?? '');
-    const text = [...turn.messages.values()].join('\n');
+    for (const item of wire.items ?? []) {
+      if (item.type === 'agentMessage') turn.messages.set(item.id, item.text ?? '');
+      if (item.type === 'exitedReviewMode' && item.review) turn.review = item.review;
+    }
+    const text = (turn.command === 'review' && turn.review) || [...turn.messages.values()].join('\n');
     const interrupted = turn.signal.signal.aborted || wire.status === 'interrupted';
     this.ctx?.onNativePosition?.(this.nativeSessionId!, wire.id);
-    if (!interrupted && wire.status === 'completed') turn.finish({ ok: true, text });
+    if (!interrupted && wire.status === 'completed')
+      turn.finish({ ok: true, text: turn.command === 'compact' ? '已完成對話壓縮。' : text });
     else {
       const error = interrupted
         ? 'Codex 已中斷這一輪'
@@ -166,7 +272,7 @@ class CodexProcess {
     try {
       const turnId = await turn?.started.catch(() => undefined);
       const signal = turn ? AbortSignal.any([scope.signal, turn.signal.signal]) : AbortSignal.abort();
-      return await codexPermission(method, params, turn?.details.get(String(params.itemId)), async (request) => {
+      return await codexPermission(method, params, turn?.tools.get(String(params.itemId))?.detail, async (request) => {
         if (
           !turnId ||
           params.threadId !== this.nativeSessionId ||
@@ -182,37 +288,72 @@ class CodexProcess {
       this.questions.delete(id);
     }
   }
+  private async startPrompt(threadId: string, input: AgentInput, cmd: string | undefined, signal: AbortSignal) {
+    if (cmd && !this.skillNames) await this.listCommands();
+    const text = cmd && this.skillNames?.has(cmd) ? '$' + input.text.slice(1) : input.text;
+    const settings = await this.turnSettings();
+    if (signal.aborted) throw new AgentFailure('Codex 已中斷這一輪');
+    const r = await this.rpc.request<{ turn: WireTurn }>('turn/start', {
+      threadId,
+      input: [
+        { type: 'text', text, text_elements: [] },
+        ...input.images.map((i) => ({ type: 'image', url: `data:${i.mime};base64,${i.base64}` })),
+      ],
+      ...settings,
+    });
+    const id = turnId(r.turn);
+    this.previous = { model: settings.model ?? this.previous.model, effort: settings.effort ?? this.previous.effort };
+    this.previousChoice = !!(this.choice.model || this.choice.effort);
+    this.resumed = false;
+    return id;
+  }
   async run(input: AgentInput): Promise<AgentResult> {
     if (!this.nativeSessionId || this.active) throw new AgentFailure('Codex 無法開始這一輪');
     const threadId = this.nativeSessionId;
+    const raw = input.rawText ?? input.text;
+    const cmd = input.isSlashCommand ? /^\/([^/\s]+)(?=\s|$)/.exec(raw)?.[1] : undefined;
+    const signal = new AbortController();
     let finish!: (r: AgentResult) => void;
     const done = new Promise<AgentResult>((resolve) => {
       finish = resolve;
     });
-    const signal = new AbortController();
+    let compactStarted: ((id: string) => void) | undefined;
     const started = (async () => {
-      const settings = await this.turnSettings();
-      if (signal.signal.aborted) throw new AgentFailure('Codex 已中斷這一輪');
-      const r = await this.rpc.request<{ turn: WireTurn }>('turn/start', {
-        threadId,
-        input: [
-          { type: 'text', text: input.text, text_elements: [] },
-          ...input.images.map((i) => ({ type: 'image', url: `data:${i.mime};base64,${i.base64}` })),
-        ],
-        ...settings,
-      });
-      if (!r.turn?.id) throw new AgentFailure('Codex 沒有回傳這一輪的 ID');
-      this.previous = { model: settings.model ?? this.previous.model, effort: settings.effort ?? this.previous.effort };
-      this.previousChoice = !!(this.choice.model || this.choice.effort);
-      this.resumed = false;
-      return r.turn.id;
+      if (cmd === 'compact') {
+        const announced = new Promise<string>((resolve) => {
+          compactStarted = resolve;
+        });
+        const r = await this.rpc.request<{ turnId?: string; turn?: WireTurn }>('thread/compact/start', { threadId });
+        if (r.turn && ['completed', 'failed', 'interrupted'].includes(r.turn.status)) {
+          this.complete(this.active!, r.turn);
+          return undefined;
+        }
+        return r.turnId ?? r.turn?.id ?? (await modelRequest(announced, 'Codex 沒有回傳對話壓縮的輪次'));
+      }
+      if (cmd === 'rollback') {
+        const r = await this.rpc.request<ThreadResponse>('thread/rollback', { threadId, numTurns: 1 });
+        if (Array.isArray(r.thread?.turns)) this.ctx?.onNativePosition?.(threadId, r.thread.turns.at(-1)?.id ?? null);
+        finish({ ok: true, text: '已回退上一輪對話。' });
+        return undefined;
+      }
+      if (cmd === 'review') {
+        const rest = raw.slice('/review'.length).trim();
+        const target = rest ? { type: 'custom', instructions: rest } : { type: 'uncommittedChanges' };
+        const r = await this.rpc.request<{ turn: WireTurn }>('review/start', { threadId, target });
+        return turnId(r.turn);
+      }
+      return this.startPrompt(threadId, input, cmd, signal.signal);
     })();
-    this.active = { started, finish, signal, details: new Map(), messages: new Map() };
+    this.active = { started, finish, signal, command: cmd, compactStarted, tools: new Map(), messages: new Map() };
     try {
       await started;
       return await done;
     } catch (error) {
-      return { ok: false, text: '', error: publicError(error) };
+      return {
+        ok: false,
+        text: '',
+        error: cmd === 'review' ? `Codex 無法開始審查：${publicError(error)}` : publicError(error),
+      };
     } finally {
       signal.abort();
       this.active = undefined;
@@ -232,6 +373,15 @@ class CodexProcess {
 }
 
 export function codexAdapter(executable = () => agentCommand('codex')): AgentAdapter {
+  async function probe<T>(cwd: string, read: (proc: CodexProcess) => Promise<T>) {
+    const proc = new CodexProcess(executable(), cwd);
+    try {
+      await proc.initialize();
+      return await read(proc);
+    } finally {
+      await proc.close();
+    }
+  }
   return {
     kind: 'codex',
     idleMs: 60_000,
@@ -246,15 +396,8 @@ export function codexAdapter(executable = () => agentCommand('codex')): AgentAda
         throw error;
       }
     },
-    async listModels({ cwd }) {
-      const proc = new CodexProcess(executable(), cwd);
-      try {
-        await proc.initialize();
-        return await proc.listModels();
-      } finally {
-        await proc.close();
-      }
-    },
+    listModels: ({ cwd }) => probe(cwd, (proc) => proc.listModels()),
+    listCommands: ({ cwd }) => probe(cwd, (proc) => proc.listCommands()),
     terminalCommand() {
       throw new AgentFailure('Codex 還不能交給終端');
     },

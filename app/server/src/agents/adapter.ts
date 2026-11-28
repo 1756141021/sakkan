@@ -1,4 +1,9 @@
-import type { Agent, AskRequest, ModelChoice, ModelCatalog } from '@sakkan/shared';
+import type { Agent, AskRequest, CommandCatalog, ModelChoice, ModelCatalog } from '@sakkan/shared';
+
+export type ProgressUpdate =
+  | { type: 'thinking'; delta: string }
+  | { type: 'text'; delta: string }
+  | { type: 'step'; id: string; title: string; detail?: string; status: 'running' | 'done' | 'error' };
 
 type SessionRef = {
   cwd: string;
@@ -17,12 +22,18 @@ export type AgentContext = SessionRef & {
   defaultModel?(): Promise<ModelCatalog['current']>;
   mcp: { url: string; token: string };
   debugLabel?: string;
+  onProgress?(update: ProgressUpdate): void;
   onSessionId(id: string): void;
   onNativePosition?(id: string, position: string | null): void;
   ask(request: AskRequest): Promise<string | null>;
   onExit(): void;
 };
-export type AgentInput = { text: string; images: { mime: string; base64: string }[] };
+export type AgentInput = {
+  text: string;
+  rawText?: string;
+  isSlashCommand?: boolean;
+  images: { mime: string; base64: string }[];
+};
 export type AgentResult = { text: string; ok: boolean; error?: string };
 export interface AgentProcess {
   readonly nativeSessionId: string | null;
@@ -31,6 +42,7 @@ export interface AgentProcess {
   applyModel(choice: ModelChoice): Promise<AgentFailure | void>;
   // Discovery on an idle process must not report a session override as the agent default.
   listModels?(): Promise<ModelCatalog | undefined>;
+  listCommands?(): Promise<CommandCatalog | undefined>;
   run(input: AgentInput): Promise<AgentResult>;
   interrupt(): Promise<void>;
   close(): Promise<void>;
@@ -41,6 +53,7 @@ export interface AgentAdapter {
   open(ctx: AgentContext): Promise<AgentProcess>;
   prepareTerminalFork?(ctx: AgentContext): Promise<void>;
   listModels(ref: Pick<SessionRef, 'cwd'>): Promise<ModelCatalog>;
+  listCommands?(ref: Pick<SessionRef, 'cwd'>): Promise<CommandCatalog>;
   prepareTerminalCommand?(ref: TerminalRef, os?: NodeJS.Platform): Promise<string>;
   terminalCommand(ref: TerminalRef, os?: NodeJS.Platform): string;
   terminalOccupied(ref: TerminalRef): Promise<boolean>;

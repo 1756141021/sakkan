@@ -1,11 +1,21 @@
-import { HOST, API_PORT } from '@sakkan/shared';
+import { AGENT_INFO, HOST, API_PORT } from '@sakkan/shared';
+import { quoteTerminalArg } from '../platform/terminal.js';
 import { installedAgentDiscovery } from '../agents/installed.js';
 import { agentMcpPath } from '../mcp/route.js';
 import { externalPrompt } from '../mcp/instructions.js';
 import type { FastifyInstance } from 'fastify';
 import type { Catalog } from '../works/catalog.js';
 import { agentReply, replyActor, createMessage, retryMessage, patchThread, threadDetail } from '../db/discussion.js';
-import { pendingExternal, createAgent, createSession, patchAgent, patchSessionModel } from '../db/agents.js';
+import {
+  pendingExternal,
+  createAgent,
+  createSession,
+  getAgent,
+  getSession,
+  patchAgent,
+  patchSessionModel,
+  sessionDirectory,
+} from '../db/agents.js';
 import { fail } from '../works/paths.js';
 import type { AgentRunner } from '../agents/runner.js';
 import { register } from './register.js';
@@ -44,6 +54,25 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, token: st
     const h = works.get(params.id);
     if (!runner) fail(503, '伺服器沒啟用 agent');
     return runner.models(h, params.agent_id);
+  });
+  register(app, 'getAgentCommands', ({ params }) => {
+    const h = works.get(params.id);
+    if (!runner) fail(503, '伺服器沒啟用 agent');
+    return runner.commands(h, params.agent_id);
+  });
+  register(app, 'sessionInfo', ({ params }) => {
+    const h = works.get(params.id);
+    const session = getSession(h, params.session_id);
+    const agent = getAgent(h, session.agent_id);
+    if (agent.kind === 'external') fail(409, '外部 agent 沒有內建對話資訊');
+    const id = session.native_session_id;
+    if (!id) fail(409, '這段對話還沒開始，送出一則留言後才會有 Session ID');
+    if (/[\0\r\n]/.test(id)) fail(409, 'Session ID 含有無法用於終端指令的字元');
+    const cwd = sessionDirectory(h, session.id);
+    const resume = { 'claude-code': 'claude --resume', pi: 'pi --session', codex: 'codex resume', agy: 'agy --resume' };
+    const arg = /^[\w./:-]+$/.test(id) ? id : quoteTerminalArg(id);
+    const text = `作品：${h.work.title}（${AGENT_INFO[agent.kind].name}）\nSession ID：${id}\n工作目錄：${cwd}\n終端續聊：${resume[agent.kind]} ${arg}`;
+    return { text, native_session_id: id, cwd };
   });
   register(app, 'patchSessionModel', ({ params, body }) =>
     patchSessionModel(works.get(params.id), params.session_id, body),

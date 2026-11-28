@@ -2,7 +2,7 @@ import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { defaultModelChoice, type ModelCatalog, type ModelChoice } from '@sakkan/shared';
+import { defaultModelChoice, type ModelCatalog, type ModelChoice, type SlashCommand } from '@sakkan/shared';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
@@ -16,6 +16,7 @@ import {
 } from './adapter.js';
 import { mcpEnv } from './pi-extension.js';
 import { piPermission } from './pi-permission.js';
+import { displayToolValue, permissionDisplayText } from './permission-display.js';
 
 import { terminalCommand, terminalOption } from '../platform/terminal.js';
 import { changeModel, modelRequest, ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
@@ -64,6 +65,11 @@ type Wire = {
   data?: Record<string, unknown>;
   aborted?: boolean;
   method?: string;
+  assistantMessageEvent?: { type?: string; delta?: string };
+  toolCallId?: string;
+  toolName?: string;
+  args?: unknown;
+  isError?: boolean;
   statusKey?: string;
   statusText?: string;
   message?:
@@ -79,7 +85,11 @@ class PiRpcFailure extends AgentFailure {
 }
 class PiProcess {
   private pending = new Map<string, { resolve(data: Record<string, unknown>): void; reject(e: Error): void }>();
-  private turn?: { finish(r: AgentResult): void; result: AgentResult };
+  private turn?: {
+    finish(r: AgentResult): void;
+    result: AgentResult;
+    tools: Map<string, { title: string; detail?: string }>;
+  };
   private stopped?: Error;
   private dialogs = new AbortController();
   private dialogCount = 0;
@@ -91,7 +101,10 @@ class PiProcess {
   modelWarning?: AgentFailure;
   constructor(
     private child: ReturnType<typeof startChild>,
-    private ctx: Pick<AgentContext, 'nativeSessionId' | 'ask' | 'onExit' | 'onSessionId' | 'onNativePosition'>,
+    private ctx: Pick<
+      AgentContext,
+      'nativeSessionId' | 'ask' | 'onExit' | 'onSessionId' | 'onNativePosition' | 'onProgress'
+    >,
     private defaults?: Defaults,
     private forkCommand?: string,
   ) {
@@ -137,6 +150,7 @@ class PiProcess {
       void this.dialog(e);
     }
     if (!this.turn) return;
+    if (this.ctx.onProgress && !this.dialogs.signal.aborted) this.progress(e, this.ctx.onProgress);
     const msg = typeof e.message === 'string' ? undefined : e.message;
     if (e.type === 'message_end' && msg?.role === 'assistant') {
       this.turn.result =
@@ -153,6 +167,25 @@ class PiProcess {
     }
     if (e.type === 'agent_settled')
       this.turn.finish(e.aborted ? { ok: false, text: '', error: 'pi 已中止這一輪' } : this.turn.result);
+  }
+  private progress(e: Wire, emit: NonNullable<AgentContext['onProgress']>) {
+    if (e.type === 'message_update') {
+      const { type, delta } = e.assistantMessageEvent ?? {};
+      if (typeof delta === 'string' && delta && (type === 'thinking_delta' || type === 'text_delta'))
+        emit({ type: type === 'thinking_delta' ? 'thinking' : 'text', delta });
+    } else if (e.toolCallId && (e.type === 'tool_execution_start' || e.type === 'tool_execution_end')) {
+      const tools = this.turn!.tools;
+      const id = e.toolCallId;
+      const summary = tools.get(id) ?? { title: permissionDisplayText(e.toolName || '執行工具') };
+      if (e.type === 'tool_execution_start') {
+        if (e.args != null) summary.detail = permissionDisplayText(displayToolValue(e.args)).slice(0, 300);
+        tools.set(id, summary);
+        emit({ type: 'step', id, ...summary, status: 'running' });
+      } else {
+        tools.delete(id);
+        emit({ type: 'step', id, ...summary, status: e.isError ? 'error' : 'done' });
+      }
+    }
   }
   private async dialog(e: Wire) {
     const request = { ...e, message: typeof e.message === 'string' ? e.message : undefined };
@@ -184,6 +217,23 @@ class PiProcess {
   }
   async currentChoice() {
     return piChoice(await this.modelRpc('get_state'));
+  }
+  async listCommands() {
+    const { commands } = await this.modelRpc('get_commands');
+    const catalog = new Map<string, SlashCommand>();
+    for (const row of Array.isArray(commands) ? commands : []) {
+      const name = typeof row?.name === 'string' ? row.name.trim().replace(/^\//, '') : '';
+      if (!name || /[\s/]/.test(name) || name.startsWith('sakkan-fork-')) continue;
+      catalog.set(name, {
+        name,
+        description: typeof row.description === 'string' ? row.description : '',
+        kind: row.source === 'skill' ? 'skill' : row.source === 'extension' ? 'custom' : 'builtin',
+      });
+    }
+    // get_commands only lists extension commands, templates and skills. Compaction has a native RPC.
+    if (!catalog.has('compact'))
+      catalog.set('compact', { name: 'compact', description: '壓縮目前對話的上下文', kind: 'builtin' });
+    return { commands: [...catalog.values()] };
   }
   async listModels(): Promise<ModelCatalog> {
     const models = piModels(await this.modelRpc('get_available_models'));
@@ -320,9 +370,13 @@ class PiProcess {
     this.ctx.onSessionId(id);
     this.position = undefined; // Require a fresh observation from this turn.
     const settled = new Promise<AgentResult>((finish) => {
-      this.turn = { finish, result: { ok: true, text: '' } };
+      this.turn = { finish, result: { ok: true, text: '' }, tools: new Map() };
     });
     try {
+      if (input.isSlashCommand && input.text.trim() === '/compact') {
+        await this.request('compact');
+        return { ok: true, text: '已完成對話壓縮。' };
+      }
       const response = await this.request('prompt', {
         message: input.text,
         images: input.images.map((i) => ({ type: 'image', data: i.base64, mimeType: i.mime })),
@@ -409,6 +463,7 @@ export function piAdapter(
       return command({ ...ref, ...effective }, os);
     },
     listModels: ({ cwd }) => probe(cwd, undefined, (p) => p.listModels()),
+    listCommands: ({ cwd }) => probe(cwd, undefined, (p) => p.listCommands()),
     terminalOccupied: async (ref) => ref.heartbeat > Date.now() - 30000,
     kind: 'pi',
     idleMs: 0,
