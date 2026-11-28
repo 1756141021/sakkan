@@ -217,6 +217,7 @@ afterAll(async () => {
 it('renders same-seq SSE on a measured bubble and card; tracks manual, completed and restarted turns', async () => {
   await page.clock.install({ time: new Date(snapshot.started_at) });
   await mount();
+  await page.clock.pauseAt(new Date(snapshot.started_at));
   const before = await bubble().boundingBox();
   progress();
   const pill = page.getByRole('button', { name: snapshot.summary, exact: true });
