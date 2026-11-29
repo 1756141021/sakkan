@@ -173,10 +173,14 @@ async function pixel(x: number, y: number) {
       (el, { x, y }) => {
         const c = el as HTMLCanvasElement,
           r = c.getBoundingClientRect();
-        return [
-          ...c.getContext('2d')!.getImageData(((x - r.x) * c.width) / r.width, ((y - r.y) * c.height) / r.height, 1, 1)
-            .data,
-        ];
+        const sx = Math.min(c.width - 1, Math.max(0, Math.floor(((x - r.x) * c.width) / r.width))),
+          sy = Math.min(c.height - 1, Math.max(0, Math.floor(((y - r.y) * c.height) / r.height)));
+        const out = document.createElement('canvas');
+        out.width = 1;
+        out.height = 1;
+        const ctx = out.getContext('2d', { willReadFrequently: true })!;
+        ctx.drawImage(c, sx, sy, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
       },
       { x, y },
     );

@@ -1,4 +1,5 @@
-import { memo, useMemo, useRef, type ComponentProps, type ReactElement } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactElement } from 'react';
+import type Konva from 'konva';
 import { Group } from 'react-konva';
 import { intersection, type StrokeData } from '@sakkan/shared';
 import type { Drawing } from './pen/drawing';
@@ -84,6 +85,7 @@ function Tiles({
   };
   const dpr = devicePixelRatio;
   const rasterScale = 2 ** Math.ceil(Math.log2(view.scale * 4)) / 4;
+  const group = useRef<Konva.Group>(null);
   const previous = useRef(new Map<string, TileElement>());
   const elements = new Map<string, TileElement>();
   const children = [];
@@ -147,8 +149,12 @@ function Tiles({
     children.push(next.element);
   }
   previous.current = elements;
+  useLayoutEffect(() => {
+    // Clearing an emptied layer immediately avoids stale backings when headless rAF throttles.
+    if (!children.length) group.current?.getLayer()?.draw();
+  }, [children.length]);
   return (
-    <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
+    <Group ref={group} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
       {!sampling && <NoteLinks tiles={drawing.tiles} agents={drawing.agents} />}
       {children}
     </Group>
