@@ -237,6 +237,13 @@ const panel = () => page.getByRole('region', { name: 'PSD 圖層面板' }),
 const eye = (s: string) => btn(`${s}可見度`),
   pressed = (s: string) => eye(s).getAttribute('aria-pressed');
 async function selectAt(x = 120, y = 122) {
+  await page.waitForFunction(
+    (p) =>
+      !!(window as Window & { Konva?: typeof import('konva').default }).Konva?.stages[0]
+        ?.getIntersection(p)
+        ?.findAncestor('.tile', true),
+    { x: x + 35, y: y + 45 },
+  );
   await page.mouse.click(x + 35, y + 45);
   await panel().getByRole('treeitem').first().waitFor();
 }

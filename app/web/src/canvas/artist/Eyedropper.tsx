@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type Konva from 'konva';
 import { Pipette, Plus, X } from 'lucide-react';
 import { run, toast } from '../../api/workspace';
@@ -41,7 +41,9 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
     [busy, saving] = useState(false);
   const zoom = useUiScale(),
     loupe = useRef<HTMLCanvasElement>(null),
-    last = useRef<Point | null>(null);
+    last = useRef<Point | null>(null),
+    pointer = useRef<Point | null>(null),
+    readRef = useRef<(x: number, y: number) => string | null | undefined>(() => undefined);
   function read(clientX: number, clientY: number) {
     // Artwork is drawn to the first Konva layer. Guides and the CSS background are UI,
     // and should not turn a transparent pixel into a made-up RGB value.
@@ -73,17 +75,43 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
             .join('')
             .toUpperCase()
         : null;
-    set({ x: clientX, y: clientY, hex });
+    set((prev) =>
+      prev && prev.x === clientX && prev.y === clientY && prev.hex === hex ? prev : { x: clientX, y: clientY, hex },
+    );
     return hex;
   }
+  readRef.current = read;
+  useLayoutEffect(() => {
+    if (!active) {
+      pointer.current = null;
+      return;
+    }
+    // Entering sampling mode clears opaque tile backdrops on Konva's next draw; refresh any hovered sample then.
+    const layer = stage.current?.getLayers()[0];
+    const refresh = () => {
+      if (pointer.current) readRef.current(pointer.current.x, pointer.current.y);
+    };
+    layer?.on('draw.eyedropper', refresh);
+    const frame = requestAnimationFrame(refresh);
+    return () => {
+      cancelAnimationFrame(frame);
+      layer?.off('draw.eyedropper');
+    };
+  }, [active, stage]);
   return (
     <>
       {active && (
         <div
           className="artist-pointer eye-area"
           aria-label="吸色畫布"
-          onPointerMove={(e) => read(e.clientX, e.clientY)}
-          onPointerLeave={() => set(null)}
+          onPointerMove={(e) => {
+            pointer.current = { x: e.clientX, y: e.clientY };
+            read(e.clientX, e.clientY);
+          }}
+          onPointerLeave={() => {
+            pointer.current = null;
+            set(null);
+          }}
           onPointerDown={(e) => {
             if (e.button !== 0 || !e.isPrimary) return;
             const hex = read(e.clientX, e.clientY);

@@ -673,7 +673,12 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   await page.mouse.move(327, 250, { steps: 8 });
   await near(211, 250, [96, 144, 192, 255]).toBeLessThanOrEqual(3);
   await near(250, 250, [84, 90, 72, 128]).toBeLessThanOrEqual(3);
-  await page.mouse.up();
+  const settled = (id: string) =>
+    page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/items/${id}`));
+  const frames = () =>
+    page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await Promise.all([settled(u.id), page.mouse.up()]);
+  await frames();
   await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(222);
   const anchor = async (name: string) =>
     page.evaluate((name) => {
@@ -684,18 +689,22 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x + 15, corner.y + 8, { steps: 5 });
-  await page.mouse.up();
+  await Promise.all([settled(u.id), page.mouse.up()]);
+  await frames();
   await expect.poll(async () => (await items()).find((t) => t.id === u.id)!.w).toBeGreaterThan(155);
   const rot = await anchor('rotater');
   await page.mouse.move(rot.x, rot.y);
   await page.mouse.down();
   await page.mouse.move(rot.x + 30, rot.y + 20, { steps: 6 });
-  await page.mouse.up();
+  await Promise.all([settled(u.id), page.mouse.up()]);
+  await frames();
   await expect.poll(async () => Math.abs((await items()).find((t) => t.id === u.id)!.rotation)).toBeGreaterThan(10);
   await near(295, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
-  await eye(base).click();
+  await Promise.all([settled(b.id), eye(base).click()]);
+  await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
   await near(250, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
-  await eye(base).click();
+  await Promise.all([settled(b.id), eye(base).click()]);
+  await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('true');
   await menu(upper, '釋放剪裁遮色片');
   await expect.poll(() => row(upper).locator('.psd-clip-arrow').count()).toBe(0);
 }, 60_000);
