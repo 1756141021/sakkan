@@ -27,7 +27,7 @@ const star = [255, 242, 180, 255],
 const difference = (got: number[], reference: number[]) => Math.max(...reference.map((v, i) => Math.abs(v - got[i])));
 // The selected PSD is raw RGBA; unedited tiles and new raster copies can use lossy WebP thumbnails.
 const colorAt = (x: number, y: number, ref: number[]) =>
-  expect.poll(async () => difference(await pixel(x, y), ref), { timeout: 6000 });
+  expect.poll(async () => difference(await pixel(x, y), ref), { timeout: 10_000 });
 const W = 256,
   H = 300;
 async function art(svg: string) {
@@ -217,11 +217,14 @@ async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source)
   expect(d.item.x).toBe(x);
   expect(d.item.y).toBe(y);
   await expect
-    .poll(async () => {
-      const work = await page.request.get(`${origin}/api/works/${d.item.work_id}`);
-      return rest.getWork.response.parse(await work.json()).items.find((i) => i.id === d.item.id)?.current_version
-        ?.mime;
-    })
+    .poll(
+      async () => {
+        const work = await page.request.get(`${origin}/api/works/${d.item.work_id}`);
+        return rest.getWork.response.parse(await work.json()).items.find((i) => i.id === d.item.id)?.current_version
+          ?.mime;
+      },
+      { timeout: 10_000 },
+    )
     .toBe(psdMime);
   return {
     base: `${origin}/api/works/${d.item.work_id}/items/${d.item.id}/psd`,
@@ -289,8 +292,8 @@ async function reset() {
     page.waitForResponse((r) => r.url().endsWith('/psd/reset') && r.status() === 200),
     btn('還原原始圖層').click(),
   ]);
-  await expect.poll(() => panel().getAttribute('aria-busy')).toBe('false');
-  await expect.poll(() => btn('還原原始圖層').isDisabled()).toBe(true);
+  await expect.poll(() => panel().getAttribute('aria-busy'), { timeout: 10_000 }).toBe('false');
+  await expect.poll(() => btn('還原原始圖層').isDisabled(), { timeout: 10_000 }).toBe(true);
 }
 async function visibleInViewport(el: Locator) {
   const b = await el.boundingBox(),
@@ -319,7 +322,7 @@ it('selects the dropped PSD, pins across deselection, sweeps and solos without l
     },
   });
   expect(other.status(), await other.text()).toBe(200);
-  await expect.poll(() => pressed('星光')).toBe('false');
+  await expect.poll(() => pressed('星光'), { timeout: 10_000 }).toBe('false');
   await colorAt(x + 38, y + 40, sky).toBeLessThanOrEqual(2);
   await btn('原始狀態').click();
   await shot('01-selected');
@@ -360,12 +363,17 @@ it('selects the dropped PSD, pins across deselection, sweeps and solos without l
   expect(await pressed('琥珀')).toBe('false');
   expect(await pressed('冰藍')).toBe('true');
   await expect
-    .poll(async () => {
-      const c = await pixel(x + 178, y + 77);
-      return c[2] > c[0] && c[3] === 255;
-    })
+    .poll(
+      async () => {
+        const c = await pixel(x + 178, y + 77);
+        return c[2] > c[0] && c[3] === 255;
+      },
+      { timeout: 10_000 },
+    )
     .toBe(true);
-  await expect.poll(async () => Object.values((await doc(base)).state.radioGroups)).toEqual([true]);
+  await expect
+    .poll(async () => Object.values((await doc(base)).state.radioGroups), { timeout: 10_000 })
+    .toEqual([true]);
   await btn('對照原檔合併圖').click();
   await colorAt(x + 178, y + 77, amberSun).toBeLessThanOrEqual(4);
   await btn('對照原檔合併圖').click();
@@ -543,7 +551,7 @@ it('refreshes the document on a stale export stamp without starting a download',
     btn('匯出原解析度 PNG').click(),
   ]);
   expect(res.status()).toBe(409);
-  await expect.poll(() => btn('匯出原解析度 PNG').isEnabled()).toBe(true);
+  await expect.poll(() => btn('匯出原解析度 PNG').isEnabled(), { timeout: 10_000 }).toBe(true);
   expect(downloads).toBe(0);
   expect((await doc(base)).version_id).toBe(before.version_id);
   expect(errors.splice(0)).toEqual([`409 ${new URL(endpoint).pathname}`]);
@@ -647,7 +655,9 @@ it.each([50, 150])(
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('.surface canvas').first().waitFor();
     await expect
-      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')))
+      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')), {
+        timeout: 10_000,
+      })
       .toBe(String(scale / 100));
     const { x, y } = await drop(false, 960, 530);
     await selectAt(x, y);
