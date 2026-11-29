@@ -10,7 +10,7 @@ import { test } from './fixture.js';
 import { conversation, png } from './discussion-fixture.js';
 import { connect, json, firstText, imageBytes } from './mcp-fixture.js';
 
-test('SDK discovers all 19 tools; only bearer auth is accepted and unknown targets return 404', async ({ f }) => {
+test('SDK discovers all 23 tools; only bearer auth is accepted and unknown targets return 404', async ({ f }) => {
   const { id, agent } = await conversation(f);
   const { client, url, post } = await connect(f, id, agent.id);
   expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
@@ -19,10 +19,13 @@ test('SDK discovers all 19 tools; only bearer auth is accepted and unknown targe
     'add_version',
     'archive_item',
     'arrange',
+    'create_compare_card',
     'duplicate_item',
+    'edit_psd',
     'get_feedback',
     'get_item',
     'group_items',
+    'inspect_psd',
     'list_canvas',
     'place_item',
     'reply',
@@ -30,6 +33,7 @@ test('SDK discovers all 19 tools; only bearer auth is accepted and unknown targe
     'sakkan_info',
     'set_layer',
     'set_status',
+    'stack_canvas_images',
     'ungroup',
     'update_item',
     'view_image',

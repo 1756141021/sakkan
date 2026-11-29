@@ -231,7 +231,11 @@
   background: var(--hover);
 }
 .psd-row[aria-selected='true'] {
-  background: var(--hover-strong);
+  background: var(--accent-fill);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.psd-row[aria-selected='true']:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .psd-indent {
   align-self: stretch;

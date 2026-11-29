@@ -1,6 +1,5 @@
 import type { InputBinding } from '@sakkan/shared';
 import {
-  actionIds,
   actionPlace,
   actions,
   isComment,
@@ -11,7 +10,7 @@ import {
   type MouseBinding,
   type Platform,
 } from './actions';
-import { resolveBindings, useInputs, type Bindings } from './store';
+import { matchOrder, resolveBindings, useInputs, type Bindings } from './store';
 
 export type KeyEvent = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'> &
   Partial<Pick<KeyboardEvent, 'target' | 'defaultPrevented' | 'isComposing'>>;
@@ -70,7 +69,7 @@ function lookup<T extends InputBinding>(
 ): { id: ActionId; binding: T } | null {
   const bindings = bindingsOf(options);
   const platform = options.platform ?? platformOf();
-  for (const id of actionIds) {
+  for (const id of matchOrder(bindings)) {
     if (Boolean(actions[id].fixed) !== Boolean(options.fixed)) continue;
     const scope = actionPlace(id, event.type === 'mouse' ? event.gesture : event.type);
     if (place && scope !== 'any' && scope !== place) continue;

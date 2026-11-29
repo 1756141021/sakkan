@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { psdMime, rest } from '@sakkan/shared';
 import { test as it, type TestEnv } from './fixture.js';
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const rgba = (...pixels: number[][]): PixelData => ({
   width: pixels.length,

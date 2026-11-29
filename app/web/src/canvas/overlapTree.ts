@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { api } from '../api/client';
 import { applyItems, patch, run, select, useSpace } from '../api/workspace';
 import { between, titleOf, type RequestOf } from '@sakkan/shared';
@@ -17,33 +17,40 @@ export type Folder = { key: string; group: CanvasLayerGroup; members: Tile[] };
 export type Entry = Tile | Folder;
 export const keyOf = (r: Entry) => ('members' in r ? r.key : r.id);
 export const ownHidden = (r: Entry) => ('members' in r ? !!r.group.hidden : r.hidden);
-export function useRows(rows: Entry[], selected: string | null) {
-  const [s, set] = useState({ ids: selected ? [selected] : [], focus: selected, anchor: selected });
-  useEffect(() => {
-    if (selected) set({ ids: [selected], focus: selected, anchor: selected });
-  }, [selected]);
+const memberIds = (r: Entry) => ('members' in r ? r.members.map((t) => t.id) : [r.id]);
+export function useRows(rows: Entry[], selectedIds: readonly string[]) {
+  const canvas = useMemo(() => {
+    const focus = selectedIds.at(-1) ?? null;
+    return { source: JSON.stringify([...selectedIds].sort()), ids: [...selectedIds], focus, anchor: focus };
+  }, [selectedIds]);
+  const [s, set] = useState(canvas);
+  // Local row picks survive scene updates and equivalent canvas selections.
+  if (s.source !== canvas.source) set(canvas);
   function only(r: Entry) {
     const id = keyOf(r);
-    set({ ids: 'members' in r ? r.members.map((t) => t.id) : [id], focus: id, anchor: id });
+    set({ ...s, ids: memberIds(r), focus: id, anchor: id });
   }
   function pick(e: MouseEvent, r: Entry) {
-    if ('members' in r) {
-      only(r);
-      return;
-    }
     const add = e.ctrlKey || e.metaKey,
-      id = r.id;
+      id = keyOf(r);
     const i = rows.findIndex((t) => keyOf(t) === s.anchor),
       j = rows.indexOf(r);
     if (e.shiftKey && i >= 0) {
-      const ids = rows.slice(Math.min(i, j), Math.max(i, j) + 1).flatMap((t) => ('members' in t ? [] : [t.id]));
+      const ids = rows.slice(Math.min(i, j), Math.max(i, j) + 1).flatMap(memberIds);
       set({ ...s, focus: id, ids: [...new Set([...(add ? s.ids : []), ...ids])] });
     } else if (add) {
-      const ids = s.ids.includes(id) ? s.ids.filter((v) => v !== id) : [...s.ids, id];
-      set({ ids, focus: ids.includes(id) ? id : (ids.at(-1) ?? null), anchor: id });
+      const members = memberIds(r),
+        chosen = new Set(s.ids),
+        remove = members.every((v) => chosen.has(v));
+      for (const v of members) {
+        if (remove) chosen.delete(v);
+        else chosen.add(v);
+      }
+      const ids = [...chosen];
+      set({ ...s, ids, focus: remove ? (ids.at(-1) ?? null) : id, anchor: id });
     } else {
       only(r);
-      select(id);
+      if (!('members' in r)) select(id);
     }
   }
   return { ...s, only, pick };

@@ -74,7 +74,10 @@ export const actions = {
   toggleGridSnap: viewKey('切換點格吸附', (p) => [key('Quote', primary(p))]),
   threadList: view('叫出對話清單', ['double'], 'blank', () => [mouse('left', 'double')]),
   marquee: action('物件', '同時選好幾個', ['drag'], 'blank', () => [mouse('left', 'drag', { shift: true })]),
-  toggleSelection: action('物件', '加進或拿出選取', ['click'], 'item', () => [mouse('left', 'click', { shift: true })]),
+  toggleSelection: action('物件', '加進或拿出選取', ['click'], 'item', (p) => [
+    mouse('left', 'click', { shift: true }),
+    mouse('left', 'click', primary(p)),
+  ]),
   createGroup: itemKey('分組', (p) => [key('KeyG', primary(p))]),
   ungroup: itemKey('解散', (p) => [key('KeyG', { ...primary(p), shift: true })]),
   arrangeGroup: itemKey('排整齊', () => []),

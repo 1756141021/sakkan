@@ -9,13 +9,23 @@ const defaults = (platform: Platform) =>
   >;
 const defaultBindings = { mac: defaults('mac'), other: defaults('other') };
 export type Bindings = Readonly<Record<ActionId, readonly InputBinding[]>>;
+// A saved shortcut may predate a colliding default. Compute dispatch priority once per
+// settings snapshot; settings UI and conflict checks retain the registry's display order.
+const matchOrders = new WeakMap<Bindings, readonly ActionId[]>();
+export const matchOrder = (bindings: Bindings) => matchOrders.get(bindings) ?? actionIds;
 export function resolveBindings(inputs: InputOverrides | undefined, platform: Platform): Bindings {
   if (!inputs) return defaultBindings[platform];
   const current = { ...defaultBindings[platform] };
-  for (const [id, bindings] of Object.entries(inputs)) {
-    if (isActionId(id) && !actions[id].fixed)
-      current[id] = bindings.filter((binding) => actions[id].kinds.includes(bindingKind(binding)));
+  const custom: ActionId[] = [],
+    fallback: ActionId[] = [];
+  for (const id of actionIds) {
+    const override = inputs[id];
+    if (override && !actions[id].fixed) {
+      current[id] = override.filter((binding) => actions[id].kinds.includes(bindingKind(binding)));
+      custom.push(id);
+    } else fallback.push(id);
   }
+  matchOrders.set(current, [...custom, ...fallback]);
   return current;
 }
 

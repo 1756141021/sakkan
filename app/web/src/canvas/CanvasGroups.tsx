@@ -6,7 +6,7 @@ import { run, select, selectedIds, toggleSelected, useSpace } from '../api/works
 import { groupMarks } from '../comments/groupMarks';
 import { screen, screenRect, type Rect as Box, type Size } from '../comments/model';
 import { beginDraft, useComments } from '../comments/state';
-import { isAdditive, isComment } from '../input/actions';
+import { isAdditive, isComment, snapPaused } from '../input/actions';
 import { observeInput, traceInput, traceKey } from '../input/trace';
 import { bindingHint, pointerBinding, trackPointer } from '../input/match';
 import { useInputs } from '../input/store';
@@ -145,6 +145,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
     action: ReturnType<typeof pointerBinding>;
     attempted?: boolean;
     primary: boolean;
+    draggable: boolean;
     dragging: boolean;
     keepPanel: boolean;
   }>(null);
@@ -153,7 +154,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
   const realGroup = () => useSpace.getState().scene?.items.find((t) => t.id === g.id) ?? g;
   function move(e: PointerEvent<HTMLButtonElement>) {
     const p = press.current;
-    if (!p || p.id !== e.pointerId || !p.primary || !p.tracking.move(e)) return;
+    if (!p || p.id !== e.pointerId || !p.draggable || !p.tracking.move(e)) return;
     const { tile, at: start } = p;
     function update(event: MouseEvent) {
       const at = world(point(event), useSpace.getState().view);
@@ -213,6 +214,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
       if (!e.isPrimary || press.current) return;
       const action = pointerBinding(e, 'item', 'click');
       const primary = e.button === 0 && !action;
+      const draggable = primary || (e.button === 0 && action?.id === 'toggleSelection' && snapPaused(e));
       if (!primary && !action) return;
       press.current = {
         id: e.pointerId,
@@ -221,6 +223,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
         tracking: trackPointer(e),
         action,
         primary,
+        draggable,
         dragging: false,
         keepPanel: !useComments.getState().hidden,
       };

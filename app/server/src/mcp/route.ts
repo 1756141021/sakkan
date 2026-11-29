@@ -12,6 +12,8 @@ import type { Catalog } from '../works/catalog.js';
 import { toolsFor } from './tools.js';
 import { instructions } from './instructions.js';
 import { readTools } from './read-tools.js';
+import type { Thumbnails } from '../blobs/store.js';
+import { psdTools } from './psd-tools.js';
 import { editTools } from './edit-tools.js';
 import { debugError } from '../debug-log.js';
 import { debugSubject } from '../debug-subject.js';
@@ -47,7 +49,7 @@ function requestCancellations(active: Map<string, AbortController>, scope: strin
 }
 
 export const agentMcpPath = (work = ':work_id', agent = ':agent_id') => `/mcp/works/${work}/agents/${agent}`;
-export function mcpRoute(app: FastifyInstance, works: Catalog) {
+export function mcpRoute(app: FastifyInstance, works: Catalog, thumbs?: Thumbnails) {
   const active = new Map<string, AbortController>();
   app.route<{ Params: { work_id: string; agent_id: string }; Querystring: { session?: unknown } }>({
     method: ['POST', 'GET', 'DELETE'],
@@ -73,7 +75,8 @@ export function mcpRoute(app: FastifyInstance, works: Catalog) {
         const thread = typeof session === 'string' ? claimedThread(h, agent.id, session) : undefined;
         return thread && commentPosition(h, thread);
       };
-      editTools(tool, h, commentPoint);
+      editTools(tool, h, commentPoint, thumbs);
+      psdTools(tool, h, thumbs);
       const initialize = isInitializeRequest(request.body) ? request.body : undefined;
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: initialize ? randomUUID : undefined,

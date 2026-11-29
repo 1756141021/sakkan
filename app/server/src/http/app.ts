@@ -92,7 +92,7 @@ export async function createServer(
       options.adapters === false ? undefined : new AgentRunner(works, options.adapters ?? adapters, agentToken);
     discussionRoutes(app, works, agentToken, runner);
     if (runner) terminalRoutes(app, works, runner);
-    mcpRoute(app, works);
+    mcpRoute(app, works, thumbs);
     await webRoutes(app, options.dev);
     app.addHook('onClose', async () => {
       try {

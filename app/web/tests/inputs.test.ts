@@ -46,6 +46,7 @@ it.each(['other', 'mac'] as const)(
       for (const b of action.defaults(platform)) {
         const opts = { bindings, platform, fixed: action.fixed };
         const description = `${id}: ${label(b, platform)}`;
+        if (!action.fixed) expect(findConflicts(id, b, bindings, platform), description).toEqual([]);
         if (b.type === 'key') expect(matchKey({ code: b.key, ...event(b) }, opts), description).toBe(id);
         if (b.type === 'wheel') expect(matchWheel(event(b), opts), description).toBe(id);
         if (b.type === 'mouse') {
@@ -70,6 +71,41 @@ it.each(['other', 'mac'] as const)(
     expect(bindings.scrollHorizontal).toEqual([]);
   },
 );
+
+it.each(['other', 'mac'] as const)('matches toggle clicks without conflicting with pauseSnap on %s', (platform) => {
+  const bindings = resolveBindings(undefined, platform),
+    options = { bindings, platform },
+    primary = platform === 'mac' ? { meta: true } : { ctrl: true };
+  for (const mods of [{ shift: true }, primary]) {
+    const click = mouse('left', 'click', mods);
+    expect(matchPointer(mouseEvent(click), 'item', 'click', options)).toBe('toggleSelection');
+    expect(matchPointer(mouseEvent(click), 'blank', 'click', options)).toBeNull();
+    expect(findConflicts('toggleSelection', click, bindings, platform)).toEqual([]);
+  }
+  const drag = mouse('left', 'drag', primary);
+  expect(matchPointer(mouseEvent(drag), 'item', 'drag', { ...options, fixed: true })).toBe('pauseSnap');
+  expect(findConflicts('pauseSnap', drag, bindings, platform)).toEqual([]);
+  if (platform === 'mac') {
+    const controlClick = mouseEvent(mouse('left', 'click', { ctrl: true }));
+    expect(matchPointer(controlClick, 'item', 'click', options)).toBe('comment');
+  }
+});
+
+it.each(['other', 'mac'] as const)('prioritizes saved bindings over later defaults on %s', (platform) => {
+  const primary = platform === 'mac' ? { meta: true } : { ctrl: true },
+    click = mouse('left', 'click', primary),
+    copy = key('KeyD', primary);
+  const options = {
+    platform,
+    bindings: resolveBindings({ comment: [click], download: [copy], scrollHorizontal: [wheel] }, platform),
+  };
+  expect(matchPointer(mouseEvent(click), 'item', 'click', options)).toBe('comment');
+  expect(matchKey({ code: copy.key, ...event(copy) }, options)).toBe('download');
+  expect(matchWheel(event(wheel), options)).toBe('scrollHorizontal');
+  // No change to other gestures, and no priority leaks to a separate defaults-only snapshot.
+  expect(matchPointer(mouseEvent(click), 'item', 'drag', { ...options, fixed: true })).toBe('pauseSnap');
+  expect(matchPointer(mouseEvent(click), 'item', 'click', { platform })).toBe('toggleSelection');
+});
 
 it('replaces keyboard, drag and wheel defaults; supports scroll on both axes without scaling', () => {
   const bindings = resolveBindings(

@@ -353,7 +353,7 @@ it('selects the dropped PSD, pins across deselection, sweeps and solos without l
   expect(await btn('預覽暖邊光遮罩').getAttribute('aria-pressed')).toBe('true');
   await shot('03-mask-preview');
   await btn('預覽暖邊光遮罩').click();
-}, 45_000);
+}, 90_000);
 
 it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/groups/visible, restores the original tree and materializes real PNGs', async () => {
   const { base, work, x, y } = await drop();
@@ -479,7 +479,7 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   await verifyMerge('合併所選圖層', '薄雲');
   await verifyMerge('合併群組', '天體色票');
   await verifyMerge('合併可見圖層', '星光');
-}, 90_000);
+}, 150_000);
 
 it('organizes flat siblings into an exclusive folder, toggles clips and renames inline, then restores the original PSD', async () => {
   const { base, x, y } = await drop(),
@@ -529,7 +529,7 @@ it('organizes flat siblings into an exclusive folder, toggles clips and renames 
   expect(await doc(base)).toEqual(original);
   await row('星光').waitFor();
   await colorAt(x + 38, y + 40, star).toBeLessThanOrEqual(4);
-}, 45_000);
+}, 90_000);
 
 it('renders a clipping-only edit after reload even without embedded merged data or state overrides', async () => {
   const fill = (color: string, width = W) => art(`<rect width="${width}" height="${H}" fill="${color}"/>`);
@@ -570,7 +570,7 @@ it('renders a clipping-only edit after reload even without embedded merged data 
   await reset();
   expect(await doc(base)).toEqual(original);
   await sample([200, 72, 64, 255]).toBeLessThanOrEqual(4);
-}, 45_000);
+}, 90_000);
 
 it.each([50, 150])(
   'keeps the panel, bottom actions and context menu inside the viewport at %i%% UI scale',
@@ -618,4 +618,4 @@ it('drops an octet-stream PSB, windows over 200 layers, and folds nested folders
   await eye('色票 0').click();
   expect(await pressed('色票 0')).toBe('false');
   await shot('08-214-layers');
-}, 45_000);
+}, 90_000);

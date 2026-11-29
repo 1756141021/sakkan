@@ -1,6 +1,10 @@
+import { z } from 'zod';
 import { itemMediaKind } from '../blobs/media.js';
 import {
   mediaKind,
+  itemSchema,
+  labelSchema,
+  psdKeySchema,
   noteLimits,
   resizedNoteMode,
   titleOf,
@@ -53,7 +57,55 @@ export function updateFields(s: Step, item: Item, changes: Changes) {
   }
   return result;
 }
-type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number; font_size?: number };
+export const canvasBlendMode = z.enum([
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color dodge',
+  'color burn',
+  'hard light',
+  'soft light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+]);
+const opacity = z.number().min(0).max(1);
+const groupBlend = z.union([z.literal('pass through'), canvasBlendMode]);
+const overlap = { blend_mode: canvasBlendMode, opacity, clipping: z.boolean() };
+const folder = z.strictObject({
+  id: labelSchema,
+  name: labelSchema,
+  radio: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+  blend_mode: groupBlend.optional(),
+  opacity: opacity.optional(),
+});
+const compOverride = z
+  .strictObject({
+    ...overlap,
+    hidden: z.boolean(),
+    group_hidden: z.boolean(),
+    group_opacity: opacity,
+    group_blend_mode: groupBlend,
+  })
+  .partial();
+const comp = z.strictObject({
+  id: psdKeySchema,
+  name: labelSchema,
+  overrides: z.record(itemSchema.shape.id, compOverride),
+});
+export const overlapPatch = z
+  .strictObject({ ...overlap, layer_group: folder.nullable(), layer_comps: comp.array().max(128).nullable() })
+  .partial();
+type ItemPatch = Omit<RequestOf<'patchItem'>['body'], 'rev'> & { rev?: number; font_size?: number } & z.infer<
+    typeof overlapPatch
+  >;
 type Revision = { item_id: string; rev: number };
 export function checkRevisions(items: Item[], revisions: Revision[], batch?: 'moveItems' | 'archiveItems') {
   const latest = items.filter((item, i) => item.rev !== revisions[i]!.rev);
@@ -65,7 +117,8 @@ export function checkRevisions(items: Item[], revisions: Revision[], batch?: 'mo
         : rest.patchItem.errors[409].parse({ latest: latest[0] }),
     });
 }
-export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title, font_size, ...fields }: ItemPatch) {
+export function patchItem(h: WorkHandle, actor: Actor, id: string, patch: ItemPatch) {
+  const { rev, title, font_size, blend_mode, opacity, clipping, layer_group, layer_comps, ...fields } = patch;
   editCanvas(h, actor, 'edit', (s) => {
     const item = liveItem(h, id);
     if (rev !== undefined) checkRevisions([item], [{ item_id: id, rev }]);
@@ -83,15 +136,24 @@ export function patchItem(h: WorkHandle, actor: Actor, id: string, { rev, title,
       if (item.kind !== 'note') fail(400, '只有備註卡和說明卡可以調整字級');
       fields.data_json = { ...item.data_json, ...fields.data_json, font_size };
     }
+    if (title !== undefined) fields.data_json = { ...item.data_json, ...fields.data_json };
+    const style = { blend_mode, opacity, clipping, layer_group, layer_comps };
+    if (Object.values(style).some((value) => value !== undefined)) {
+      if (item.kind !== 'image') fail(400, '只有圖片可以修改畫布圖層設定');
+      const data = { ...item.data_json, ...fields.data_json };
+      for (const [key, value] of Object.entries(style)) {
+        if (value === null) delete data[key];
+        else if (value !== undefined) data[key] = value;
+      }
+      fields.data_json = data;
+    }
     const checked = rest.patchItem.request.safeParse({
       params: { id: h.id, item_id: id },
       body: { ...fields, title, rev: item.rev },
     });
     if (!checked.success) fail(400, '物件欄位無效');
     const changes =
-      title === undefined
-        ? fields
-        : { ...fields, data_json: { ...item.data_json, ...fields.data_json, name: checked.data.body.title! } };
+      title === undefined ? fields : { ...fields, data_json: { ...fields.data_json, name: checked.data.body.title! } };
     const result = updateFields(s, item, changes);
     s.description = { kind: 'change', item: result, changes };
   });

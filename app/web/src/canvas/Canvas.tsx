@@ -194,15 +194,26 @@ function useCanvasOverlap(scene: Scene, media: MediaSession) {
     [scene.items, positions, stable],
   );
   const [pin, setPin] = useState<string | null>(null);
-  const focus = useSpace((s) => s.selected);
-  const chosen = scene.items.find((t) => t.id === focus);
-  const cluster = chosen && tileMedia(chosen) === 'psd' ? undefined : overlaps.byId.get(pin ?? focus ?? '');
+  const focus = useSpace((s) => s.selected),
+    multi = useSpace((s) => s.multi);
+  const multiIds = useMemo(() => (focus ? [focus] : multi), [focus, multi]);
+  const cluster = useMemo(() => {
+    if (focus) {
+      const item = scene.items.find((t) => t.id === focus);
+      return item && tileMedia(item) === 'psd' ? undefined : overlaps.byId.get(pin ?? focus);
+    }
+    if (pin) return overlaps.byId.get(pin);
+    const candidate = overlaps.byId.get(multi[0]);
+    if (!candidate) return;
+    const selectable = new Set(candidate.layers.filter((t) => tileMedia(t) !== 'psd').map((t) => t.id));
+    return multi.every((id) => selectable.has(id)) ? candidate : undefined;
+  }, [focus, multi, pin, overlaps, scene.items]);
   useEffect(() => {
     if (pin && !overlaps.byId.has(pin)) setPin(null);
   }, [pin, overlaps]);
   const [local, setLocal] = useState<OverlapPreview>(noPreview);
   const displayScene = useMemo(() => overlapProjection(scene, stable, cluster, local), [scene, stable, local, cluster]);
-  return { cluster, pin, setPin, local, setLocal, displayScene };
+  return { cluster, multiIds, pin, setPin, local, setLocal, displayScene };
 }
 function CanvasLayers({
   scene,
@@ -228,7 +239,7 @@ function CanvasLayers({
         workId={scene.work.id}
         cluster={cluster}
         size={size}
-        selected={selected}
+        selectedIds={overlap.multiIds}
         pinned={!!pin}
         pin={() => setPin(pin ? null : (selected ?? cluster.layers[0].id))}
         preview={local}

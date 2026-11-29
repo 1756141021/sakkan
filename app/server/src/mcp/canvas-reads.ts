@@ -1,5 +1,6 @@
 import { listLayers } from '../db/layer-records.js';
-import { mediaKind, titleOf, type Item } from '@sakkan/shared';
+import { psdSummary, readPsdDocument } from '../http/psd-routes.js';
+import { mediaKind, psdMime, titleOf, type Item } from '@sakkan/shared';
 import { liveItem } from '../db/item-writes.js';
 import { versions } from '../db/records.js';
 import { operating } from '../db/runtime.js';
@@ -20,12 +21,16 @@ export function listCanvas(h: WorkHandle) {
       feedback AS (SELECT s.item_id,count(DISTINCT m.id) n FROM selections s JOIN messages m ON m.id=s.message_id
         WHERE m.role='user' AND m.status IN ('queued','claimed') GROUP BY s.item_id)
     SELECT i.id,i.kind,i.data_json,i.x,i.y,i.w,i.h,i.z,i.parent_id,i.locked,i.new_by,v.num,v.mime,v.media_json,
-      vc.n versions,l.n layers,a.n annotations,f.n feedback FROM items i
+      vc.n versions, CASE WHEN p.version_id IS NULL THEN l.n ELSE (
+        WITH RECURSIVE nodes(node) AS (SELECT value FROM json_each(p.manifest_json,'$.layers') UNION ALL
+          SELECT child.value FROM nodes JOIN json_each(nodes.node,'$.children') child)
+        SELECT count(*) FROM nodes) END layers,a.n annotations,f.n feedback FROM items i
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN version_counts vc ON vc.item_id=i.id
+    LEFT JOIN psd_documents p ON p.version_id=v.id AND v.mime=?
     LEFT JOIN layers l ON l.base_version_id=i.current_version_id LEFT JOIN annotations a ON a.parent_id=i.id LEFT JOIN feedback f ON f.item_id=i.id
     WHERE i.archived_at IS NULL AND i.kind <> 'stroke' ORDER BY i.z,i.id`,
     )
-    .all();
+    .all(psdMime);
   return (
     rows
       .map((row) => {
@@ -51,9 +56,16 @@ export function itemDetail(h: WorkHandle, id: string) {
   const children = h.db
     .prepare('SELECT id,kind FROM items WHERE parent_id=? AND archived_at IS NULL ORDER BY z,id')
     .all(id);
+  const allVersions = versions(h.db, id);
+  const current = allVersions.find((v) => v.id === item.current_version_id);
+  const psd =
+    current?.mime === psdMime && h.db.prepare('SELECT 1 FROM psd_documents WHERE version_id=?').get(current.id)
+      ? psdSummary(readPsdDocument(h, id))
+      : undefined;
   return {
     item,
-    versions: versions(h.db, id),
+    versions: allVersions,
+    ...(psd && { psd }),
     layers,
     annotation_count: children.filter((row) => row.kind === 'stroke').length,
     children,

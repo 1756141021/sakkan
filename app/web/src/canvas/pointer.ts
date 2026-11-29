@@ -6,7 +6,7 @@ import { enclosedItems } from './groupGeometry';
 import { remove, run, select, selectedIds, selectMany, toggleSelected, viewport, useSpace } from '../api/workspace';
 import { beginDraft, useComments } from '../comments/state';
 import { bounds, box, splitArea, type Rect } from '../comments/model';
-import { isAdditive, isArea, isComment, isPan, type ActionId } from '../input/actions';
+import { isAdditive, isArea, isComment, isPan, snapPaused, type ActionId } from '../input/actions';
 import { inputDebugEnabled, reportWheel } from '../debugReport';
 import { dragTrace, inputName, observeInput, traceInput, traceMouse, traceKey, type DragTrace } from '../input/trace';
 import {
@@ -249,8 +249,8 @@ export function useCanvasPointer(
     }
     if (context) press.current.contextBlocked = comment.down(at, hit, !!area, tracing);
     if (pan) surface.start(e, hold, tracing);
-    // Gestures that own the pointer cannot also arm Konva's fixed item drag.
-    if (pan || area || marquee || click === 'toggleSelection') {
+    // A primary-modifier click shares its press with Konva's unsnapped drag. Decide on release.
+    if (pan || area || marquee || (click === 'toggleSelection' && !snapPaused(e))) {
       e.preventDefault();
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);

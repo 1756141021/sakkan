@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  psdKeySchema,
   messageStatus,
   messageTextSchema,
   selectionSchema,
@@ -114,16 +115,18 @@ export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
   );
   tool(
     'view_image',
-    'Read item_id with its visible image layers as a WebP preview with original file path. Choose a version number or ID (default: current), max_size, optional normalized {x,y,w,h} crop and annotations=true for visible user marks. Rejects missing images, foreign versions and invalid crops.',
+    'Read item_id with its visible image layers as a WebP preview with original file path. Choose a version number or ID (default: current), max_size, optional normalized {x,y,w,h} crop and annotations=true for visible user marks. PSDs show the saved composite; optionally specify comp_id or layer_id (not both) to inspect another comp or an isolated layer without changing state. Rejects missing images, foreign versions and invalid crops.',
     {
       item_id: id,
       version: z.union([id, z.int().positive()]).optional(),
       max_size,
       region: region.optional(),
       annotations: z.boolean().default(false),
+      comp_id: psdKeySchema.optional(),
+      layer_id: psdKeySchema.optional(),
     },
-    ({ item_id, version, max_size, region, annotations }) =>
-      viewImage(h, item_id, version, max_size, region, annotations),
+    ({ item_id, version, max_size, region, annotations, comp_id, layer_id }) =>
+      viewImage(h, item_id, version, max_size, region, annotations, comp_id, layer_id),
   );
   tool(
     'get_feedback',

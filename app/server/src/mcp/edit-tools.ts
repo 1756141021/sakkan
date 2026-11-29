@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  type Version,
   itemSchema,
   noteFontSizeSchema,
   noteLimits,
@@ -9,7 +10,8 @@ import {
   messageTextSchema,
 } from '@sakkan/shared';
 import { addNote, defaultAgentNoteWidth } from '../db/annotations.js';
-import { placeItem, placedMediaSize, patchItem, addVersion, archiveItem } from '../db/canvas.js';
+import { fileRecord, type Thumbnails } from '../blobs/store.js';
+import { placeItem, placedMediaSize, patchItem, overlapPatch, addVersion, archiveItem } from '../db/canvas.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';
 import { authorize } from '../db/permissions.js';
 import { liveItem } from '../db/item-writes.js';
@@ -82,10 +84,14 @@ function checkVersionTarget(h: WorkHandle, itemId: string, parentId?: string) {
     fail(400, '版本不屬於這個物件');
 }
 
-function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
+function enqueuePreview(h: WorkHandle, thumbs: Thumbnails | undefined, version: Version) {
+  if (version.poster_sha || version.mime.startsWith('image/'))
+    thumbs?.enqueue(h, fileRecord(h, version.poster_sha ?? version.blob_sha));
+}
+function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumbs?: Thumbnails) {
   tool(
     'place_item',
-    'Place raster images, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. When the prompt includes place_here, omit both x and y to place the item beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Requires edit or full permission.',
+    'Place raster images, native .psd/.psb files, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. When the prompt includes place_here, omit both x and y to place the item beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Requires edit or full permission.',
     {
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
@@ -114,17 +120,19 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
         },
         signal,
       );
+      enqueuePreview(h, thumbs, placed.version);
       return result(placed);
     },
   );
   tool(
     'update_item',
-    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item. A group can be moved, but its members determine its size and angle. Notes accept font_size (integer, 6–400 px). For agent notes, w (at least 80 px) sets the wrapping width; h (at least 32 px) fixes the height and clips overflow. Changing only w preserves automatic height or the existing fixed height.' +
+    'Change world position, size, rotation (degrees), title or current version of item_id. A version must belong to the item. A group can be moved, but its members determine its size and angle. Images accept overlap styling: blend_mode, opacity, clipping, layer_group (null to leave the folder) and layer_comps (null to clear). Notes accept font_size (integer, 6–400 px). For agent notes, w (at least 80 px) sets the wrapping width; h (at least 32 px) fixes the height and clips overflow. Changing only w preserves automatic height or the existing fixed height.' +
       protectedEdit,
     {
       item_id: id,
       ...position,
       ...size,
+      ...overlapPatch.shape,
       font_size: noteFontSizeSchema.optional(),
       rotation: rotation.optional(),
       title,
@@ -134,7 +142,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
   );
   tool(
     'add_version',
-    'Add raster image, SVG, animated image, MP4/WebM video, HTML, or Markdown to item_id and make it current. media may be path, url, base64 with mime, HTML text or Markdown text; HTML and Markdown may set csp_domains and w/h design dimensions. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission.',
+    'Add raster image, native .psd/.psb, SVG, animated image, MP4/WebM video, HTML, or Markdown to item_id and make it current. media may be path, url, base64 with mime, HTML text or Markdown text; HTML and Markdown may set csp_domains and w/h design dimensions. Optionally record source_tool, generation metadata and parent version ID. Requires edit or full permission.',
     {
       item_id: id,
       media: mediaInput,
@@ -169,13 +177,14 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
           }),
         signal,
       );
+      enqueuePreview(h, thumbs, added.version);
       return result(added);
     },
   );
 }
 
-export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint) {
-  imageTools(tool, h, commentPoint);
+export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumbs?: Thumbnails) {
+  imageTools(tool, h, commentPoint, thumbs);
   tool(
     'add_layer',
     'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',

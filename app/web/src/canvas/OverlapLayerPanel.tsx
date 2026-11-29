@@ -57,7 +57,7 @@ type Props = {
   workId: string;
   cluster: Cluster;
   size: Size;
-  selected: string | null;
+  selectedIds: readonly string[];
   pinned: boolean;
   pin: () => void;
   preview: OverlapPreview;
@@ -304,6 +304,9 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
         const f = 'members' in r ? r : undefined,
           t = 'id' in r ? r : undefined,
           key = keyOf(r),
+          selected = f
+            ? selection.focus === key || (f.members.length > 0 && f.members.every((m) => selection.ids.includes(m.id)))
+            : selection.ids.includes(key),
           parent = t && a.tree.parent.get(t.id),
           name = nameOf(r),
           own = solo && t ? t.id === solo : !ownHidden(r),
@@ -322,7 +325,7 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
             aria-label={name}
             title={f ? '拖入外部圖層可加入資料夾；將子圖層拖到資料夾列可移出' : undefined}
             aria-level={parent ? 2 : 1}
-            aria-selected={f ? selection.focus === key : selection.ids.includes(key)}
+            aria-selected={selected}
             aria-expanded={f ? !closed.has(key) : undefined}
             draggable={!!t && !locked && !a.busy}
             onDragStart={(e) => {
@@ -347,7 +350,7 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
               }
             }}
             onContextMenu={(e) => {
-              if (f || !selection.ids.includes(key)) selection.only(r);
+              if (!selected) selection.only(r);
               menu(e, key);
             }}
           >
@@ -611,7 +614,7 @@ function Footer({ disabled, output }: { disabled: boolean; output: (mode: 'flatt
     </>
   );
 }
-export function OverlapLayerPanel({ workId, cluster, selected, pinned, pin, size, preview, setPreview }: Props) {
+export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, size, preview, setPreview }: Props) {
   const [bounds, setBounds] = useState<'base' | 'union'>('base'),
     [menu, setMenu] = useState<Menu | null>(null),
     [editing, edit] = useState<string | null>(null),
@@ -623,7 +626,7 @@ export function OverlapLayerPanel({ workId, cluster, selected, pinned, pin, size
   const rows = [...a.tree.roots]
     .reverse()
     .flatMap((n): Entry[] => ('members' in n ? [n, ...(closed.has(n.key) ? [] : [...n.members].reverse())] : [n]));
-  const selection = useRows(rows, selected),
+  const selection = useRows(rows, selectedIds),
     active = rows.find((r) => keyOf(r) === selection.focus),
     folder = active && 'members' in active ? active : undefined,
     t = active && 'id' in active ? active : undefined,

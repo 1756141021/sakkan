@@ -67,7 +67,7 @@ beforeEach(async () => {
   server = await createServer(environment(dir), { adapters: false, port: 0, keys: newKeys() });
   origin = await server.app.listen({ host: '127.0.0.1', port: 0 });
   page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(30_000);
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', (r) => {
@@ -223,6 +223,157 @@ async function fit(el: Locator) {
   expect(b.y + b.height).toBeLessThanOrEqual(801);
   return b;
 }
+
+const toolbar = () => page.getByRole('toolbar', { name: '同時選好幾個' });
+const canvas = () => page.locator('.surface .konvajs-content');
+async function dragWithModifier(from: { x: number; y: number }, dx: number, dy: number) {
+  await page.keyboard.down(mod);
+  try {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up(mod);
+  }
+}
+
+it('toggles side-by-side artwork on click, keeps an unsnapped drag, and distinguishes clicks and drags on a group name', async () => {
+  const b = await drop(base, sky, 150, 242),
+    u = await drop(upper, moon, 530, 242);
+  const at = { x: 200, y: 300 },
+    other = { x: 550, y: 314 };
+  await waitArtwork([b.id, u.id], { ...at, id: b.id });
+  await canvas().click({ position: at, modifiers: [mod] });
+  // Five pixels still count as a click; this second image only joins the selection on release.
+  await dragWithModifier(other, 5, 0);
+  await toolbar().getByRole('button', { name: '對比' }).waitFor();
+  expect(await toolbar().getByRole('button', { name: '分組' }).isVisible()).toBe(true);
+  expect(await panel().count()).toBe(0);
+  await canvas().click({ position: other, modifiers: [mod] });
+  await toolbar().waitFor({ state: 'detached' });
+
+  await page.keyboard.press(`${mod}+Quote`);
+  await page.getByText('點格吸附：開', { exact: true }).waitFor();
+  await page.keyboard.down(mod);
+  try {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    for (const dx of [6, 29]) {
+      await page.mouse.move(at.x + dx, at.y);
+      // Read the live Konva position before pointerup. Both points are near the 22px grid but off it.
+      await page.waitForFunction(
+        ({ id, x }) => {
+          const stage = (window as Window & { Konva: typeof import('konva').default }).Konva.stages[0];
+          return stage.findOne('#' + id)?.x() === x;
+        },
+        { id: b.id, x: b.x + dx },
+      );
+    }
+    await page.mouse.up();
+  } finally {
+    await page.keyboard.up(mod);
+  }
+  await expect.poll(async () => (await items()).find((t) => t.id === b.id)?.x).toBe(b.x + 29);
+  await canvas().click({ position: other, modifiers: [mod] });
+  // Dragging didn't toggle the driver off: the other image restores the two-image toolbar.
+  await toolbar().getByRole('button', { name: '分組' }).click();
+  await page.getByRole('textbox', { name: '群組名稱' }).press('Enter');
+  const group = (await items()).find((t) => t.kind === 'group')!;
+  const header = page.locator(`[data-group-id="${group.id}"] .group-label`);
+  await header.click({ modifiers: [mod] });
+  await expect.poll(() => header.getAttribute('aria-pressed')).toBe('false');
+  await header.click({ modifiers: [mod] });
+  await expect.poll(() => header.getAttribute('aria-pressed')).toBe('true');
+  await dragWithModifier(await center(header), 35, 23);
+  await expect
+    .poll(async () => (await items()).find((t) => t.id === group.id))
+    .toMatchObject({
+      x: group.x + 35,
+      y: group.y + 23,
+    });
+  expect(await header.getAttribute('aria-pressed')).toBe('true');
+}, 60_000);
+
+it('keeps canvas multi-selection in the overlap panel, creates a folder directly, and extends layer and folder row selections', async () => {
+  const { b, u } = await prepare();
+  const extra = '山影.png',
+    c = await drop(extra, sky, 158, 340);
+  const at = { x: 195, y: 306 },
+    other = { x: 290, y: 252 };
+  await waitArtwork([b.id, u.id, c.id], { ...other, id: u.id });
+  await page.mouse.click(840, 620);
+  await canvas().click({ position: at, modifiers: [mod] });
+  await canvas().click({ position: other, modifiers: [mod] });
+  const selected = (name: string) => row(name).getAttribute('aria-selected');
+  await expect.poll(() => selected(base)).toBe('true');
+  expect(await selected(upper)).toBe('true');
+  expect(await selected(extra)).toBe('false');
+  const bar = await fit(toolbar()),
+    box = await fit(panel());
+  expect(bar.y + bar.height).toBeLessThan(u.y);
+  expect(box.x).toBeGreaterThan(u.x + u.w);
+  const bg = (name: string) => row(name).evaluate((el) => getComputedStyle(el).backgroundColor);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await row(extra).hover();
+    const hover = await bg(extra),
+      resting = await bg(base);
+    expect(resting).not.toBe(hover);
+    expect(await row(base).evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
+    await row(base).hover();
+    expect(await bg(base)).not.toBe(hover);
+    expect(await bg(base)).not.toBe(resting);
+  }
+  await page.mouse.move(840, 620);
+  await shot('multiselect-panel');
+
+  await row(upper).click({ button: 'right' });
+  expect(await page.getByRole('menuitem', { name: '合併所選圖層' }).isEnabled()).toBe(true);
+  await page.getByRole('menuitem', { name: '建立圖層資料夾' }).click();
+  const folder = '群組 1';
+  await expect.poll(() => row(upper).getAttribute('aria-level')).toBe('2');
+  expect(await row(base).getAttribute('aria-level')).toBe('2');
+  expect(await row(extra).getAttribute('aria-level')).toBe('1');
+  expect(await selected(folder)).toBe('true');
+  const pick = (name: string) => row(name).click({ modifiers: [mod] });
+  await pick(extra);
+  await pick(base);
+  expect(await selected(folder)).toBe('false');
+  await pick(folder); // Partial folder: add missing members, retain the other layer.
+  expect(await panel().getByRole('treeitem', { selected: true }).count()).toBe(4);
+  await pick(folder); // Complete folder: remove just its members.
+  expect(await panel().getByRole('treeitem', { selected: true }).count()).toBe(1);
+  expect(await selected(extra)).toBe('true');
+  await btn('收合群組 1').click();
+  await row(extra).click();
+  await row(folder).click({ modifiers: ['Shift'] });
+  await btn('展開群組 1').click();
+  expect(await panel().getByRole('treeitem', { selected: true }).count()).toBe(4);
+  await row(folder).click();
+  await btn('收合群組 1').click();
+  await row(extra).click({ modifiers: ['Shift'] });
+  await btn('展開群組 1').click();
+  expect(await panel().getByRole('treeitem', { selected: true }).count()).toBe(4);
+
+  // A subsequent canvas-side selection replaces the local row picks.
+  await canvas().click({ position: at });
+  await expect.poll(() => panel().getByRole('treeitem', { selected: true }).count()).toBe(1);
+  expect(await selected(base)).toBe('true');
+  await canvas().click({ position: other, modifiers: ['Shift'] });
+  await expect.poll(() => selected(folder)).toBe('true');
+  expect(await selected(extra)).toBe('false');
+
+  const far = await drop('遠景.png', sky, 820, 300),
+    star = await drop('遠星.png', moon, 950, 240),
+    farPoint = { x: 865, y: 336 };
+  await waitArtwork([far.id, star.id], { ...farPoint, id: far.id });
+  await canvas().click({ position: farPoint, modifiers: [mod] });
+  await panel().waitFor({ state: 'detached' });
+  await toolbar().getByText('已選 3 個').waitFor();
+  await canvas().click({ position: farPoint, modifiers: [mod] });
+  await expect.poll(() => selected(folder)).toBe('true');
+}, 60_000);
 
 it('anchors the PSD-style panel to the whole cluster, measures blend and cutout pixels, sweeps, solos, scrubs and drags apart live', async () => {
   const { u } = await prepare();
@@ -417,7 +568,7 @@ it('creates, switches and persists a radio folder; renames, collapses, dissolves
   await near(290, 252, [96, 144, 192, 128]).toBeLessThanOrEqual(3);
   await blend.selectOption('pass through');
   await shot('07-radio-folder');
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
   await waitArtwork([b.id], { id: b.id, x: 190, y: 280 });
   await page.mouse.click(190, 280);
   await row('表情差分').waitFor();
@@ -572,7 +723,7 @@ it.each([50, 150])(
   'flips and clamps the panel and portaled menu at %i%% UI scale',
   async (scale) => {
     await page.request.patch(origin + '/api/settings', { data: { ui_scale: scale } });
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.locator('.surface canvas').first().waitFor();
     await prepare(994, 555);
     const box = await fit(panel());

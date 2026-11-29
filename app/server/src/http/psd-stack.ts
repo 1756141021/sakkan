@@ -17,6 +17,7 @@ import {
   type PsdViewState,
   type PsdLayerNode,
   type PsdManifest,
+  type Actor,
   type Item,
   type RequestOf,
 } from '@sakkan/shared';
@@ -26,7 +27,8 @@ import { archiveStamp, decode, getItem } from '../db/records.js';
 import { create, liveItem, writeVersion } from '../db/item-writes.js';
 import { editCanvas, type Step } from '../db/history.js';
 import { emptyRight } from '../db/copies.js';
-import { placeItem } from '../db/canvas.js';
+import { canvasBlendMode, placeItem } from '../db/canvas.js';
+import { authorize } from '../db/permissions.js';
 import { requireAvailable } from '../db/protection.js';
 import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { listLayers } from '../db/layer-records.js';
@@ -36,24 +38,7 @@ import { capabilities, psdForVersion } from '../blobs/psd-parse.js';
 
 type Stack = RequestOf<'stackCanvasImages'>['body'];
 type Export = RequestOf<'exportCanvasStack'>['body'];
-const modes = new Set([
-  'normal',
-  'multiply',
-  'screen',
-  'overlay',
-  'darken',
-  'lighten',
-  'color dodge',
-  'color burn',
-  'hard light',
-  'soft light',
-  'difference',
-  'exclusion',
-  'hue',
-  'saturation',
-  'color',
-  'luminosity',
-]);
+const modes = new Set<string>(canvasBlendMode.options);
 const overBudget = () => fail(413, '組合的圖層像素超過上限，請縮小素材或減少圖層');
 function sources(h: WorkHandle, ids: string[]) {
   return ids
@@ -259,17 +244,23 @@ function installPackedState(h: WorkHandle, sha: string, tree: PsdLayerNode[], ba
     for (const [key, v] of Object.entries(c.overrides)) {
       const target = keys.get(key);
       if (!target || !record(v)) continue;
-      const mode = String(v.blend_mode ?? 'normal').replaceAll('-', ' ');
+      const mode = typeof v.blend_mode === 'string' ? v.blend_mode.replaceAll('-', ' ') : undefined;
+      // Canvas comp overrides may be sparse. Omitted properties inherit the packed layer/folder settings.
       layerOverrides[target.id] = {
-        visible: v.hidden !== true,
-        opacity: typeof v.opacity === 'number' ? v.opacity : 1,
-        blendMode: (modes.has(mode) ? mode : 'normal') as NonNullable<PsdViewState['overrides'][string]['blendMode']>,
-        clipping: v.clipping === true,
+        ...(typeof v.hidden === 'boolean' && { visible: !v.hidden }),
+        ...(typeof v.opacity === 'number' && { opacity: v.opacity }),
+        ...(mode &&
+          modes.has(mode) && { blendMode: mode as NonNullable<PsdViewState['overrides'][string]['blendMode']> }),
+        ...(typeof v.clipping === 'boolean' && { clipping: v.clipping }),
       };
-      if (target.folder && typeof v.group_hidden === 'boolean') {
+      if (
+        target.folder &&
+        (v.group_hidden !== undefined || v.group_opacity !== undefined || v.group_blend_mode !== undefined)
+      ) {
         const blend = String(v.group_blend_mode ?? 'pass through').replaceAll('-', ' ');
         layerOverrides[target.folder] = {
-          visible: !v.group_hidden,
+          ...layerOverrides[target.folder],
+          ...(typeof v.group_hidden === 'boolean' && { visible: !v.group_hidden }),
           ...(typeof v.group_opacity === 'number' && { opacity: v.group_opacity }),
           ...(typeof v.group_blend_mode === 'string' && {
             blendMode: (modes.has(blend) ? blend : 'pass through') as NonNullable<
@@ -340,7 +331,9 @@ function archiveSource(s: Step, item: Item, stamp: string) {
     s.write(t, { archived_at: stamp });
   }
 }
-export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thumbnails) {
+export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs?: Thumbnails, actor: Actor = 'user') {
+  const action = body.replace ? 'archive' : 'place';
+  authorize(h, actor, action);
   h.pending++;
   try {
     const pack = body.mode === 'psd';
@@ -349,6 +342,7 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
       base = rows[0].item;
     const input = pack ? { filename: 'stack.psd', stream: Readable.from([bytes]) } : bytes;
     return await withStagedFile(h, input, { kind: 'upload', original: pack ? 'stack.psd' : 'stack.png' }, (publish) => {
+      authorize(h, actor, action); // Permission may have changed during render/import.
       const current = sources(h, body.item_ids);
       if (
         rows.some(
@@ -366,7 +360,7 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
       // Decorate the staged document before writeVersion inserts it, in the same history transaction.
       if (pack) installPackedState(h, file.sha, layers, base);
       const placed = body.replace
-        ? editCanvas(h, 'user', 'edit', (s) => {
+        ? editCanvas(h, actor, 'edit', (s) => {
             const stamp = archiveStamp(h.db);
             const item = create(s, {
               kind: 'image',
@@ -394,7 +388,7 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
             s.description = { kind: 'compose', item, version: version.num };
             return { item: { ...item, current_version_id: version.id }, version };
           })
-        : placeItem(h, 'user', file, {
+        : placeItem(h, actor, file, {
             title,
             w: rect.w,
             design: { width: rect.w, height: rect.h },
@@ -402,7 +396,7 @@ export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs: Thum
             y: rect.y,
             media_json: meta.media_json,
           });
-      thumbs.enqueue(h, placed.version.poster_sha ? fileRecord(h, placed.version.poster_sha) : file);
+      thumbs?.enqueue(h, placed.version.poster_sha ? fileRecord(h, placed.version.poster_sha) : file);
       return { ...placed, archived_ids: body.replace ? rows.map((r) => r.item.id) : [] };
     });
   } finally {

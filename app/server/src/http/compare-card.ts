@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
-import { isPsd, mediaKind, titleOf, versionSchema, type RequestOf } from '@sakkan/shared';
+import { isPsd, mediaKind, titleOf, versionSchema, type Actor, type RequestOf } from '@sakkan/shared';
 import { backdrop, buildCompareHtml, toolbarHeight } from '../blobs/compare-html.js';
 import { filePath, fileRecord, imagePixelLimit, setPoster, withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { authorize } from '../db/permissions.js';
 import { placeItem } from '../db/canvas.js';
 import { emptyRight } from '../db/copies.js';
 import { decode, getItem } from '../db/records.js';
@@ -100,7 +101,7 @@ async function splitPoster(a: Picture, b: Picture, base: Picture, w: number, h: 
     .png()
     .toBuffer();
 }
-async function createCard(h: WorkHandle, body: Input, dir: string, thumbs: Thumbnails) {
+async function createCard(h: WorkHandle, body: Input, dir: string, thumbs?: Thumbnails, actor: Actor = 'user') {
   const left = resolveSide(h, body.left),
     right = resolveSide(h, body.right);
   const anchorId = body.anchor_item_id ?? body.left.item_id;
@@ -123,7 +124,7 @@ async function createCard(h: WorkHandle, body: Input, dir: string, thumbs: Thumb
       const anchor = live(h, anchorId),
         x = emptyRight(h, { ...anchor, w, h: height, rotation: 0 }, anchor);
       const { file, meta } = publish();
-      return placeItem(h, 'user', file, {
+      return placeItem(h, actor, file, {
         x,
         y: anchor.y,
         w,
@@ -142,19 +143,20 @@ async function createCard(h: WorkHandle, body: Input, dir: string, thumbs: Thumb
     }
     throw e;
   });
-  thumbs.enqueue(h, fileRecord(h, updated.poster_sha!));
+  thumbs?.enqueue(h, fileRecord(h, updated.poster_sha!));
   return { item, version: updated };
 }
+export async function createCompareCard(h: WorkHandle, body: Input, thumbs?: Thumbnails, actor: Actor = 'user') {
+  authorize(h, actor, 'place');
+  const dir = mkdtempSync(join(tmpdir(), 'sakkan-compare-'));
+  h.pending++;
+  try {
+    return await createCard(h, body, dir, thumbs, actor);
+  } finally {
+    h.pending--;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 export function compareCardRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
-  register(app, 'createCompareCard', async ({ params, body }) => {
-    const h = works.get(params.id),
-      dir = mkdtempSync(join(tmpdir(), 'sakkan-compare-'));
-    h.pending++;
-    try {
-      return await createCard(h, body, dir, thumbs);
-    } finally {
-      h.pending--;
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  register(app, 'createCompareCard', ({ params, body }) => createCompareCard(works.get(params.id), body, thumbs));
 }

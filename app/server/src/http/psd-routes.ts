@@ -9,6 +9,7 @@ import {
   psdViewStateSchema,
   versionSchema,
   titleOf,
+  type Actor,
   type Item,
   type PsdLayerNode,
   type PsdManifest,
@@ -18,6 +19,7 @@ import {
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { fail, localClock } from '../works/paths.js';
 import { liveItem } from '../db/item-writes.js';
+import { authorize } from '../db/permissions.js';
 import { requireAvailable } from '../db/protection.js';
 import { mutation } from '../db/events.js';
 import { decode } from '../db/records.js';
@@ -39,11 +41,12 @@ import {
 import { register } from './register.js';
 import { stackCanvasImages, exportCanvasStack } from './psd-stack.js';
 
-function document(h: WorkHandle, id: string) {
+function document(h: WorkHandle, id: string, version?: string) {
   const item = liveItem(h, id),
     row =
-      h.db.prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?').get(item.current_version_id, id) ??
-      fail(404, '目前版本沒有 PSD 圖層');
+      h.db
+        .prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?')
+        .get(version ?? item.current_version_id, id) ?? fail(404, '目前版本沒有 PSD 圖層');
   const version_id = String(row.version_id),
     json = String(row.manifest_json),
     initial = String(row.initial_manifest_json),
@@ -82,13 +85,14 @@ function checkedState(m: PsdManifest, s: PsdViewState) {
   if (Object.keys(s.radioGroups).some((id) => layers.get(id)?.kind !== 'group')) fail(400, '請指定 PSD 群組');
   return s;
 }
-function save(doc: Doc, manifest: PsdManifest, state: PsdViewState) {
+function save(doc: Doc, manifest: PsdManifest, state: PsdViewState, actor: Actor = 'user') {
   const {
     h,
     item,
     result: { version_id },
   } = doc;
-  requireAvailable(h, 'user', liveItem(h, item.id));
+  authorize(h, actor, 'edit');
+  requireAvailable(h, actor, liveItem(h, item.id));
   return mutation(h, (notify) => {
     // A render may have yielded to a state edit, a version switch or a reset. Do not overwrite it.
     const json = JSON.stringify(manifest);
@@ -289,7 +293,7 @@ function groupLayers(
   );
   checkTreeBudget(m.layers);
 }
-function organize(doc: Doc, body: Organize) {
+function organize(doc: Doc, body: Organize, actor: Actor = 'user') {
   const m = doc.result.manifest,
     s = checkedState(m, body.state ?? doc.result.state),
     target = body.op === 'group' ? body.layer_ids[0] : body.layer_id,
@@ -319,10 +323,10 @@ function organize(doc: Doc, body: Organize) {
       break;
     }
   }
-  return save(doc, m, s);
+  return save(doc, m, s, actor);
 }
-async function merge(doc: Doc, body: Merge) {
-  requireAvailable(doc.h, 'user', doc.item);
+async function merge(doc: Doc, body: Merge, actor: Actor = 'user') {
+  requireAvailable(doc.h, actor, liveItem(doc.h, doc.item.id));
   const m = doc.result.manifest,
     state = checkedState(m, body.state ?? doc.result.state),
     plan = mergePlan(m, state, body),
@@ -348,7 +352,7 @@ async function merge(doc: Doc, body: Merge) {
       ...baked,
     });
     prune(m, state);
-    const result = save(doc, m, state);
+    const result = save(doc, m, state, actor);
     published = true;
     collectMerged(doc.dir, m);
     return result;
@@ -358,7 +362,7 @@ async function merge(doc: Doc, body: Merge) {
         rmSync(psdAssetPath(doc.dir, `${id}_${suffix}.png`), { force: true });
   }
 }
-async function renderJob<T>(h: WorkHandle, run: () => Promise<T>) {
+export async function renderJob<T>(h: WorkHandle, run: () => Promise<T>) {
   h.pending++;
   try {
     return await psdJob(run);
@@ -366,7 +370,12 @@ async function renderJob<T>(h: WorkHandle, run: () => Promise<T>) {
     h.pending--;
   }
 }
-async function materialize(doc: Doc, body: RequestOf<'materializePsd'>['body'], thumbs: Thumbnails) {
+async function materialize(
+  doc: Doc,
+  body: RequestOf<'materializePsd'>['body'],
+  thumbs?: Thumbnails,
+  actor: Actor = 'user',
+) {
   const {
     h,
     item,
@@ -388,23 +397,107 @@ async function materialize(doc: Doc, body: RequestOf<'materializePsd'>['body'], 
     const view = id === null ? state : compState(state, id),
       name = comps.find((c) => c.id === view.activeCompId)?.name ?? '目前組合';
     const png = await composePng(doc.dir, m, view);
-    const source = liveItem(h, item.id);
-    if (source.current_version_id !== doc.result.version_id) fail(409, 'PSD 版本已切換');
     items.push(
       await withStagedFile(h, png, { kind: 'paste', clock: localClock() }, (publish) => {
+        const source = liveItem(h, item.id);
+        requireAvailable(h, actor, source);
+        if (source.current_version_id !== doc.result.version_id) fail(409, 'PSD 版本已切換');
         const { file } = publish();
-        const placed = placeItem(h, 'user', file, {
+        const placed = placeItem(h, actor, file, {
           x: emptyRight(h, { ...item, rotation: 0 }, item),
           y: item.y,
           w: item.w,
           title: `${titleOf(item)} · ${name}`,
         });
-        thumbs.enqueue(h, file);
+        thumbs?.enqueue(h, file);
         return placed.item;
       }),
     );
   }
   return { items };
+}
+export function readPsdDocument(h: WorkHandle, itemId: string, versionId?: string) {
+  return document(h, itemId, versionId).result;
+}
+export function psdSummary({ version_id, manifest: m, state: s, manifest_modified }: Doc['result']) {
+  return {
+    version_id,
+    width: m.width,
+    height: m.height,
+    is_psb: m.isPsb,
+    layer_count: Array.from(allLayers(m.layers)).length,
+    active_comp_id: s.activeCompId,
+    use_original_composite: s.useOriginalComposite,
+    manifest_modified: !!manifest_modified,
+    comps: [...m.layerComps, ...s.userComps].map(({ id, name, source }) => ({ id, name, source })),
+  };
+}
+function editable(h: WorkHandle, id: string, actor: Actor, action: 'edit' | 'place' = 'edit') {
+  authorize(h, actor, action);
+  requireAvailable(h, actor, liveItem(h, id));
+  return document(h, id);
+}
+type StatePatch = Partial<PsdViewState>;
+export function updatePsdState(
+  h: WorkHandle,
+  id: string,
+  input: StatePatch | ((state: PsdViewState) => StatePatch),
+  actor: Actor = 'user',
+) {
+  const d = editable(h, id, actor),
+    { manifest, state } = d.result;
+  const patch = typeof input === 'function' ? input(state) : input;
+  const parsed = psdViewStateSchema.safeParse({ ...state, ...patch });
+  if (!parsed.success) fail(400, 'PSD 狀態欄位無效');
+  const next = checkedState(manifest, parsed.data);
+  if (patch.useOriginalComposite === undefined && (patch.overrides || patch.activeCompId !== undefined))
+    next.useOriginalComposite = false;
+  return save(d, manifest, next, actor);
+}
+export function organizePsdDocument(h: WorkHandle, id: string, body: Organize, actor: Actor = 'user') {
+  return organize(editable(h, id, actor), body, actor);
+}
+// A preceding render can merge/reset and remove assets while this request is queued.
+// Keep the original target, but only render from the snapshot if its version and state stamp still match.
+function renderDocument<T>(
+  h: WorkHandle,
+  id: string,
+  actor: Actor,
+  action: 'edit' | 'place',
+  run: (d: Doc) => Promise<T>,
+) {
+  const d = editable(h, id, actor, action);
+  return renderJob(h, () => {
+    authorize(h, actor, action);
+    const item = liveItem(h, id);
+    requireAvailable(h, actor, item);
+    if (
+      item.current_version_id !== d.result.version_id ||
+      !h.db.prepare('SELECT 1 FROM psd_documents WHERE version_id=? AND updated_at=?').get(d.result.version_id, d.stamp)
+    )
+      fail(409, 'PSD 已更新，請重新讀取後再試');
+    return run(d);
+  });
+}
+export function mergePsdDocument(h: WorkHandle, id: string, body: Merge, actor: Actor = 'user') {
+  return renderDocument(h, id, actor, 'edit', (d) => merge(d, body, actor));
+}
+export function materializePsdDocument(
+  h: WorkHandle,
+  id: string,
+  body: RequestOf<'materializePsd'>['body'],
+  thumbs?: Thumbnails,
+  actor: Actor = 'user',
+) {
+  return renderDocument(h, id, actor, 'place', (d) => materialize(d, body, thumbs, actor));
+}
+export function resetPsdDocument(h: WorkHandle, id: string, actor: Actor = 'user') {
+  return renderDocument(h, id, actor, 'edit', async (d) => {
+    const m = psdManifestSchema.parse(JSON.parse(d.initial));
+    const result = save(d, m, initialPsdState(m), actor);
+    collectMerged(d.dir, m);
+    return result;
+  });
 }
 export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails) {
   register(app, 'stackCanvasImages', ({ params, body }) => stackCanvasImages(works.get(params.id), body, thumbs));
@@ -416,15 +509,10 @@ export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnai
       .header('Content-Disposition', 'attachment; filename="composition.png"');
     return png;
   });
-  register(app, 'getPsdManifest', ({ params: p }) => document(works.get(p.id), p.item_id).result);
+  register(app, 'getPsdManifest', ({ params: p }) => readPsdDocument(works.get(p.id), p.item_id));
   register(app, 'patchPsdState', ({ params: p, body }) => {
-    const doc = document(works.get(p.id), p.item_id),
-      { manifest: m, state } = doc.result;
-    const next = checkedState(m, { ...state, ...body });
-    if (body.useOriginalComposite === undefined && (body.overrides || body.activeCompId !== undefined))
-      next.useOriginalComposite = false;
-    const saved = save(doc, m, next);
-    return { version_id: saved.version_id, state: saved.state };
+    const { version_id, state } = updatePsdState(works.get(p.id), p.item_id, body);
+    return { version_id, state };
   });
   register(app, 'psdAsset', async ({ params: p }, reply) => {
     const h = works.get(p.id),
@@ -450,23 +538,10 @@ export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnai
       return png;
     });
   });
-  register(app, 'materializePsd', ({ params: p, body }) => {
-    const h = works.get(p.id);
-    return renderJob(h, () => materialize(document(h, p.item_id), body, thumbs));
-  });
-  register(app, 'mergePsdLayers', ({ params: p, body }) => {
-    const h = works.get(p.id);
-    return renderJob(h, () => merge(document(h, p.item_id), body));
-  });
-  register(app, 'organizePsdLayers', ({ params: p, body }) => organize(document(works.get(p.id), p.item_id), body));
-  register(app, 'resetPsd', ({ params: p }) => {
-    const h = works.get(p.id);
-    return renderJob(h, async () => {
-      const d = document(h, p.item_id),
-        m = psdManifestSchema.parse(JSON.parse(d.initial));
-      const result = save(d, m, initialPsdState(m));
-      collectMerged(d.dir, m);
-      return result;
-    });
-  });
+  register(app, 'materializePsd', ({ params: p, body }) =>
+    materializePsdDocument(works.get(p.id), p.item_id, body, thumbs),
+  );
+  register(app, 'mergePsdLayers', ({ params: p, body }) => mergePsdDocument(works.get(p.id), p.item_id, body));
+  register(app, 'organizePsdLayers', ({ params: p, body }) => organizePsdDocument(works.get(p.id), p.item_id, body));
+  register(app, 'resetPsd', ({ params: p }) => resetPsdDocument(works.get(p.id), p.item_id));
 }
