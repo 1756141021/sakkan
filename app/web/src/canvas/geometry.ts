@@ -1,6 +1,6 @@
 import { THUMB_SIZES, type ResponseOf, type Work } from '@sakkan/shared';
 import type { ZoomAction } from './shortcuts';
-export type View = NonNullable<Work['viewport_json']>;
+export type View = NonNullable<Work['viewport_json']> & { mirrorWidth?: number };
 export type Scene = ResponseOf<'getWork'>;
 export type Tile = Scene['items'][number];
 export type Point = { x: number; y: number };

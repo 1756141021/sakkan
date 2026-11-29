@@ -387,6 +387,11 @@ export function invalidatePsdVersion(workId: string, itemId: string, versionId: 
 export function subscribePsd(ref: Identity, notify: () => void) {
   return entry(ref).subscribe(notify);
 }
+// The search palette only reads documents already in memory; never load a PSD to search it.
+export function cachedLayerNames(ref: Identity) {
+  const d = entries.get(key(ref))?.doc;
+  return d ? [...walk(d.layers)].map((l) => l.name) : [];
+}
 export function psdSnapshot(ref: Identity) {
   return entry(ref).snapshot();
 }

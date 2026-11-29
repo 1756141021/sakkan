@@ -1,3 +1,4 @@
+import { hasMask, maskOf, maskTexture, useMaskDraft } from './artist/softMask';
 import { createElement, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type Konva from 'konva';
 import { Shape } from 'react-konva';
@@ -95,6 +96,20 @@ function drawTile(ctx: CanvasRenderingContext2D, t: TilePosition, img: CanvasIma
   ctx.restore();
 }
 type Positions = ReadonlyMap<string, TilePosition>;
+function maskedTextures(
+  stack: PaintStack,
+  images: Map<string, Texture>,
+  draft: ReturnType<typeof useMaskDraft.getState>,
+) {
+  const out = new Map(images);
+  for (const u of stack.units)
+    for (const t of [u.base, ...u.clips]) {
+      const tex = images.get(t.id),
+        stroke = draft?.id === t.id ? draft.stroke : undefined;
+      if (tex && (hasMask(t) || stroke)) out.set(t.id, { ...tex, pixels: maskTexture(tex.pixels, maskOf(t), stroke) });
+    }
+  return out;
+}
 function stackPainter(stack: PaintStack, images: Map<string, Texture>, positions: Positions, scale: number) {
   const pos = (t: Tile) => positions.get(t.id) ?? t;
   const scratch = canvas(),
@@ -187,7 +202,7 @@ export async function captureStack(
   scale: number,
 ) {
   const map = await textures(work, inputs(work, stack, stacks, scale));
-  return stackPainter(stack, map, new Map(tiles.map((t) => [t.id, t])), scale);
+  return stackPainter(stack, maskedTextures(stack, map, null), new Map(tiles.map((t) => [t.id, t])), scale);
 }
 export function StackPicture({
   work,
@@ -243,16 +258,19 @@ export function StackPicture({
       live = false;
     };
   }, [work, list, revision]);
+  const draft = useMaskDraft((d) =>
+    d && stack.units.some((u) => u.base.id === d.id || u.clips.some((t) => t.id === d.id)) ? d : null,
+  );
   const sceneFunc = useMemo(
     () =>
       loaded &&
       stackPainter(
         stack,
-        loaded,
+        maskedTextures(stack, loaded, draft),
         new Map<string, TilePosition>([...tiles.map((t) => [t.id, t] as const), ...positions]),
         density,
       ),
-    [stack, tiles, positions, density, loaded],
+    [stack, tiles, positions, density, loaded, draft],
   );
   return sceneFunc && createElement(Shape, { name: 'stack-picture', listening: false, sceneFunc });
 }

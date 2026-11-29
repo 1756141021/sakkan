@@ -1,6 +1,7 @@
 import { useEffect, type DragEvent, type RefObject } from 'react';
 import { isMarkdownFile, isPsdFile, markdownMime, psdMime } from '@sakkan/shared';
 import { run, useSpace } from '../api/workspace';
+import { artworkPoint } from './artist/useCanvasInspect';
 import { uploadFile } from '../api/client';
 import { world, type Point } from './geometry';
 const known = new Map([
@@ -42,6 +43,6 @@ export function useImageDrop(id: string, mouse: RefObject<Point>) {
   }, [id]);
   return (e: DragEvent) => {
     e.preventDefault();
-    place(e.dataTransfer, { x: e.clientX, y: e.clientY }, false);
+    place(e.dataTransfer, artworkPoint(e), false);
   };
 }

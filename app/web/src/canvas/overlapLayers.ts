@@ -1,3 +1,4 @@
+import { hasMask } from './artist/softMask';
 import { bounds, PSD_BLEND_LABELS } from '@sakkan/shared';
 import { byZ, isShown, opacityOf as opacityOfTile, type Scene, type Tile } from './geometry';
 import { layerTree, groupOf, type CanvasLayerGroup } from './overlapTree';
@@ -106,6 +107,7 @@ export function overlapProjection(
   index: ReturnType<typeof overlapIndex>,
   cluster: Cluster | undefined,
   local: OverlapPreview,
+  maskItemId?: string,
 ): Scene {
   const result = new Map<string, RenderTile>();
   const members = new Set(cluster?.layers.map((t) => t.id));
@@ -167,7 +169,8 @@ export function overlapProjection(
       for (const u of units) {
         const t = u.base,
           opacity = opacityForGroup(t, g);
-        if (u.clips.length) result.set(t.id, { ...t, stackOnlyHit: true, paintStack: { units: [u], group: g } });
+        if (u.clips.length || t.id === maskItemId || hasMask(t))
+          result.set(t.id, { ...t, stackOnlyHit: true, paintStack: { units: [u], group: g } });
         else if (opacity !== opacityOfTile(t)) result.set(t.id, { ...t, data_json: { ...t.data_json, opacity } });
       }
   }
@@ -175,7 +178,8 @@ export function overlapProjection(
   for (const t of scene.items) {
     const component = index.byId.get(t.id);
     if (!component) {
-      if (t.kind === 'image' && (groupOf(t) || t.data_json.clipping === true)) paintRun([t], groupOf(t));
+      if (t.kind === 'image' && (groupOf(t) || t.data_json.clipping === true || t.id === maskItemId || hasMask(t)))
+        paintRun([t], groupOf(t));
       continue;
     }
     if (visited.has(component)) continue;

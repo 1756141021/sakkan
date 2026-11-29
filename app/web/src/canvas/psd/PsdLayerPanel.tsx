@@ -38,6 +38,7 @@ import { run, useSpace } from '../../api/workspace';
 import type { Size } from '../../comments/model';
 import { clampEdge, useUiScale, viewportLayoutSize } from '../../ui/scale';
 import type { Point, Tile } from '../geometry';
+import { useCanvasInspect } from '../artist/useCanvasInspect';
 import { layerPosition } from '../layerPosition';
 import { tileMedia, useTilePosition } from '../media/session';
 import {
@@ -71,12 +72,13 @@ const act = (fn: () => unknown) => run(async () => fn());
 function usePlacement(t: Tile, size: Size) {
   const ref = useRef<HTMLElement>(null),
     zoom = useUiScale(),
+    flip = useCanvasInspect((s) => s.flipX),
     view = useSpace((s) => s.view);
   const box = bounds(useTilePosition(t) ?? t);
   useLayoutEffect(() => {
     const el = ref.current!;
     const rect = new DOMRect(
-      box.x * view.scale + view.x,
+      flip ? size.width - (box.x + box.w) * view.scale - view.x : box.x * view.scale + view.x,
       box.y * view.scale + view.y,
       box.w * view.scale,
       box.h * view.scale,
@@ -95,7 +97,7 @@ function usePlacement(t: Tile, size: Size) {
     [el, ...blockers].forEach((n) => ro.observe(n));
     place();
     return () => ro.disconnect();
-  }, [view, box.x, box.y, box.w, box.h, size.width, size.height, zoom, t.id]);
+  }, [view, box.x, box.y, box.w, box.h, size.width, size.height, zoom, t.id, flip]);
   return ref;
 }
 

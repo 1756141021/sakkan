@@ -1,3 +1,6 @@
+import { ArtistOverlays } from './artist/ArtistOverlays';
+import { useInspectStage, useDisplayView } from './artist/useCanvasInspect';
+import { useArtistTools } from './artist/useArtistTools';
 import { useBackgroundDraft } from '../api/background';
 import { OverlapLayerPanel } from './OverlapLayerPanel';
 import { noPreview, overlapIndex, overlapProjection, type OverlapPreview } from './overlapLayers';
@@ -92,7 +95,10 @@ function Overlays({
   t?: Tile;
   size: Size;
 }) {
-  const view = useSpace((s) => s.view);
+  const view = useDisplayView(
+    useSpace((s) => s.view),
+    size.width,
+  );
   const tiles = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   return (
     <>
@@ -103,8 +109,10 @@ function Overlays({
     </>
   );
 }
-function AtView({ children }: { children: (view: View) => ReactNode }) {
-  return children(useSpace((s) => s.view));
+function AtView({ children, displayWidth }: { children: (view: View) => ReactNode; displayWidth?: number }) {
+  const view = useSpace((s) => s.view),
+    display = useDisplayView(view, displayWidth ?? 0);
+  return children(displayWidth === undefined ? view : display);
 }
 type ArtworkProps = Omit<ComponentProps<typeof CanvasTiles>, 'view'> & {
   groups: Tile[];
@@ -212,7 +220,11 @@ function useCanvasOverlap(scene: Scene, media: MediaSession) {
     if (pin && !overlaps.byId.has(pin)) setPin(null);
   }, [pin, overlaps]);
   const [local, setLocal] = useState<OverlapPreview>(noPreview);
-  const displayScene = useMemo(() => overlapProjection(scene, stable, cluster, local), [scene, stable, local, cluster]);
+  const maskItemId = useArtistTools((s) => (s.tool?.kind === 'mask' ? s.tool.id : undefined));
+  const displayScene = useMemo(
+    () => overlapProjection(scene, stable, cluster, local, maskItemId),
+    [scene, stable, local, cluster, maskItemId],
+  );
   return { cluster, multiIds, pin, setPin, local, setLocal, displayScene };
 }
 function CanvasLayers({
@@ -271,6 +283,9 @@ function Surface({ scene }: { scene: Scene }) {
   const id = scene.work.id,
     surface = useSurface(id),
     { size, stage } = surface;
+  const inspectStyle = useInspectStage(stage);
+  const tool = useArtistTools((s) => s.tool);
+  const editing = tool?.kind === 'mask' || tool?.kind === 'crop' || tool?.kind === 'eye';
   const [media] = useState(() => new MediaSession());
   const overlap = useCanvasOverlap(scene, media);
   const [operating, setOperating] = useState<string | string[] | null>(null);
@@ -323,18 +338,20 @@ function Surface({ scene }: { scene: Scene }) {
         onDrop={surface.drop}
       >
         <AtView>{(view) => <DotGrid view={view} setting={setting} />}</AtView>
-        <Stage {...size} ref={stage}>
-          <Artwork
-            {...{ id, size, selected, snap, movement, measureNote, groups, target }}
-            marquee={pointer.marquee}
-            drawing={rendered}
-            outlines={ids}
-            operating={setOperating}
-            draft={pen.draft}
-            inking={!!pen.active}
-          />
-        </Stage>
-        <AtView>
+        <div className="artist-artwork" style={inspectStyle}>
+          <Stage {...size} ref={stage}>
+            <Artwork
+              {...{ id, size, selected, snap, movement, measureNote, groups, target }}
+              marquee={pointer.marquee}
+              drawing={rendered}
+              outlines={ids}
+              operating={setOperating}
+              draft={pen.draft}
+              inking={!!pen.active}
+            />
+          </Stage>
+        </div>
+        <AtView displayWidth={size.width}>
           {(view) => (
             <>
               <GroupNames groups={groups} {...{ scene, view, size, movement, closeMedia, ids }} />
@@ -348,8 +365,9 @@ function Surface({ scene }: { scene: Scene }) {
         </span>
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
-      <CanvasLayers {...{ scene, size, selected, tile, drawing, setPreview, overlap }} />
-      <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />
+      {!editing && <CanvasLayers {...{ scene, size, selected, tile, drawing, setPreview, overlap }} />}
+      {!editing && <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />}
+      <ArtistOverlays {...{ scene, stage, size }} />
     </MediaContext.Provider>
   );
 }

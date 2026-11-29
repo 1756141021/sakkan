@@ -37,6 +37,10 @@ const upload = z
     '上傳內容不能為空',
   );
 const compareSide = z.strictObject({ item_id: id, version_id: id });
+const unit = z.number().min(0).max(1);
+const cropRect = z
+  .strictObject({ x: unit, y: unit, w: z.number().gt(0).max(1), h: z.number().gt(0).max(1) })
+  .refine((r) => r.x + r.w <= 1.001 && r.y + r.h <= 1.001, '裁切範圍不能超過圖片邊界');
 const mediaResult = z.strictObject({ item: itemSchema, version: versionSchema });
 const versionsPath = `${itemPath}/versions` as const;
 const versionList = z
@@ -63,6 +67,12 @@ export const mediaEndpoints = {
         title: label.optional(),
       }),
     }),
+    mediaResult,
+  ),
+  cropItem: endpoint(
+    'POST',
+    `${itemPath}/crop`,
+    itemRequest.extend({ body: z.strictObject({ rect: cropRect, title: label.optional() }) }),
     mediaResult,
   ),
   putPoster: endpoint(

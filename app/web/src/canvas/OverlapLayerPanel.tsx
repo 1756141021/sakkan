@@ -52,6 +52,9 @@ import {
   type LayerActions,
 } from './overlapTree';
 import './psd/psd-panel.css';
+import { MaskBadge, editMask } from './artist/MaskBadge';
+import { maskOf } from './artist/softMask';
+import { useCanvasInspect } from './artist/useCanvasInspect';
 import './overlap-panel.css';
 
 type Props = {
@@ -71,13 +74,15 @@ const nameOf = (r: Entry) => ('members' in r ? r.group.name : titleOf(r));
 function usePlacement(box: Cluster['box'], size: Size) {
   const ref = useRef<HTMLElement>(null),
     zoom = useUiScale(),
+    flip = useCanvasInspect((s) => s.flipX),
     view = useSpace((s) => s.view);
   useLayoutEffect(() => {
     const el = ref.current!;
     const place = () => {
       const width = el.offsetWidth,
         height = el.offsetHeight,
-        left = view.x + box.x * view.scale,
+        origin = view.x + box.x * view.scale,
+        left = flip ? size.width - origin - box.w * view.scale : origin,
         right = left + box.w * view.scale + 14;
       const x = right + width * zoom <= size.width ? right : left - 14 - width * zoom;
       el.style.left = `${clampEdge(x / zoom, width, size.width / zoom)}px`;
@@ -87,7 +92,7 @@ function usePlacement(box: Cluster['box'], size: Size) {
     ro.observe(el);
     place();
     return () => ro.disconnect();
-  }, [box.x, box.y, box.w, box.h, size.width, size.height, view, zoom]);
+  }, [box.x, box.y, box.w, box.h, size.width, size.height, view, zoom, flip]);
   return ref;
 }
 function Rename({ value, label, finish }: { value: string; label: string; finish: (s?: string) => void }) {
@@ -384,6 +389,7 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
                 {sha && <img alt="" draggable={false} loading="lazy" src={imageUrl(work, sha, 320)} />}
               </span>
             )}
+            {t && <MaskBadge t={t} />}
             <div className="psd-row-info">
               <div className="psd-name-line">
                 {f && editing === key ? (
@@ -566,6 +572,24 @@ function rowMenu(
     locked = chosen.some((t) => t.locked),
     clipped = r.data_json.clipping === true;
   return [
+    { label: '編輯軟邊遮罩', disabled: r.locked || !r.current_version, perform: () => editMask(r) },
+    ...(maskOf(r).strokes.length
+      ? [
+          {
+            label: maskOf(r).disabled ? '啟用遮罩' : '停用遮罩',
+            disabled: r.locked,
+            perform: () =>
+              a.update(r, (t) => ({
+                data_json: { ...t.data_json, soft_mask: { ...maskOf(t), disabled: !maskOf(t).disabled } },
+              })),
+          },
+          {
+            label: '清除軟邊遮罩',
+            disabled: r.locked,
+            perform: () => a.update(r, (t) => ({ data_json: { ...t.data_json, soft_mask: { strokes: [] } } })),
+          },
+        ]
+      : []),
     { label: '建立圖層資料夾', disabled: locked, perform: () => a.createFolder(ids, false) },
     ...(chosen.length > 1
       ? [{ label: '建立單選差分組', disabled: locked, perform: () => a.createFolder(ids, true) }]

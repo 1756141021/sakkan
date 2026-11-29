@@ -1,17 +1,15 @@
 import type { BridgeMessage } from '@sakkan/shared';
 import { pageUrl, sandboxOrigin } from '@sakkan/shared';
+import type { View } from '../geometry';
 import { screen } from '../../comments/model';
-export function pageTransform(
-  t: { x: number; y: number; w: number; h: number; rotation: number },
-  view: { x: number; y: number; scale: number },
-) {
+export function pageTransform(t: { x: number; y: number; w: number; h: number; rotation: number }, view: View) {
   const { x, y } = screen(t, view);
   return {
     left: x,
     top: y,
     width: t.w,
     height: t.h,
-    transform: `rotate(${t.rotation}deg) scale(${view.scale})`,
+    transform: `${view.mirrorWidth === undefined ? '' : 'scaleX(-1) '}rotate(${t.rotation}deg) scale(${view.scale})`,
   };
 }
 export class PageBridge {

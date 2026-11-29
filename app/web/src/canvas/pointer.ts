@@ -22,6 +22,7 @@ import {
   type Location,
 } from '../input/match';
 import { world, zoom, type Point, type Tile, type View } from './geometry';
+import { reflect, useCanvasInspect } from './artist/useCanvasInspect';
 import { pointerPoint, type useSurface } from './useSurface';
 
 type Gesture = {
@@ -109,7 +110,7 @@ function useContextGesture(tiles: Tile[]) {
           r.w = Math.max(1 / view.scale, r.w);
           r.h = Math.max(1 / view.scale, r.h);
         }
-        select(!drawing && t ? t.id : null, at);
+        select(!drawing && t ? t.id : null, reflect(at));
         return beginDraft(
           scene,
           g.start,
@@ -120,7 +121,7 @@ function useContextGesture(tiles: Tile[]) {
               : [],
           isAdditive(action),
           drawing ? r : undefined,
-          at,
+          reflect(at),
           g.keepPanel,
         );
       };
@@ -276,7 +277,7 @@ export function useCanvasPointer(
       (!pan || place === 'blank') &&
       (!e.defaultPrevented || pan)
     ) {
-      select(tile ?? null, at);
+      select(tile ?? null, reflect(at));
     }
   }
   function move(e: UiPointer) {
@@ -309,7 +310,7 @@ export function useCanvasPointer(
       p.dragTrace?.start();
       if (scene) {
         closeMedia();
-        selectMany(enclosedItems(box(p.marquee, world(at, view)), [...tiles, ...groups], scene.items), at);
+        selectMany(enclosedItems(box(p.marquee, world(at, view)), [...tiles, ...groups], scene.items), reflect(at));
       }
       comment.cancel();
       p.dragTrace?.end(scene ? undefined : '沒有開啟作品');
@@ -326,19 +327,19 @@ export function useCanvasPointer(
       if (p.area) p.dragTrace?.end(reason);
     } else if (result === 'click') {
       if (p.closeMedia) closeMedia();
-      if (p.clearBlank) select(null, at);
+      if (p.clearBlank) select(null, reflect(at));
       const click = p.click?.id ?? null;
       const finishComment = comment.take(at, click, p.contextBlocked);
       const fire = () => {
         const done = traceInput(p.click);
         if (click === 'toggleSelection') {
-          const reason = p.item ? toggleSelected(p.item, at) : '找不到這個物件';
+          const reason = p.item ? toggleSelected(p.item, reflect(at)) : '找不到這個物件';
           done?.(reason);
         } else if (click === 'delete') {
           if (p.item) run(async () => observeInput(() => remove(id, p.item!), done));
           else done?.('找不到這個物件');
         } else {
-          if (p.deferSelect && p.item && selectedIds().includes(p.item)) select(p.item, at);
+          if (p.deferSelect && p.item && selectedIds().includes(p.item)) select(p.item, reflect(at));
           const reason = finishComment();
           done?.(reason);
         }
@@ -349,7 +350,7 @@ export function useCanvasPointer(
           timer.current = null;
           comment.cancel();
           if (p.double.id === 'threadList') {
-            showThreads(at);
+            showThreads(reflect(at));
             traceInput(p.double)?.();
           }
         } else if (p.click) {
@@ -390,7 +391,11 @@ export function bindCanvasWheel(stage: Konva.Stage) {
     if (!p && !inputDebugEnabled) return;
     const action = matchWheel(event);
     const before = useSpace.getState().view;
-    const view = p && wheelView(action, p, before, event);
+    const delta =
+      useCanvasInspect.getState().flipX && action === 'scrollHorizontal'
+        ? { deltaX: -(event.deltaX || event.deltaY), deltaY: 0 }
+        : event;
+    const view = p && wheelView(action, p, before, delta);
     if (view) viewport(view);
     if (inputDebugEnabled && action) {
       const amount = action === 'scrollHorizontal' ? event.deltaX || event.deltaY : event.deltaY;

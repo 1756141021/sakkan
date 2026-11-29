@@ -4,11 +4,12 @@ import { setCapture, useSpace, viewport } from '../api/workspace';
 import type { DragTrace } from '../input/trace';
 import { useInputs } from '../input/store';
 import { captureCover } from './cover';
+import { artworkPoint } from './artist/useCanvasInspect';
 import { useImageDrop } from './useImageDrop';
 import type { Point } from './geometry';
 
 const dimensions = () => ({ width: window.innerWidth, height: window.innerHeight });
-export const pointerPoint = (e: { clientX: number; clientY: number }): Point => ({ x: e.clientX, y: e.clientY });
+export const pointerPoint = artworkPoint;
 export function useSurface(id: string) {
   const [size, setSize] = useState(dimensions),
     [dragging, setDragging] = useState(false);
@@ -58,7 +59,7 @@ export function useSurface(id: string) {
       const view = useSpace.getState().view;
       current.pointer = mouse.current;
       setDragging(true);
-      viewport({ ...view, x: view.x + e.clientX - pointer.x, y: view.y + e.clientY - pointer.y });
+      viewport({ ...view, x: view.x + mouse.current.x - pointer.x, y: view.y + mouse.current.y - pointer.y });
     }
     return true;
   }

@@ -29,7 +29,10 @@ export function useBubbleDrag(t: ThreadSummary, view: View, toggle: () => void, 
     if (t.updated_at > saved.updated_at || matches) setPending(null);
   }, [pending, t.updated_at, t.anchor_item_id, t.anchor_u, t.anchor_v, t.anchor_x, t.anchor_y]);
   function position(e: PointerEvent, d: NonNullable<typeof drag.current>) {
-    return { x: d.at.x + (e.clientX - d.from.x) / view.scale, y: d.at.y + (e.clientY - d.from.y) / view.scale };
+    return {
+      x: d.at.x + ((view.mirrorWidth === undefined ? 1 : -1) * (e.clientX - d.from.x)) / view.scale,
+      y: d.at.y + (e.clientY - d.from.y) / view.scale,
+    };
   }
   return {
     anchor: screen(anchor, view),

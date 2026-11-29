@@ -8,11 +8,12 @@ import type { Point, Tile } from '../geometry';
 import { appendPoint, imagePoint, naturalSize, simplifyPen } from './geometry';
 import { usePen } from './settings';
 import { mediaTile } from '../media/session';
+import { artworkPoint } from '../artist/useCanvasInspect';
 import { fontRatio } from './textStyle';
 
 type Moving = { pointer: number; tile: Tile; data: Exclude<StrokeData, { tool: 'text' }> };
 type Label = { tile: Tile; point: Point; color: string; width: number; background: string | null; fontSize: number };
-const at = (e: PointerEvent, t: Tile) => imagePoint({ x: e.clientX, y: e.clientY }, t, useSpace.getState().view);
+const at = (e: PointerEvent, t: Tile) => imagePoint(artworkPoint(e), t, useSpace.getState().view);
 function textData(label: Label, text: string): StrokeData {
   return {
     tool: 'text',
@@ -74,7 +75,7 @@ export function usePenGesture(id: string, tile?: Tile) {
     cancel,
     down(e: PointerEvent, stage: Konva.Stage | null) {
       if (!active || !tile || !tool || e.button !== 0 || !e.isPrimary || moving.current) return;
-      const node = stage?.getIntersection({ x: e.clientX, y: e.clientY });
+      const node = stage?.getIntersection(artworkPoint(e));
       if (node?.findAncestor('.tile', true)?.id() !== tile.id) return;
       e.preventDefault();
       e.stopPropagation();

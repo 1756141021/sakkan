@@ -215,6 +215,12 @@ const examples: Examples = {
     { item: f.item, version: f.version },
     f.item,
   ],
+  cropItem: [
+    { ...byItem, body: { rect: { x: 0.1, y: 0.2, w: 0.5, h: 0.4 }, title: '裁切' } },
+    { ...byItem, body: { rect: { x: 0.8, y: 0.2, w: 0.5, h: 0.4 } } },
+    { item: f.item, version: f.version },
+    f.item,
+  ],
   stackCanvasImages: [
     {
       params,

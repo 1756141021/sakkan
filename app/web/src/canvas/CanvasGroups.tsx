@@ -4,7 +4,7 @@ import { Columns2, Group as GroupIcon, LayoutGrid, Trash2, Ungroup } from 'lucid
 import { Layer, Rect } from 'react-konva';
 import { run, select, selectedIds, toggleSelected, useSpace } from '../api/workspace';
 import { groupMarks } from '../comments/groupMarks';
-import { screen, screenRect, type Rect as Box, type Size } from '../comments/model';
+import { screenRect, type Rect as Box, type Size } from '../comments/model';
 import { beginDraft, useComments } from '../comments/state';
 import { isAdditive, isComment, snapPaused } from '../input/actions';
 import { observeInput, traceInput, traceKey } from '../input/trace';
@@ -12,6 +12,7 @@ import { bindingHint, pointerBinding, trackPointer } from '../input/match';
 import { useInputs } from '../input/store';
 import { clampEdge, useUiScale } from '../ui/scale';
 import { IconButton, token } from '../ui/components';
+import { reflect } from './artist/useCanvasInspect';
 import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupName, ungroup } from './groupActions';
 import { itemTree, outerFrame } from './groupGeometry';
 import { renderGroupMarkdown } from './markdown';
@@ -187,7 +188,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
     if (!p || p.id !== e.pointerId || !p.draggable || !p.tracking.move(e)) return;
     const { tile, at: start } = p;
     function update(event: MouseEvent) {
-      const at = world(point(event), useSpace.getState().view);
+      const at = world(reflect(point(event)), useSpace.getState().view);
       movement.update(tile.id, { x: tile.x + at.x - start.x, y: tile.y + at.y - start.y }, event);
     }
     if (!p.dragging) {
@@ -222,7 +223,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
       select(g.id, at);
       const reason = beginDraft(
         live,
-        world(at, useSpace.getState().view),
+        world(reflect(at), useSpace.getState().view),
         marks,
         isAdditive(action),
         undefined,
@@ -249,7 +250,7 @@ function useGroupNamePointer({ g, scene, view, movement, closeMedia }: NameProps
       press.current = {
         id: e.pointerId,
         tile: realGroup(),
-        at: world(point(e.nativeEvent), view),
+        at: world(reflect(point(e.nativeEvent)), view),
         tracking: trackPointer(e),
         action,
         primary,
@@ -275,7 +276,7 @@ function GroupName(props: NameProps) {
   const work = scene.work.id;
   const name = titleOf(g);
   const html = useMemo(() => ({ __html: renderGroupMarkdown(name) }), [name]);
-  const { x, y } = screen(g, view);
+  const { x, y } = screenRect(g, view);
   return (
     <div className="group-name" data-group-ui data-group-id={g.id} style={{ left: x, top: y - 6 }}>
       {editing ? (

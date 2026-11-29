@@ -1,3 +1,4 @@
+import { ArtistButtons } from '../canvas/artist/CanvasInspectBanner';
 import { useRef } from 'react';
 import { AgentControls } from './HistoryMenu';
 import { SettingsButton } from './SettingsWindow';
@@ -122,6 +123,7 @@ function Options({
 export function BackgroundMenu({ id, setting }: { id: string; setting: Background }) {
   return (
     <div className="view-controls">
+      <ArtistButtons />
       <SettingsButton />
       <WorkViewControls key={id} id={id} setting={setting} />
     </div>

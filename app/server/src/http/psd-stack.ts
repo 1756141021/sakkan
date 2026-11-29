@@ -7,11 +7,6 @@ import {
   bounds,
   titleOf,
   initialPsdState,
-  psdMime,
-  versionSchema,
-  psdManifestSchema,
-  psdViewStateSchema,
-  visibleLayers,
   psdLayerCompSchema,
   psdKeySchema,
   type PsdViewState,
@@ -23,7 +18,7 @@ import {
 } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
-import { archiveStamp, decode, getItem } from '../db/records.js';
+import { archiveStamp, getItem } from '../db/records.js';
 import { create, liveItem, writeVersion } from '../db/item-writes.js';
 import { editCanvas, type Step } from '../db/history.js';
 import { emptyRight } from '../db/copies.js';
@@ -31,9 +26,9 @@ import { canvasBlendMode, placeItem } from '../db/canvas.js';
 import { authorize } from '../db/permissions.js';
 import { requireAvailable } from '../db/protection.js';
 import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails } from '../blobs/store.js';
-import { listLayers } from '../db/layer-records.js';
-import { renderLayers } from '../blobs/layer-image.js';
-import { boundsOf, composePng, psdAssetPath, psdDir, psdJob } from '../blobs/psd-composite.js';
+import { canvasImagePixels, canvasImageSource, sameImageContent } from '../blobs/canvas-image.js';
+import { maskBudget, rasterizeSoftMask, readSoftMask } from '../blobs/soft-mask.js';
+import { boundsOf, composePng, psdAssetPath, psdJob } from '../blobs/psd-composite.js';
 import { capabilities, psdForVersion } from '../blobs/psd-parse.js';
 
 type Stack = RequestOf<'stackCanvasImages'>['body'];
@@ -44,19 +39,8 @@ function sources(h: WorkHandle, ids: string[]) {
   return ids
     .map((id) => {
       const item = liveItem(h, id);
-      if (item.kind !== 'image' || !item.current_version_id || !(item.w > 0 && item.h > 0))
-        fail(400, '請選取有圖片的圖層');
-      const version = versionSchema.parse(
-        decode(h.db.prepare('SELECT * FROM versions WHERE id=?').get(item.current_version_id)!),
-      );
-      const doc =
-        version.mime === psdMime
-          ? h.db
-              .prepare('SELECT manifest_json,state_json,updated_at FROM psd_documents WHERE version_id=?')
-              .get(version.id)
-          : undefined;
-      const overlays = version.mime === psdMime ? [] : visibleLayers(listLayers(h, version.id));
-      return { item, box: bounds(item), version, doc, overlays };
+      if (!(item.w > 0 && item.h > 0)) fail(400, '請選取有圖片的圖層');
+      return { item, box: bounds(item), ...canvasImageSource(h, item) };
     })
     .sort((a, b) => (a.item.z < b.item.z ? -1 : a.item.z > b.item.z ? 1 : a.item.id.localeCompare(b.item.id)));
 }
@@ -120,26 +104,73 @@ function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number) {
   }
   return { rect, union, density, px, width: px(rect.w), height: px(rect.h) };
 }
-async function imageSource(h: WorkHandle, { version, doc, overlays }: Source) {
-  if (doc) {
-    const m = psdManifestSchema.parse(JSON.parse(String(doc.manifest_json))),
-      s = psdViewStateSchema.parse(JSON.parse(String(doc.state_json)));
-    if (!m.hasCompositePreview || !s.useOriginalComposite || !version.poster_sha)
-      return composePng(psdDir(h.dir, version.id), m, s);
-  }
-  const path = filePath(h, fileRecord(h, version.poster_sha ?? version.blob_sha));
-  return overlays.length ? renderLayers(h, path, overlays) : path;
-}
 const imageData = (data: Buffer, width: number, height: number): PixelData => ({
   width,
   height,
   data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
 });
-async function transform(h: WorkHandle, dir: string, source: Source, size: ReturnType<typeof layout>, pack: boolean) {
+type MaskBudget = ReturnType<typeof maskBudget>;
+async function attachMask(
+  item: Item,
+  dir: string,
+  node: PsdLayerNode,
+  layer: Layer | undefined,
+  width: number,
+  height: number,
+  budget: MaskBudget,
+) {
+  const mask = readSoftMask(item.data_json.soft_mask);
+  if (!mask || (mask.disabled && !layer)) return;
+  const raster = rasterizeSoftMask(mask, width, height, budget),
+    rotation = item.rotation % 360;
+  // Rotating a raw single band in Sharp can produce RGB. Explicitly request one band again.
+  const data = rotation
+    ? await sharp(raster, { raw: { width, height, channels: 1 } })
+        .rotate(rotation, { background: '#ffffff' })
+        .extractChannel(0)
+        .raw()
+        .toBuffer()
+    : raster;
+  const { bbox } = node,
+    w = bbox.right - bbox.left,
+    h = bbox.bottom - bbox.top;
+  const raw = { width: w, height: h, channels: 1 as const };
+  if (!mask.disabled) {
+    // The compositor multiplies coverage by node.mask, preserving imageData's original alpha for PSD.
+    const asset = `${item.id}_mask.png`;
+    await sharp(data, { raw }).toColourspace('b-w').png().toFile(psdAssetPath(dir, asset));
+    node.mask = {
+      bbox,
+      defaultColor: 255,
+      disabled: false,
+      fromVectorData: false,
+      density: 1,
+      feather: 0,
+      originalAsset: asset,
+    };
+  }
+  if (layer) {
+    // ag-psd writes channel 0 of an RGBA PixelData as the Photoshop user mask.
+    const pixels = Buffer.allocUnsafe(data.length * 4);
+    for (let i = 0, p = 0; i < data.length; i++, p += 4) {
+      pixels[p] = pixels[p + 1] = pixels[p + 2] = data[i];
+      pixels[p + 3] = 255;
+    }
+    layer.mask = { ...bbox, defaultColor: 255, disabled: !!mask.disabled, imageData: imageData(pixels, w, h) };
+  }
+}
+async function transform(
+  h: WorkHandle,
+  dir: string,
+  source: Source,
+  size: ReturnType<typeof layout>,
+  pack: boolean,
+  budget: MaskBudget,
+) {
   const { item, box } = source;
   // libvips may rotate before resizing in one pipeline. Materialize the EXIF-oriented,
   // stretched layer first; its world rotation must always be the final operation.
-  const scaled = await sharp(await imageSource(h, source), { limitInputPixels: imagePixelLimit })
+  const scaled = await sharp(await canvasImagePixels(h, source), { limitInputPixels: imagePixelLimit })
     .autoOrient()
     .resize(size.px(item.w), size.px(item.h), { fit: 'fill' })
     .toColourspace('srgb')
@@ -185,6 +216,7 @@ async function transform(h: WorkHandle, dir: string, source: Source, size: Retur
         imageData: imageData(transformed.data, width, height),
       }
     : undefined;
+  await attachMask(item, dir, node, layer, scaled.info.width, scaled.info.height, budget);
   return { node, layer };
 }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -204,6 +236,7 @@ function groupOf(item: Item) {
 async function buildTree(h: WorkHandle, dir: string, rows: Source[], size: ReturnType<typeof layout>, pack: boolean) {
   const layers: PsdLayerNode[] = [],
     children: Layer[] = [];
+  const budget = maskBudget();
   let run: { id: string; node: PsdLayerNode; folder: Layer } | undefined;
   for (const source of rows) {
     const g = groupOf(source.item);
@@ -237,7 +270,7 @@ async function buildTree(h: WorkHandle, dir: string, rows: Source[], size: Retur
       run = { id: g.id, node, folder };
     }
     // A hidden base still owns its clipping stack. Never filter hidden rows out of the tree.
-    const { node, layer } = await transform(h, dir, source, size, pack);
+    const { node, layer } = await transform(h, dir, source, size, pack, budget);
     (run?.node.children ?? layers).push(node);
     if (layer) (run?.folder.children ?? children).push(layer);
   }
@@ -409,10 +442,7 @@ export async function stackCanvasImages(
       if (
         rows.some(
           (r, i) =>
-            r.item.id !== current[i].item.id ||
-            r.item.rev !== current[i].item.rev ||
-            r.doc?.updated_at !== current[i].doc?.updated_at ||
-            JSON.stringify(r.overlays) !== JSON.stringify(current[i].overlays),
+            r.item.id !== current[i].item.id || r.item.rev !== current[i].item.rev || !sameImageContent(r, current[i]),
         )
       )
         fail(409, '組合中的圖層已更新，請重試');

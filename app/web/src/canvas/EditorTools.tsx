@@ -1,4 +1,7 @@
+import { canCrop, toggleTool, useArtistTools } from './artist/useArtistTools';
+import { isRaster } from './media/session';
 import {
+  Eraser,
   ArrowDown,
   ArrowUp,
   ClipboardCopy,
@@ -21,6 +24,7 @@ import { bindingHint } from '../input/match';
 import { useInputs } from '../input/store';
 import { FreezeButton } from './media/MediaControls';
 export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
+  const tool = useArtistTools((s) => s.tool);
   return (
     <div className="tools">
       <IconButton
@@ -47,7 +51,24 @@ export function EditorTools({ scene, t }: { scene: Scene; t: Tile }) {
         label={t.locked ? '解除鎖定' : '鎖定'}
         onClick={() => run(() => update(scene, t, { locked: !t.locked }))}
       />
-      {t.kind !== 'note' && <IconButton icon={Crop} label="裁切" disabled />}
+      {t.kind !== 'note' && (
+        <IconButton
+          icon={Crop}
+          label="裁切"
+          disabled={!canCrop(t)}
+          aria-pressed={tool?.kind === 'crop' && tool.id === t.id}
+          onClick={() => toggleTool({ kind: 'crop', id: t.id })}
+        />
+      )}
+      {t.current_version && isRaster(t) && (
+        <IconButton
+          icon={Eraser}
+          label="軟邊遮罩"
+          disabled={t.locked}
+          aria-pressed={tool?.kind === 'mask' && tool.id === t.id}
+          onClick={() => toggleTool({ kind: 'mask', id: t.id })}
+        />
+      )}
       <ItemButton action="duplicate" scene={scene} t={t} />
       <FreezeButton id={scene.work.id} t={t} />
       <ItemButton action="delete" scene={scene} t={t} />
