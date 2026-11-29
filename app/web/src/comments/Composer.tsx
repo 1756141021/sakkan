@@ -133,6 +133,7 @@ export function Composer({ scene, drawing: artwork, view, size, t }: ComposerPro
                     focusKey={draft.point}
                     slashContext={{
                       workId: draft.workId,
+                      sessionId: draft.target.sessionId ?? undefined,
                       agentId: targetAgent?.id,
                       agentKind: targetAgent?.kind,
                       agentName: targetAgent?.name,

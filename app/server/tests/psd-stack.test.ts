@@ -183,7 +183,7 @@ test('keeps soft base alpha, hidden clipping bases, folder opacity, native child
   expect(folder).toMatchObject({ kind: 'group', visible: true, isRadioGroup: true });
   expect(Math.abs(folder.opacity - 0.5)).toBeLessThan(1 / 255);
   expect(state.radioGroups).toEqual({ [folder.id]: true });
-  expect(state.userComps).toMatchObject([
+  expect(manifest.layerComps).toMatchObject([
     {
       id: 'blue',
       name: '無剪裁',
@@ -195,6 +195,9 @@ test('keeps soft base alpha, hidden clipping bases, folder opacity, native child
       },
     },
   ]);
+  const reset = await f.success('resetPsd', params);
+  expect(reset.manifest.layerComps).toEqual(manifest.layerComps);
+  expect(reset.state.radioGroups).toEqual(state.radioGroups);
   expect(
     (await pixels((await f.call('exportPsdPng', params, { comp_id: 'blue' })).rawPayload)).at(10, 2)[3],
   ).toBeGreaterThan(120);
@@ -213,6 +216,58 @@ test('keeps soft base alpha, hidden clipping bases, folder opacity, native child
   expect((await exported()).at(1, 2)[3]).toBe(0);
   const hidden = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' });
   expect((await f.success('getPsdManifest', { id, item_id: hidden.item.id })).manifest.layers[0].visible).toBe(false);
+});
+test('applies sparse per-item and per-folder stack overrides without storing them or replacing orphan clips', async ({
+  f,
+}) => {
+  const { id, item_ids, base, over } = await setup(f),
+    group = { id: 'stack', name: 'overlap', blend_mode: 'pass-through' };
+  for (const item of [base, over])
+    await f.success(
+      'patchItem',
+      { id, item_id: item.id },
+      { rev: item.rev, data_json: { ...item.data_json, layer_group: group } },
+    );
+  const originals = (await f.success('getWork', { id })).items;
+  const overrides = {
+    [over.id]: { opacity: 0.5, blend_mode: 'hard-light', group_opacity: 0.5, group_blend_mode: 'hard light' },
+  };
+  const exported = await f.call('exportCanvasStack', { id }, { item_ids, overrides });
+  const expected = (await pixels(exported.rawPayload)).at(0, 7);
+  expect(expected[3]).toBe(128);
+  expect(expected.slice(0, 3)).not.toEqual([0, 128, 255]);
+  const packed = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd', overrides });
+  const { manifest } = await f.success('getPsdManifest', { id, item_id: packed.item.id });
+  expect(manifest.layers[0].blendMode).toBe('hard light');
+  expect(manifest.layers[0].opacity).toBeCloseTo(0.5, 2);
+  expect(manifest.layers[0].children![1].blendMode).toBe('hard light');
+  const flattened = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'flatten', overrides });
+  expect(
+    (await pixels((await f.call('downloadItem', { id, item_id: flattened.item.id })).rawPayload)).at(0, 7),
+  ).toEqual(expected);
+  const history = await f.success('listHistory', { id });
+  for (const bottom of [{ clipping: true }, { hidden: true }]) {
+    const result = await f.call(
+      'stackCanvasImages',
+      { id },
+      { item_ids, replace: true, mode: 'flatten', overrides: { [base.id]: bottom, [over.id]: { clipping: true } } },
+    );
+    expect(result.statusCode, result.body).toBe(400);
+  }
+  expect((await f.success('getWork', { id })).items.filter((i) => item_ids.includes(i.id))).toEqual(originals);
+  expect(await f.success('listHistory', { id })).toEqual(history);
+});
+test('uses oriented native width for EXIF-rotated base density', async ({ f }) => {
+  const { id } = await f.success('createWork', {}, {});
+  const jpeg = await sharp({ create: { width: 12, height: 8, channels: 3, background: 'red' } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const { item } = rest.upload.response.parse((await f.upload(id, jpeg, 'rotated.jpg')).json());
+  await f.success('patchItem', { id, item_id: item.id }, { rev: item.rev, w: 8, h: 12 });
+  const top = await tile(f, id, 'top', 'blue', 2, 2, item.x, item.y);
+  const output = await f.call('exportCanvasStack', { id }, { item_ids: [item.id, top.id] });
+  expect(await sharp(output.rawPayload).metadata()).toMatchObject({ width: 8, height: 12 });
 });
 test('replaces at the base z in one undoable step, retaining unrelated images and rejecting locked/invalid sources', async ({
   f,

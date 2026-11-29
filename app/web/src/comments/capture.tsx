@@ -1,8 +1,10 @@
 import Konva from 'konva';
-import { Group, Layer, Stage } from 'react-konva';
+import { Group, Image as KImage, Layer, Shape, Stage } from 'react-konva';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { captureStack } from '../canvas/overlapClip';
+import type { RenderTile } from '../canvas/overlapLayers';
 import {
   visibleLayers,
   bounds,
@@ -55,6 +57,7 @@ function offscreen(r: Rect, { width, height }: Size) {
         <Stage ref={ref} width={width} height={height}>
           <Layer listening={false}>
             <Group x={-r.x * sx} y={-r.y * sy} scaleX={sx} scaleY={sy}>
+              <KImage x={r.x} y={r.y} width={r.w} height={r.h} image={canvas} listening={false} />
               {children}
             </Group>
           </Layer>
@@ -64,6 +67,7 @@ function offscreen(r: Rect, { width, height }: Size) {
     if (!ref.current) throw Error('無法建立選區截圖');
     const layer = ref.current.getLayers()[0];
     layer.draw();
+    ctx.globalCompositeOperation = 'copy';
     ctx.drawImage(layer.getNativeCanvasElement(), 0, 0, width, height);
   };
   return { sx, sy, draw, png: () => canvas.toDataURL('image/png'), close: () => root.unmount() };
@@ -92,7 +96,14 @@ async function capture(
       }),
   );
   const layout = ordered.map((t) => notes.get(t.id) ?? t);
-  const tiles = layout.filter(intersects);
+  const positions = new Map(layout.map((t) => [t.id, t]));
+  const tiles = layout.filter(
+    (t) =>
+      intersects(t) ||
+      (t as RenderTile).paintStack?.units.some(
+        ({ base }) => !base.hidden && intersection(positions.get(base.id) ?? base, r),
+      ),
+  );
   const frames = new Map<string, Pick<Frame, 'context'>>();
   const { sx, sy, draw, png, close } = offscreen(r, captureSize(r, ordered));
   const batchSize = 4;
@@ -102,6 +113,9 @@ async function capture(
       const batch = tiles.slice(i, i + batchSize);
       const imgs = await Promise.all(
         batch.map(async (t) => {
+          const stack = (t as RenderTile).paintStack;
+          const paint = stack && (await captureStack(id, stack, stacks, layout, Math.max(sx, sy)));
+          if ((t as RenderTile).stackOnlyHit) return { paint, captureImage: null };
           const frame = await mediaFrame(
             { id, t, quality: captureSource(t, sx, sy), width: t.w * sx, height: t.h * sy },
             session,
@@ -109,21 +123,24 @@ async function capture(
           if (frame?.context) frames.set(t.id, { context: frame.context });
           const captureNote =
             t.kind === 'note' ? ((await rasterNote(noteBox(t, notes.has(t.id)), Math.max(sx, sy))) ?? null) : undefined;
-          return { ...(await source(id, t, sx, sy, frame, stacks.get(t.id))), captureNote };
+          return { paint, ...(await source(id, t, sx, sy, frame, stacks.get(t.id))), captureNote };
         }),
       );
       draw(
         batch.map((t, j) => (
-          <TileNode
-            key={t.id}
-            t={t}
-            agents={agents}
-            id={id}
-            scale={sx}
-            selected={false}
-            strokes={strokes.get(t.id)}
-            {...imgs[j]}
-          />
+          <Fragment key={t.id}>
+            {imgs[j].paint && <Shape listening={false} sceneFunc={imgs[j].paint} />}
+            <TileNode
+              key={t.id}
+              t={t}
+              agents={agents}
+              id={id}
+              scale={sx}
+              selected={false}
+              strokes={strokes.get(t.id)}
+              {...imgs[j]}
+            />
+          </Fragment>
         )),
       );
     }

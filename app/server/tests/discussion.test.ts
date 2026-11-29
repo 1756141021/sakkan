@@ -1,14 +1,52 @@
+import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { ulid } from 'ulid';
-import { rest, type CanvasEvent } from '@sakkan/shared';
+import { rest, THUMB_SIZES, type CanvasEvent } from '@sakkan/shared';
 import { test, host } from './fixture.js';
 import { replay } from '../src/db/events.js';
-import { conversation, screenshot } from './discussion-fixture.js';
+import { conversation, screenshot, uploadImage } from './discussion-fixture.js';
+import { filePath, fileRecord } from '../src/blobs/store.js';
 import { agentReply } from '../src/db/discussion.js';
 import { claimMessages } from '../src/db/feedback.js';
 import { dropThreadAnchors } from './migration-fixture.js';
+
+vi.mock('node:fs/promises', async (load) => {
+  const fs = await load<typeof import('node:fs/promises')>();
+  return { ...fs, readFile: vi.fn(fs.readFile) };
+});
+
+test('replaying a client key reads only its message and selections from an existing conversation', async ({ f }) => {
+  const { id, body } = await conversation(f);
+  const request = {
+    ...body,
+    selections: [
+      { kind: 'area', world_rect_json: { x: 0, y: 0, w: 8, h: 8 }, images: [], screenshot: await screenshot() },
+    ],
+  };
+  const first = await f.success('createMessage', { id }, request);
+  const other = await f.success('createMessage', { id }, { ...body, text: 'later', client_key: ulid() });
+  const h = f.works.get(id);
+  // If deduplication hydrates the unrelated row, its malformed legacy value fails validation.
+  h.db.prepare("UPDATE messages SET text='' WHERE id=?").run(other.message.id);
+  const duplicate = await f.success('createMessage', { id }, request);
+  expect(duplicate.message).toEqual(first.message);
+  expect(duplicate.selections).toEqual(first.selections);
+  expect(h.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE thread_id=?').get(first.thread.id)?.n).toBe(2);
+});
+
+test('upload renders both thumbnail sizes with one asynchronous read of the original', async ({ f }) => {
+  const { id } = await f.success('createWork', {}, {});
+  const uploaded = await uploadImage(f, id, 'shared-input.png');
+  const h = f.works.get(id);
+  const file = fileRecord(h, uploaded.version.blob_sha);
+  const source = filePath(h, file);
+  await f.thumbs.drain();
+  expect(vi.mocked(readFile).mock.calls.filter(([path]) => path === source)).toHaveLength(1);
+  for (const size of THUMB_SIZES)
+    expect(readFileSync(join(f.env.thumbs, `${file.sha}_${size}.webp`)).length).toBeGreaterThan(0);
+});
 
 test('merges a session into one thread, moves its anchor and keeps the first title', async ({ f }) => {
   const { id, session, agent, body } = await conversation(f);

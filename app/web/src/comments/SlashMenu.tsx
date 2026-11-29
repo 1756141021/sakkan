@@ -14,7 +14,13 @@ import { RefreshCw } from 'lucide-react';
 import { useAgentCommands, usePreloadCommands } from './useCommands';
 import './slash-menu.css';
 
-export type SlashContext = { workId: string; agentId?: string; agentKind?: Agent['kind']; agentName?: string };
+export type SlashContext = {
+  workId: string;
+  sessionId?: string;
+  agentId?: string;
+  agentKind?: Agent['kind'];
+  agentName?: string;
+};
 export type SlashHandle = { handleKey: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean };
 const isCommandToken = (value: string) => value.startsWith('/') && !/\s/.test(value);
 const refreshLabel = '重新整理指令清單';
@@ -74,14 +80,14 @@ export function SlashMenu(props: Props) {
   const { workId, agentId, agentKind } = props.context;
   const focused = useFocusedInput(props.input);
   const agent = focused && workId && agentKind !== 'external' ? agentId : undefined;
-  usePreloadCommands(workId, agent);
+  usePreloadCommands(workId, agent, props.context.sessionId);
   if (!agent || !isCommandToken(props.value)) return null;
   return <CommandMenu {...props} agent={agent} />;
 }
 
 function CommandMenu({ value, context, input, onChange, ref, agent }: Props & { agent: string }) {
   const { workId, agentKind, agentName } = context;
-  const { commands, refreshing, refresh } = useAgentCommands(workId, agent);
+  const { commands, refreshing, refresh } = useAgentCommands(workId, agent, context.sessionId);
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const id = useId();

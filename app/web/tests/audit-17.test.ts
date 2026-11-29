@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from 'react';
+import { Children, Fragment, createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { intersection, itemToWorld, messageByteLimit, type Selection } from '@sakkan/shared';
@@ -15,7 +15,7 @@ import { sendDraft } from '../src/comments/sendDraft';
 
 vi.mock('../src/api/client', () => ({ api: vi.fn(), asset: vi.fn() }));
 
-vi.mock('react-konva', () => ({ Stage: 'Stage', Layer: 'Layer', Group: 'Group' }));
+vi.mock('react-konva', () => ({ Stage: 'Stage', Image: 'Image', Shape: 'Shape', Layer: 'Layer', Group: 'Group' }));
 vi.mock('../src/canvas/TileNode', () => ({ TileNode: 'TileNode' }));
 vi.mock('../src/canvas/AgentNote', () => ({ NoteLinks: 'NoteLinks' }));
 vi.mock('../src/canvas/media/MediaPicture', () => ({ mediaFrame: async () => undefined }));
@@ -55,7 +55,11 @@ beforeEach(() => {
   // that draw pass, so we can observe which layers were composited into the output canvas.
   surfaces.render.mockImplementation((stage) => {
     const content = stage.props.children.props.children.props.children;
-    const name = Array.isArray(content) ? content.map((node: ReactElement) => node.type).join(',') : content.type;
+    const nodes = (children: ReactNode): string[] =>
+      (Children.toArray(children) as ReactElement<{ children: ReactNode }>[]).flatMap((node) =>
+        node.type === Fragment ? nodes(node.props.children) : node.type === 'Image' ? [] : [String(node.type)],
+      );
+    const name = nodes(content).join(',');
     stage.props.ref.current = { getLayers: () => [{ draw: () => {}, getNativeCanvasElement: () => name }] };
   });
 });
@@ -75,7 +79,7 @@ it('165: a links-only capture composites NoteLinks once with both endpoints, bef
   scene.agents = [{ id: 'agent', kind: 'pi' } as Drawing['agents'][number]];
   const [s] = await captureSelections('work', [{ kind: 'area', world_rect_json: { x: 40, y: 5, w: 5, h: 10 } }], scene);
   expect(surfaces.drawImage.mock.calls.map((c) => c[0])).toEqual(['NoteLinks']);
-  expect(surfaces.render.mock.calls[0][0].props.children.props.children.props.children.props.tiles).toEqual([
+  expect(surfaces.render.mock.calls[0][0].props.children.props.children.props.children[1].props.tiles).toEqual([
     base,
     note,
   ]);

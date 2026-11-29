@@ -101,7 +101,11 @@ export const agentEndpoints = {
   getAgentCommands: endpoint(
     'GET',
     `${agentPath}/commands`,
-    agentRequest.extend({ query: z.strictObject({ refresh: z.enum(['1', 'true']).optional() }).optional() }),
+    agentRequest.extend({
+      query: z
+        .strictObject({ refresh: z.enum(['1', 'true']).optional(), session_id: sessionSchema.shape.id.optional() })
+        .optional(),
+    }),
     commandCatalogSchema,
   ),
   sessionInfo: endpoint(

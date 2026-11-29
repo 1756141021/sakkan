@@ -302,7 +302,8 @@ it('shares one focus preload between both inputs; filters, navigates and picks w
   });
   const pending = Promise.withResolvers<Route>();
   let gets = 0;
-  await page.route('**/commands', (route) => {
+  await page.route('**/commands?*', (route) => {
+    expect(new URL(route.request().url()).searchParams.get('session_id')).toBe(session.id);
     gets++;
     pending.resolve(route);
   });
@@ -363,7 +364,7 @@ it('leaves raw commands usable after a failed lookup and keeps the menu on scree
   let attempts = 0;
   // Hold the focus preload until / opens, then fail the shared in-flight request.
   const first = Promise.withResolvers<Route>();
-  await page.route('**/commands', (route) =>
+  await page.route('**/commands?*', (route) =>
     ++attempts === 1 ? first.resolve(route) : route.fulfill({ json: realCommands }),
   );
   await mount();

@@ -121,7 +121,7 @@ export type PointerSample = Pick<
   'pointerId' | 'button' | 'buttons' | 'clientX' | 'clientY' | 'timeStamp'
 >;
 export const movedEnough = (from: { x: number; y: number }, e: { clientX: number; clientY: number }) =>
-  Math.hypot(e.clientX - from.x, e.clientY - from.y) >= clickDistance;
+  Math.max(Math.abs(e.clientX - from.x), Math.abs(e.clientY - from.y)) >= clickDistance;
 export function trackPointer(start: PointerSample) {
   const from = { x: start.clientX, y: start.clientY };
   let dragged = false;

@@ -5,10 +5,11 @@ import {
   psdViewStateSchema,
   rest,
   type Actor,
+  type PsdManifest,
   type PsdViewState,
   type PsdLayerNode,
 } from '@sakkan/shared';
-import { effectiveLayers } from '../blobs/psd-composite.js';
+import { allLayers, effectiveLayers } from '../blobs/psd-composite.js';
 import type { Thumbnails } from '../blobs/store.js';
 import { liveItem } from '../db/item-writes.js';
 import { authorize } from '../db/permissions.js';
@@ -102,14 +103,24 @@ function inspect(h: WorkHandle, itemId: string) {
     layers: tree(m.layers, effectiveLayers(m, state)),
   };
 }
-function patchFields(s: PsdViewState, a: z.infer<typeof patchState>) {
+function patchFields(s: PsdViewState, a: z.infer<typeof patchState>, m: PsdManifest) {
   const patch: Partial<PsdViewState> = {};
   if (a.replace_overrides || a.overrides) {
     const next = a.replace_overrides ? {} : { ...s.overrides };
-    for (const [id, o] of Object.entries(a.overrides ?? {})) {
+    const exclusive = new Map<string, PsdLayerNode[]>();
+    for (const g of allLayers(m.layers))
+      if (a.radio_groups?.[g.id] ?? s.radioGroups[g.id] ?? g.isRadioGroup)
+        for (const c of g.children ?? []) exclusive.set(c.id, g.children!);
+    const edits = Object.entries(a.overrides ?? {});
+    for (const [id, o] of edits) {
       if (o === null) delete next[id];
       else next[id] = { ...next[id], ...o };
     }
+    // The last explicitly enabled child wins; preserve unrelated sparse properties on every sibling.
+    for (const [id, o] of edits)
+      if (o?.visible && exclusive.has(id)) {
+        for (const c of exclusive.get(id)!) next[c.id] = { ...next[c.id], visible: c.id === id };
+      }
     patch.overrides = next;
   }
   if (a.radio_groups) patch.radioGroups = { ...s.radioGroups, ...a.radio_groups };
@@ -120,50 +131,62 @@ function patchFields(s: PsdViewState, a: z.infer<typeof patchState>) {
   return patch;
 }
 type StateAction = Extract<z.infer<typeof action>, { op: 'patch_state' | 'save_comp' | 'delete_comp' }>;
-function statePatch(s: PsdViewState, a: StateAction): Partial<PsdViewState> {
-  if (a.op === 'patch_state') return patchFields(s, a);
+function statePatch(s: PsdViewState, a: StateAction, m: PsdManifest): Partial<PsdViewState> {
+  if (a.op === 'patch_state') return patchFields(s, a, m);
+  const active = [...m.layerComps, ...s.userComps].find((c) => c.id === s.activeCompId);
+  const layerOverrides = { ...active?.layerOverrides };
+  for (const [id, patch] of Object.entries(s.overrides)) layerOverrides[id] = { ...layerOverrides[id], ...patch };
   if (a.op === 'save_comp') {
     const existing = s.userComps.find((c) => c.id === a.comp_id);
     const comp = {
       id: existing?.id ?? `comp_${ulid()}`,
       name: a.name,
       source: 'sakkan-user' as const,
-      layerOverrides: s.overrides,
+      layerOverrides,
     };
     return {
       userComps: existing ? s.userComps.map((c) => (c === existing ? comp : c)) : [...s.userComps, comp],
       activeCompId: comp.id,
+      overrides: {},
     };
   }
   if (!s.userComps.some((c) => c.id === a.comp_id)) fail(400, '只能刪除現有的自訂 PSD 組合');
   return {
     userComps: s.userComps.filter((c) => c.id !== a.comp_id),
-    ...(s.activeCompId === a.comp_id && { activeCompId: null }),
+    ...(s.activeCompId === a.comp_id && { activeCompId: null, overrides: layerOverrides }),
   };
 }
-async function edit(h: WorkHandle, item: string, actor: Actor, a: z.infer<typeof action>, thumbs?: Thumbnails) {
+async function edit(
+  h: WorkHandle,
+  item: string,
+  actor: Actor,
+  a: z.infer<typeof action>,
+  thumbs?: Thumbnails,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   if (a.op === 'materialize') {
     const { op: _, ...fields } = a;
     const body = materializeBody.safeParse(fields);
     if (!body.success) fail(400, 'comp_ids 只適用於平鋪組合');
-    return materializePsdDocument(h, item, body.data, thumbs, actor);
+    return materializePsdDocument(h, item, body.data, thumbs, actor, signal);
   }
   let updated: ReturnType<typeof readPsdDocument>;
   switch (a.op) {
     case 'patch_state':
     case 'save_comp':
     case 'delete_comp':
-      updated = updatePsdState(h, item, (state) => statePatch(state, a), actor);
+      updated = updatePsdState(h, item, (state, manifest) => statePatch(state, a, manifest), actor);
       break;
     case 'reset':
-      updated = await resetPsdDocument(h, item, actor);
+      updated = await resetPsdDocument(h, item, actor, signal);
       break;
     case 'merge': {
       const { op: _, mode, ...target } = a;
       const body = mergeBody.safeParse({ op: mode, ...target });
       if (!body.success)
         fail(400, '合併請依模式指定一個 layer_id、至少兩個不同的 layer_ids，或不指定圖層（merge-visible）');
-      updated = await mergePsdDocument(h, item, body.data, actor);
+      updated = await mergePsdDocument(h, item, body.data, actor, signal);
       break;
     }
     default:
@@ -183,13 +206,13 @@ export function psdTools(tool: Tool, h: WorkHandle, thumbs?: Thumbnails) {
     'edit_psd',
     'Edit an unlocked PSD/PSB using IDs from inspect_psd. patch_state merges per-layer overrides (null clears a layer; replace_overrides replaces the map). Save/delete user comps, group/ungroup, rename, clip, merge, materialize PNGs or reset to the imported tree. Requires edit or full permission.',
     { item_id: id, action },
-    async ({ item_id, action }, actor) => result(await edit(h, item_id, actor, action, thumbs)),
+    async ({ item_id, action }, actor, signal) => result(await edit(h, item_id, actor, action, thumbs, signal)),
   );
   tool(
     'stack_canvas_images',
     'Composite canvas images in stacking order. Flatten to PNG or pack layers, folders and comps into a native PSD. Bounds use the base image or their union. Replacing sources requires full permission and is one undo step.',
     { ...stack.shape, mode: stack.shape.mode.default('flatten') },
-    async (body, actor) => result(await stackCanvasImages(h, body, thumbs, actor)),
+    async (body, actor, signal) => result(await stackCanvasImages(h, body, thumbs, actor, signal)),
   );
   tool(
     'create_compare_card',
@@ -202,7 +225,7 @@ export function psdTools(tool: Tool, h: WorkHandle, thumbs?: Thumbnails) {
       anchor_item_id: id.optional(),
       title: label.optional(),
     },
-    async ({ left_item_id, right_item_id, left_version_id, right_version_id, ...options }, actor) => {
+    async ({ left_item_id, right_item_id, left_version_id, right_version_id, ...options }, actor, signal) => {
       authorize(h, actor, 'place');
       const side = (item_id: string, version?: string) => ({
         item_id,
@@ -214,6 +237,7 @@ export function psdTools(tool: Tool, h: WorkHandle, thumbs?: Thumbnails) {
           { ...options, left: side(left_item_id, left_version_id), right: side(right_item_id, right_version_id) },
           thumbs,
           actor,
+          signal,
         ),
       );
     },

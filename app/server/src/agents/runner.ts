@@ -389,31 +389,32 @@ export class AgentRunner {
     const agent = getAgent(h, agentId);
     if (agent.kind === 'external') fail(409, '模型由 agent 自己決定');
     return this.modelCache.get(h, agentId, this.registry[agent.kind], () =>
-      this.idleCatalog(h, agentId, (r) => r.discovery()),
+      this.idleCatalog(h, agentId, h.agentDir, (r) => r.discovery()?.catch(() => undefined)),
     );
   }
-  commands(h: WorkHandle, agentId: string, refresh = false) {
+  commands(h: WorkHandle, agentId: string, refresh = false, sessionId?: string) {
     const agent = getAgent(h, agentId);
+    if (sessionId && getSession(h, sessionId).agent_id !== agentId) fail(404, '找不到 session');
     if (agent.kind === 'external') fail(409, '這個 agent 不提供指令清單');
-    return this.commandCache.get(
-      h,
-      agentId,
-      this.registry[agent.kind],
-      () => this.idleCatalog(h, agentId, (r) => r.commandDiscovery()),
+    const cwd = sessionId ? sessionDirectory(h, sessionId) : h.agentDir;
+    return this.commandCache.get(h, agentId, this.registry[agent.kind], {
+      cwd,
       refresh,
-    );
+      live: () => this.idleCatalog(h, agentId, cwd, (r) => r.commandDiscovery()),
+    });
   }
   private async idleCatalog<T>(
     h: WorkHandle,
     agentId: string,
+    cwd: string,
     discover: (runner: SessionRunner) => Promise<T | undefined> | undefined,
   ) {
     for (const row of h.db
-      .prepare('SELECT id FROM sessions WHERE agent_id=? AND (agent_dir IS NULL OR agent_dir=?)')
-      .all(agentId, h.agentDir)) {
+      .prepare('SELECT id FROM sessions WHERE agent_id=? AND COALESCE(agent_dir,?)=?')
+      .all(agentId, h.agentDir, cwd)) {
       const runner = this.sessions.get(`${h.id}:${String(row.id)}`);
       if (!runner) continue;
-      const catalog = await discover(runner)?.catch(() => undefined);
+      const catalog = await discover(runner);
       if (catalog) return catalog;
     }
   }

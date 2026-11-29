@@ -669,7 +669,8 @@ function Footer({ doc }: { doc: Ready }) {
   const compIds = [...doc.manifest.layerComps, ...doc.state.userComps].map((c) => c.id);
   async function placeAll() {
     // Each server transaction accepts at most 32 IDs. Keep the single user action even for a large library.
-    for (let i = 0; i < compIds.length; i += 32) await materializeComps(doc, compIds.slice(i, i + 32));
+    const batch = Math.min(32, Math.max(1, Math.floor(128_000_000 / (doc.manifest.width * doc.manifest.height))));
+    for (let i = 0; i < compIds.length; i += batch) await materializeComps(doc, compIds.slice(i, i + batch));
   }
   return (
     <>
@@ -835,13 +836,16 @@ export function PsdLayerPanel({
   selected,
   tiles,
   size,
+  pinId,
+  setPin,
 }: {
   workId: string;
   selected: string | null;
   tiles: Tile[];
   size: Size;
+  pinId: string | null;
+  setPin: (id: string | null) => void;
 }) {
-  const [pinId, setPin] = useState<string | null>(null);
   const psd = (id: string | null) => tiles.find((t) => t.id === id && t.current_version_id && tileMedia(t) === 'psd');
   const pinned = psd(pinId),
     t = pinned ?? psd(selected);

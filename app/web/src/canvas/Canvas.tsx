@@ -232,8 +232,9 @@ function CanvasLayers({
   setPreview: ComponentProps<typeof LayerPanel>['preview'];
   overlap: ReturnType<typeof useCanvasOverlap>;
 }) {
+  const [psdPin, setPsdPin] = useState<string | null>(null);
   const { cluster, pin, setPin, local, setLocal } = overlap;
-  if (cluster)
+  if (cluster && !psdPin)
     return (
       <OverlapLayerPanel
         workId={scene.work.id}
@@ -255,7 +256,14 @@ function CanvasLayers({
         size={size}
         preview={setPreview}
       />
-      <PsdLayerPanel workId={scene.work.id} selected={selected} tiles={scene.items} size={size} />
+      <PsdLayerPanel
+        pinId={psdPin}
+        setPin={setPsdPin}
+        workId={scene.work.id}
+        selected={selected}
+        tiles={scene.items}
+        size={size}
+      />
     </>
   );
 }

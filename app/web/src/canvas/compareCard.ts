@@ -1,7 +1,8 @@
 import { isPsd, itemToWorld, mediaKind, type RequestOf, type Version } from '@sakkan/shared';
 import { api } from '../api/client';
 import { applyItems, select, useSpace, viewport } from '../api/workspace';
-import { isShown, type Scene, type Tile } from './geometry';
+import { overlapIndex, visibleOverlapLayers } from './overlapLayers';
+import { type Scene, type Tile } from './geometry';
 import type { MediaSession } from './media/session';
 import { mediaKey } from './media/session';
 
@@ -29,12 +30,18 @@ export function editorComparePair(t: Tile, versions: Version[], items: Tile[]): 
   const center = (tile: Tile) => itemToWorld(tile, { u: 0.5, v: 0.5 });
   const from = center(t),
     byId = new Map(items.map((tile) => [tile.id, tile]));
+  const overlaps = overlapIndex(items),
+    shown = new Set<string>();
+  for (const c of new Set(overlaps.byId.values())) for (const id of visibleOverlapLayers(c.layers, byId)) shown.add(id);
+  for (const tile of items)
+    if (tile.kind === 'image' && !overlaps.byId.has(tile.id) && visibleOverlapLayers([tile], byId).size)
+      shown.add(tile.id);
   let nearest: Side | null = null,
     distance = Infinity;
   for (const tile of items) {
     if (tile.id === t.id) continue;
     const other = current(tile);
-    if (!other || !isShown(tile, byId)) continue;
+    if (!other || !shown.has(tile.id)) continue;
     const to = center(tile),
       d = Math.hypot(to.x - from.x, to.y - from.y);
     if (d < distance) {

@@ -155,9 +155,10 @@ const localCommands = new Set(
   ),
 );
 async function claudeCommands(stream: Query) {
+  if (typeof stream.supportedCommands !== 'function') return { commands: [] };
   const commands = new Map<string, SlashCommand>();
   try {
-    for (const row of await modelRequest(stream.supportedCommands())) {
+    for (const row of await modelRequest(stream.supportedCommands(), 'Claude Code 沒有回傳指令清單')) {
       const name = typeof row?.name === 'string' ? row.name.trim().replace(/^\//, '') : '';
       if (!name || /[\s/]/.test(name) || localCommands.has(name) || (commands.has(name) && !row.builtin)) continue;
       commands.set(name, {
@@ -167,9 +168,16 @@ async function claudeCommands(stream: Query) {
         ...(typeof row.argumentHint === 'string' && row.argumentHint && { hint: row.argumentHint }),
       });
     }
-  } catch {
-    // Older SDKs/CLIs do not implement command discovery.
-    return { commands: [] };
+  } catch (error) {
+    if (
+      (typeof error === 'object' && error !== null && 'code' in error && error.code === -32601) ||
+      (error instanceof Error &&
+        /^(?:unsupported|method not found|(?:supportedCommands|command discovery) (?:is )?(?:not supported|unsupported))$/i.test(
+          error.message.trim(),
+        ))
+    )
+      return { commands: [] };
+    throw error;
   }
   return { commands: [...commands.values()] };
 }

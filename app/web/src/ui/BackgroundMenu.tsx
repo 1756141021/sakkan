@@ -105,7 +105,7 @@ function Options({
             className={'preview ' + kind + (!image && kind === 'image' ? ' no-image' : '')}
             style={
               kind === 'image' && image
-                ? { backgroundImage: `url("${asset('getBlob', { id, sha: image.sha })}")` }
+                ? { backgroundImage: `url("${asset('getThumb', { id, sha: image.sha, size: 320 })}")` }
                 : kind === 'none'
                   ? gridStyle(setting, 9)
                   : undefined

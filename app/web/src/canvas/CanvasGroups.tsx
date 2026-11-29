@@ -10,7 +10,8 @@ import { isAdditive, isComment, snapPaused } from '../input/actions';
 import { observeInput, traceInput, traceKey } from '../input/trace';
 import { bindingHint, pointerBinding, trackPointer } from '../input/match';
 import { useInputs } from '../input/store';
-import { IconButton, Pill, token } from '../ui/components';
+import { clampEdge, useUiScale } from '../ui/scale';
+import { IconButton, token } from '../ui/components';
 import { arrange, createSelectionGroup, deleteSelection, editGroup, finishGroupName, ungroup } from './groupActions';
 import { itemTree, outerFrame } from './groupGeometry';
 import { renderGroupMarkdown } from './markdown';
@@ -62,21 +63,50 @@ export function Marquee({ state, view }: { state: StoreApi<Box | null>; view: Vi
     </Layer>
   );
 }
+export function toolbarPosition(rect: Box, width: number, height: number, size: Size) {
+  const above = rect.y - 8 - height;
+  return {
+    left: clampEdge(rect.x + rect.w / 2 - width / 2, width, size.width),
+    top: clampEdge(above < 8 ? rect.y + rect.h + 8 : above, height, size.height),
+  };
+}
 export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: Tile[]; view: View }) {
   const [busy, setBusy] = useState(false);
   const session = useMediaSession();
   const hint = useInputs((s) => bindingHint('createGroup', s.bindings));
   const box = items.length > 1 && outerFrame(items);
+  const el = useRef<HTMLDivElement>(null),
+    scale = useUiScale();
+  const rect = box ? screenRect(box, view) : null;
+  useLayoutEffect(() => {
+    if (!el.current || !rect) return;
+    const node = el.current;
+    const place = () => {
+      const { left, top } = toolbarPosition(rect, node.offsetWidth * scale, node.offsetHeight * scale, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      Object.assign(node.style, { left: `${left}px`, top: `${top}px` });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(node);
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, [rect?.x, rect?.y, rect?.w, rect?.h, scale]);
   if (!box) return null;
   const pair = selectionComparePair(items);
-  const { x, y } = screen({ x: box.x + box.w / 2, y: box.y }, view);
   return (
-    <Pill
-      className="selection-toolbar"
+    <div
+      ref={el}
+      className="glass pill selection-toolbar"
       role="toolbar"
       aria-label="同時選好幾個"
       data-group-ui
-      style={{ left: x, top: y - 8 }}
+      style={{ transform: 'none' }}
     >
       <span>已選 {items.length} 個</span>
       <button type="button" title={hint ? `分組（${hint}）` : '分組'} onClick={() => run(createSelectionGroup)}>
@@ -99,7 +129,7 @@ export function SelectionToolbar({ scene, items, view }: { scene: Scene; items: 
         </button>
       )}
       <IconButton icon={Trash2} label="刪除" onClick={() => run(() => deleteSelection(scene))} />
-    </Pill>
+    </div>
   );
 }
 type NameProps = {

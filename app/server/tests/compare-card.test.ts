@@ -89,7 +89,20 @@ it('compares two exact versions of one image, escaping labels including quotes a
     { id, item_id },
     { ...fields, parent_version_id, blob_sha: b.version.blob_sha },
   );
+  const page = await upload(f, id, Buffer.from('<p>new format</p>'), 'new.html');
+  const v3 = await f.success(
+    'createVersion',
+    { id, item_id },
+    {
+      ...fields,
+      parent_version_id: v2.id,
+      mime: page.version.mime,
+      blob_sha: page.version.blob_sha,
+      media_json: page.version.media_json,
+    },
+  );
   const t = (await f.success('getWork', { id })).items.find((i) => i.id === item_id)!;
+  expect(t.kind).toBe('html');
   const bad = '</script><img onerror=alert(1)>" &';
   await f.success('patchItem', { id, item_id }, { rev: t.rev, data_json: { name: bad } });
   const { item, version } = await f.success('createCompareCard', { id }, { left: side(a.version), right: side(v2) });
@@ -97,7 +110,11 @@ it('compares two exact versions of one image, escaping labels including quotes a
   const html = readFileSync(join(path(f, id, version.blob_sha), 'index.html'), 'utf8');
   expect(html).not.toContain(bad);
   expect(html).toContain('&lt;/script&gt;&lt;img onerror=alert(1)&gt;&quot; &amp; · v1');
-  expect((await f.success('listVersions', { id, item_id })).map((v) => v.id)).toEqual([parent_version_id, v2.id]);
+  expect((await f.success('listVersions', { id, item_id })).map((v) => v.id)).toEqual([
+    parent_version_id,
+    v2.id,
+    v3.id,
+  ]);
 });
 it('bundles the PSD composite, never its Photoshop source, and rejects a PSD without a poster', async ({ f }) => {
   const { id } = await f.success('createWork', {}, {});

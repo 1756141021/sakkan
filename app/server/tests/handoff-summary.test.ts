@@ -153,6 +153,87 @@ test('assembles a local brief with live versions, file paths, selected/grouped a
   expect(latest(h)).toBe(seq);
 });
 
+test('chained handoffs preserve the approved goal and bounded, optional context without nesting briefs', async ({
+  f,
+}) => {
+  const { id, body, h, agent, actor, session } = await scene(f);
+  const goal = '請畫一張雨中的街景';
+  const { thread, message } = await f.success('createMessage', { id }, { ...body, text: goal });
+  resolveMessages(h, actor, [message.id]);
+  agentReply(h, actor, thread.id, '草稿已完成，招牌仍待上色');
+  const preview = (session_id: string, options: Partial<HandoffOptions> = {}) =>
+    f.success('handoffSummary', { id, session_id }, options);
+  const transfer = (session_id: string, summary: string, note?: string) =>
+    f.success(
+      'transferSession',
+      { id, session_id },
+      {
+        target_agent_id: agent.id,
+        client_key: ulid(),
+        summary,
+        note,
+      },
+    );
+  // The snapshot sent to B can be edited or deliberately omit the original text in A.
+  const approved = '將雨景做成明信片';
+  let brief = (await preview(session.id)).summary.replace(`## 原始目標\n${goal}`, `## 原始目標\n${approved}`);
+  let sourceId = session.id;
+  for (let i = 0; i < 4; i++) {
+    const next = await transfer(sourceId, brief);
+    sourceId = next.session.id;
+    brief = (await preview(sourceId)).summary;
+    expect(brief).toContain(`## 原始目標\n${approved}\n`);
+    expect(brief).toContain('草稿已完成，招牌仍待上色');
+    expect(brief.match(/^# 交接摘要$/gm)).toHaveLength(1);
+    expect(brief).not.toMatch(/前次交接：前次交接：/);
+    expect(brief).not.toContain(defaultNote);
+    expect(brief.length).toBeLessThan(1000);
+  }
+  expect((await preview(sourceId, { include_messages: false })).summary).not.toContain('招牌仍待上色');
+  const other = await transfer(sourceId, brief, '改為製作賀年卡');
+  expect((await preview(other.session.id)).summary).toContain('## 原始目標\n改為製作賀年卡\n');
+  const freeForm = await transfer(sourceId, '## 交接備忘\n- 做一張風景照\n- 先改構圖' + '＊'.repeat(3000) + '超長尾端');
+  const editedBrief = (await preview(freeForm.session.id)).summary;
+  expect(editedBrief).toContain('## 原始目標\n做一張風景照\n');
+  expect(editedBrief).toContain('先改構圖');
+  expect(editedBrief).not.toContain('超長尾端');
+});
+
+test('a bound note lists the underlying captured file once without inventing an item ID for a shared image', async ({
+  f,
+}) => {
+  const { id, h, session, body } = await scene(f);
+  const image = await uploadImage(f, id, 'base.png');
+  const copy = await uploadImage(f, id, 'copy.png');
+  expect(copy.version.blob_sha).toBe(image.version.blob_sha);
+  const note = createItem(h, 'user', { kind: 'note', data_json: { text: '看底圖' } });
+  const rect = { x: image.item.x, y: image.item.y, w: image.item.w, h: image.item.h };
+  const tile = { item_id: image.item.id, version_id: image.version.id, ...rect, rotation: 0 };
+  const selected = {
+    kind: 'element',
+    item_id: note.id,
+    images: [{ item_id: tile.item_id, version_id: tile.version_id }],
+    screenshot: await screenshot(),
+    world_rect_json: rect,
+    context: { capture: [tile] },
+  };
+  const { selections } = await f.success('createMessage', { id }, { ...body, selections: [selected, selected] });
+  const { summary, stats } = await f.success(
+    'handoffSummary',
+    { id, session_id: session.id },
+    { include_notes: false },
+  );
+  const [path] = selections[0].image_refs_json;
+  expect(stats.assets).toBe(2);
+  expect(summary).toContain(note.id);
+  expect(summary.split(path)).toHaveLength(2);
+  expect(summary).not.toContain(image.item.id);
+  expect(summary).not.toContain(copy.item.id);
+  expect(
+    (await f.success('handoffSummary', { id, session_id: session.id }, { include_assets: false })).summary,
+  ).not.toContain(path);
+});
+
 test('bounds lengthy histories, prioritizing selected items and listing at most twelve assets and eight notes', async ({
   f,
 }) => {
@@ -430,7 +511,7 @@ test('external agents receive the brief through MCP get_feedback only on the fir
     thread_id: target.thread.id,
     message_id: later.message.id,
     text: '再畫一張',
-    status: 'queued',
+    status: 'claimed',
   });
 });
 

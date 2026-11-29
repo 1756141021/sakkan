@@ -1,4 +1,4 @@
-import { memo, useRef, type ComponentProps, type ReactElement } from 'react';
+import { memo, useMemo, useRef, type ComponentProps, type ReactElement } from 'react';
 import { Group } from 'react-konva';
 import { intersection, type StrokeData } from '@sakkan/shared';
 import type { Drawing } from './pen/drawing';
@@ -86,9 +86,14 @@ function Tiles({
   const elements = new Map<string, TileElement>();
   const children = [];
   const margin = view.scale <= 0.25 ? 220 : 50;
+  const arranged = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   for (const t of drawing.tiles) {
     const stack = (t as RenderTile).paintStack;
-    if (stack?.units.some(({ base }) => !base.hidden && visible(base, view, size.width, size.height, margin)))
+    if (
+      stack?.units.some(
+        ({ base }) => !base.hidden && visible(arranged.get(base.id) ?? base, view, size.width, size.height, margin),
+      )
+    )
       children.push(
         <StackPicture
           key={'paint:' + t.id}

@@ -9,6 +9,7 @@ import { applyProgress } from '../comments/progress';
 import { createViewSaver, createWorkNavigation, saveCoverSafely } from './workNavigation';
 import { api, events, uploadFile, workEvents } from './client';
 import { initialView, type Point, type Scene, type View } from '../canvas/geometry';
+import { invalidatePsdVersion } from '../canvas/psd/psdStore';
 import { itemTree } from '../canvas/groupGeometry';
 import type { ActionId } from '../input/actions';
 import { reportFailure } from '../debugReport';
@@ -25,6 +26,7 @@ interface State {
   active: WorkSummary[];
   archived: WorkSummary[];
   selected: string | null;
+  selectionEpoch: number;
   multi: string[];
   groupEdit: string | null;
   selectAt: Point | null;
@@ -38,6 +40,7 @@ export const useSpace = create<State>(() => ({
   active: [],
   archived: [],
   selected: null,
+  selectionEpoch: 0,
   multi: [],
   groupEdit: null,
   selectAt: null,
@@ -72,10 +75,10 @@ export const run = (fn: () => Promise<unknown>) => {
   void fn().catch((e) => failureToast(e instanceof Error ? e.message : '操作失敗'));
 };
 export const select = (id: string | null, at?: Point) =>
-  set({ selected: id, multi: [], groupEdit: null, selectAt: at ?? null });
+  set({ selectionEpoch: get().selectionEpoch + 1, selected: id, multi: [], groupEdit: null, selectAt: at ?? null });
 export function selectMany(ids: string[], at?: Point) {
   if (ids.length < 2) select(ids[0] ?? null, at);
-  else set({ selected: null, multi: ids, groupEdit: null, selectAt: null });
+  else set({ selectionEpoch: get().selectionEpoch + 1, selected: null, multi: ids, groupEdit: null, selectAt: null });
 }
 export const selectedIds = ({ selected, multi }: Pick<State, 'selected' | 'multi'> = get()) =>
   selected ? [selected] : multi;
@@ -180,6 +183,12 @@ function liveSelection(items: TileSummary[]) {
   };
 }
 type TileSummary = Scene['items'][number];
+const itemIndex = new WeakMap<TileSummary[], Map<string, TileSummary>>();
+function indexed(items: TileSummary[]) {
+  let map = itemIndex.get(items);
+  if (!map) itemIndex.set(items, (map = new Map(items.map((t) => [t.id, t]))));
+  return map;
+}
 // The scene omits archived rows; keep their revisions until a restore or a new opening.
 const archivedItemRevs = new Map<string, number>();
 let installedSnapshot = 0;
@@ -310,7 +319,7 @@ function reload(id: string, order: number, reset = false): Promise<void> {
 function receive(id: string, order: number, e: CanvasEvent, replayed = false) {
   let scene = get().scene;
   if (!scene || !isCurrent(id, order)) return;
-  if (e.type === 'agent.status') return run(lists);
+  if (e.type === 'agent.status') return;
   if (e.type === 'thread.progress') return applyProgress(e.payload);
   if (e.type !== 'snapshot.reset' && !pendingReload?.resets && e.seq <= scene.seq) return;
   if (
@@ -320,7 +329,7 @@ function receive(id: string, order: number, e: CanvasEvent, replayed = false) {
     typeof requestAnimationFrame === 'function' &&
     typeof document !== 'undefined' &&
     !document.hidden &&
-    scene.items.find((t) => t.id === e.payload.id)?.current_version_id === e.payload.current_version_id
+    indexed(scene.items).get(e.payload.id)?.current_version_id === e.payload.current_version_id
   ) {
     // Group operations publish one event per row; consumers only need the latest layout per frame.
     queueItemUpdate(id, e);
@@ -335,6 +344,7 @@ function receive(id: string, order: number, e: CanvasEvent, replayed = false) {
   if (!replayed && (e.type === 'history.updated' || e.type === 'snapshot.reset'))
     useAgentView.setState((s) => ({ historyRevision: s.historyRevision + 1 }));
   if (!replayed && e.type === 'snapshot.reset') run(lists);
+  if (!replayed && e.type === 'version.updated') invalidatePsdVersion(id, e.payload.item_id, e.payload.id);
   if (e.type === 'snapshot.reset') return run(() => reload(id, order, true));
   if (pendingReload) {
     pendingReload.events.push(e);
@@ -391,7 +401,7 @@ function receive(id: string, order: number, e: CanvasEvent, replayed = false) {
     e.type === 'item.archived' ||
     e.type === 'item.restored'
   ) {
-    const old = scene.items.find((t) => t.id === e.payload.id);
+    const old = indexed(scene.items).get(e.payload.id);
     applyItems([e.payload], e.seq);
     if (
       !e.payload.archived_at &&

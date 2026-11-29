@@ -1,5 +1,5 @@
 import { bounds, PSD_BLEND_LABELS } from '@sakkan/shared';
-import { byZ, opacityOf as opacityOfTile, type Scene, type Tile } from './geometry';
+import { byZ, isShown, opacityOf as opacityOfTile, type Scene, type Tile } from './geometry';
 import { layerTree, groupOf, type CanvasLayerGroup } from './overlapTree';
 import type { TilePosition } from './media/session';
 
@@ -24,9 +24,12 @@ export const blendModes = [
 export type BlendMode = (typeof blendModes)[number];
 export const blendLabel = (mode: BlendMode) =>
   PSD_BLEND_LABELS[mode.replaceAll('-', ' ') as keyof typeof PSD_BLEND_LABELS];
+export function normalizedBlend(value: unknown) {
+  const mode = typeof value === 'string' ? (value.replaceAll(' ', '-') as BlendMode) : undefined;
+  return mode && blendModes.includes(mode) ? mode : undefined;
+}
 export function blendOf(t: Tile): BlendMode {
-  const mode = t.data_json.blend_mode as BlendMode;
-  return t.kind === 'image' && blendModes.includes(mode) ? mode : 'normal';
+  return (t.kind === 'image' && normalizedBlend(t.data_json.blend_mode)) || 'normal';
 }
 export function compositeOp(t: Tile): GlobalCompositeOperation {
   const mode = blendOf(t);
@@ -84,6 +87,18 @@ export function overlapIndex(items: Tile[], positions?: ReadonlyMap<string, Tile
   return { byId, upper };
 }
 
+/** Resolve clipping on the complete sibling list BEFORE filtering hidden layers. */
+export function visibleOverlapLayers(layers: Tile[], byId: Map<string, Tile>) {
+  const shown = new Set<string>();
+  const tree = layerTree(layers);
+  for (const t of layers) {
+    if (t.data_json.clipping === true || !isShown(t, byId) || tree.parent.get(t.id)?.group.hidden) continue;
+    shown.add(t.id);
+    for (const c of tree.clips.get(t.id) ?? []) if (isShown(c, byId)) shown.add(c.id);
+  }
+  return shown;
+}
+
 /** Keep structural clipping order stable during a drag. The painter gets live transforms from MediaSession;
  * spatial intersections only control panel placement, never rebind a mask mid-gesture. */
 export function overlapProjection(
@@ -94,14 +109,23 @@ export function overlapProjection(
 ): Scene {
   const result = new Map<string, RenderTile>();
   const members = new Set(cluster?.layers.map((t) => t.id));
-  const solo = local.solo && members.has(local.solo) ? local.solo : null;
-  const soloBase =
-    solo && cluster && [...layerTree(cluster.layers).clips].find(([, clips]) => clips.some((t) => t.id === solo))?.[0];
+  const byId = new Map(scene.items.map((t) => [t.id, t]));
+  const tree = cluster && layerTree(cluster.layers);
+  const folder = tree?.folders.find((f) => f.key === local.solo);
+  const solo = local.solo && (members.has(local.solo) || folder) ? local.solo : null;
+  const soloBase = solo && tree && [...tree.clips].find(([, clips]) => clips.some((t) => t.id === solo))?.[0];
   const project = (t: Tile): RenderTile => {
     const g = groupOf(t),
       member = members.has(t.id),
       preview = member ? local.opacity : null;
-    const hidden = member && solo ? t.id !== solo && t.id !== soloBase : t.hidden || !!g?.hidden;
+    const ancestor = t.parent_id && byId.get(t.parent_id);
+    const hidden =
+      !!(ancestor && !isShown(ancestor, byId)) ||
+      (member && solo
+        ? folder
+          ? tree?.parent.get(t.id)?.key !== solo || t.hidden
+          : t.id !== solo && t.id !== soloBase
+        : t.hidden || !!g?.hidden);
     const opacity = preview?.id === t.id ? preview.value : undefined;
     return index.upper.has(t.id) || hidden !== t.hidden || opacity !== undefined || g || t.data_json.clipping === true
       ? {
@@ -121,14 +145,17 @@ export function overlapProjection(
     for (const t of rows) {
       if (t.data_json.clipping === true) {
         unit?.clips.push(t);
-        result.set(t.id, { ...t, stackOnlyHit: true, hidden: t.hidden || !!unit?.base.hidden });
+        result.set(t.id, { ...t, stackOnlyHit: true, hidden: t.hidden || !unit || unit.base.hidden });
       } else {
         unit = { base: t, clips: [] };
         units.push(unit);
         result.set(t.id, t);
       }
     }
-    if (g && g.blend_mode !== 'pass through') {
+    if (
+      g &&
+      (g.blend_mode !== 'pass through' || ((g.opacity ?? 1) < 1 && units.filter((u) => !u.base.hidden).length > 1))
+    ) {
       const anchor = rows.find((t) => !result.get(t.id)?.hidden);
       for (const t of rows)
         result.set(t.id, {

@@ -11,7 +11,7 @@ import {
 } from './adapter.js';
 import { codexModels } from './codex-models.js';
 import { codexPermission } from './codex-permission.js';
-import { CodexRpc, codexError, type Params, type RpcId, type TurnError } from './codex-rpc.js';
+import { CodexRpc, codexError, UnsupportedRequest, type Params, type RpcId, type TurnError } from './codex-rpc.js';
 import { modelRequest } from './model-control.js';
 import { displayToolValue, permissionDisplayText } from './permission-display.js';
 
@@ -145,8 +145,10 @@ class CodexProcess {
     const catalog = new Map(builtins.map((command) => [command.name, command]));
     try {
       const { data } = await this.rpc.request<Params>('skills/list', { cwds: [this.cwd] });
-      for (const group of Array.isArray(data) ? data : []) {
-        for (const skill of Array.isArray(group?.skills) ? group.skills : []) {
+      if (!Array.isArray(data)) throw new AgentFailure('Codex 回傳了無效的技能清單');
+      for (const group of data) {
+        if (!Array.isArray(group?.skills) || group.errors?.length) throw new AgentFailure('Codex 無法完整讀取技能清單');
+        for (const skill of group.skills) {
           const name = typeof skill?.name === 'string' ? skill.name.trim().replace(/^\//, '') : '';
           if (!name || /[\s/]/.test(name) || catalog.has(name) || skill.enabled === false) continue;
           catalog.set(name, {
@@ -156,8 +158,9 @@ class CodexProcess {
           });
         }
       }
-    } catch {
-      // Older app-servers may not implement skills/list. The native commands still work.
+    } catch (error) {
+      // Only an explicit JSON-RPC method-not-found means the native commands are the whole catalog.
+      if (!(error instanceof UnsupportedRequest)) throw error;
     }
     const commands = [...catalog.values()];
     this.skillNames = new Set(commands.filter((c) => c.kind === 'skill').map((c) => c.name));

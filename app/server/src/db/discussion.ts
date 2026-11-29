@@ -20,7 +20,7 @@ import { fail } from '../works/paths.js';
 import { authorize } from './permissions.js';
 import { sessionPermissions } from './permissions-ask.js';
 import { getAgent, getOrCreateAgent, getSession, insertSession } from './agents.js';
-import { handoffSource, readHandoff } from './handoff-summary.js';
+import { defaultHandoffNote, handoffSource, readHandoff } from './handoff-summary.js';
 import { withMessageFiles } from './message-files.js';
 import { mutation, type Notify } from './events.js';
 import { decode, getItem, insert, now, update } from './records.js';
@@ -173,8 +173,8 @@ function previousMessage(h: WorkHandle, key: string) {
     .prepare('SELECT m.thread_id,m.id FROM message_keys k JOIN messages m ON m.id=k.message_id WHERE k.client_key=?')
     .get(key);
   if (!row) return;
-  const { thread, messages } = threadDetail(h, String(row.thread_id));
-  return { thread, ...messages.find((m) => m.message.id === row.id)! };
+  const { thread, messages } = threadDetail(h, String(row.thread_id), String(row.id));
+  return { thread, ...messages[0] };
 }
 type NewMessage = RequestOf<'createMessage'>['body'];
 function enqueueMessage(h: WorkHandle, body: Omit<NewMessage, 'selections'>, notify: Notify) {
@@ -260,7 +260,7 @@ export function transferSession(h: WorkHandle, sourceId: string, body: TransferS
       {
         session_id: session.id,
         client_key: body.client_key,
-        text: body.note?.trim() || '請接手這段工作，先閱讀交班單確認目前進度後繼續處理。',
+        text: body.note?.trim() || defaultHandoffNote,
         anchor_item_id: anchor.anchor_item_id ?? undefined,
         anchor_x: anchor.anchor_x + 44,
         anchor_y: anchor.anchor_y + 44,

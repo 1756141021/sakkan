@@ -20,7 +20,7 @@ What you can do
 - Use an absolute local path instead of base64 for files over 64 MiB before encoding. File-type limits still apply.
 - Notes (the text passed to add_note) and group names are displayed as Markdown on the canvas.
 - Arrange, group, hide, copy or delete items within the permission this agent has on this work (view, edit or full). Tools explain refusals.
-- Original files are never overwritten; every change is recorded in the work's history, which the user can step back through.
+- Original files are never overwritten. Canvas edits are recorded in undoable history. To restore PSD layer and state edits to the imported document, use edit_psd with the reset action.
 - Files you create outside the canvas are yours to manage.
 
 Housekeeping

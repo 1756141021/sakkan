@@ -1,3 +1,5 @@
+import { filePath, fileRecord } from '../src/blobs/store.js';
+import { rename } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { ulid } from 'ulid';
 import { expect } from 'vitest';
@@ -41,6 +43,16 @@ test('SDK reads and claims feedback across own sessions, replies unread, resolve
   }
   expect(firstText(await call('list_canvas'))).toContain('feedback=1');
   await f.success('patchAgent', { id, agent_id: agent.id }, { permission: 'view' });
+  // A missing snapshot must not claim even the text-only messages in the same batch.
+  const h = f.works.get(id),
+    shotPath = filePath(h, fileRecord(h, first.selections[0].screenshot_blob));
+  await rename(shotPath, shotPath + '.missing');
+  try {
+    await call('get_feedback', { claim: true }, true);
+    expect(h.db.prepare("SELECT count(*) n FROM messages WHERE status='claimed'").get()?.n).toBe(0);
+  } finally {
+    await rename(shotPath + '.missing', shotPath);
+  }
   const feedback = await call('get_feedback', { claim: true, max_size: 6 });
   const texts = feedback.content.filter((c) => c.type === 'text').map((c) => JSON.parse(c.text));
   expect(
@@ -49,6 +61,7 @@ test('SDK reads and claims feedback across own sessions, replies unread, resolve
       .map((r) => r.text)
       .sort(),
   ).toEqual(['also mine', body.text].sort());
+  expect(texts.filter((r) => r.message_id).map((r) => r.status)).toEqual(['claimed', 'claimed']);
   const selection = texts.find((r) => r.selection_id);
   expect(selection).toMatchObject({ norm_rect: { x: 0, y: 0, w: 1, h: 1 }, version_id: image.version.id, version: 1 });
   expect(isAbsolute(selection.paths[0]) && isAbsolute(selection.screenshot_path)).toBe(true);

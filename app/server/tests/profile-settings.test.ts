@@ -1,11 +1,16 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { ulid } from 'ulid';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { AVATAR_TARGETS, MAX_AVATAR_BYTES, rest } from '@sakkan/shared';
 import { host, test, type TestEnv } from './fixture.js';
 import { conversation, png } from './discussion-fixture.js';
+
+vi.mock('node:fs', async (load) => {
+  const fs = await load<typeof import('node:fs')>();
+  return { ...fs, rmSync: vi.fn(fs.rmSync) };
+});
 
 function imageForm(bytes: Buffer) {
   const form = new FormData();
@@ -75,6 +80,40 @@ test('every target keeps its own avatar across concurrent uploads, a rename, rep
   expect(readdirSync(folder).sort()).toEqual(Object.values(others).sort());
   expect((await f.call('deleteAvatar', { target: 'user' })).statusCode).toBe(200);
   expect(JSON.parse(readFileSync(settingsFile(f), 'utf8'))).toEqual({ ...settings, avatars: others });
+});
+
+test('locked old files cannot turn a committed avatar replacement or removal into a failure', async ({ f }) => {
+  const form = imageForm(await png(8, 8, 'red'));
+  const first = await upload(f, 'pi', form);
+  expect(first.statusCode).toBe(200);
+  const folder = join(f.env.platform, 'avatars');
+  let locked = join(folder, first.json().avatars.pi),
+    code = 'EBUSY';
+  const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.mocked(rmSync).mockImplementation((path, opts) => {
+    if (path === locked) throw Object.assign(Error('locked'), { code });
+    fs.rmSync(path, opts);
+  });
+  try {
+    const replaced = await upload(f, 'pi', form);
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    expect(await f.success('getSettings')).toEqual(replaced.json());
+    const file = replaced.json().avatars.pi;
+    expect(join(folder, file)).not.toBe(locked);
+    expect(existsSync(locked)).toBe(true);
+    expect((await f.call('avatarFile', { file })).statusCode).toBe(200);
+    locked = join(folder, file);
+    code = 'EPERM';
+    const reset = await f.success('deleteAvatar', { target: 'pi' });
+    expect(reset.avatars.pi).toBeUndefined();
+    expect(await f.success('getSettings')).toEqual(reset);
+    expect(existsSync(locked)).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.mocked(rmSync).mockImplementation(fs.rmSync);
+    warn.mockRestore();
+  }
 });
 
 test('avatar download requires the browser cookie and serves an EXIF-oriented, centre-cropped immutable PNG', async ({

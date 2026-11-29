@@ -61,7 +61,7 @@ export function CommentInput({
       />
       {slashContext?.workId && slashContext.agentId && slashContext.agentKind !== 'external' && (
         <SlashMenu
-          key={`${slashContext.workId}:${slashContext.agentId}`}
+          key={JSON.stringify([slashContext.workId, slashContext.agentId, slashContext.sessionId])}
           ref={slash}
           value={value}
           input={ref}

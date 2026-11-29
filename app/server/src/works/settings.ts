@@ -71,8 +71,14 @@ function setAvatar(dir: string, target: AvatarTarget, png?: Buffer) {
     if (newPath) rmSync(newPath, { force: true });
     throw error;
   }
-  if (oldPath && !Object.values(next.avatars).some((name) => name.toLowerCase() === previous.toLowerCase()))
-    rmSync(oldPath, { force: true });
+  if (oldPath && !Object.values(next.avatars).some((name) => name.toLowerCase() === previous.toLowerCase())) {
+    try {
+      rmSync(oldPath, { force: true });
+    } catch (error) {
+      // Settings already point at the new avatar. A locked obsolete file must not undo that success.
+      console.warn(`頭像設定已儲存，舊頭像檔案未能清理（${(error as NodeJS.ErrnoException).code ?? '未知錯誤'}）`);
+    }
+  }
   return next;
 }
 export async function saveAvatar(dir: string, target: AvatarTarget, bytes: Buffer) {

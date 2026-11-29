@@ -10,6 +10,7 @@ import {
   type PsdManifest,
   type PsdViewState,
 } from '@sakkan/shared';
+import { pendingState } from '../src/canvas/psd/pendingState';
 import type { PsdPixels, renderPsd } from '../src/canvas/psd/compositor';
 import type { mediaFrame } from '../src/canvas/media/MediaPicture';
 import type { MediaSession } from '../src/canvas/media/session';
@@ -195,6 +196,19 @@ const manifest: PsdManifest = {
     hasUnsupportedEffects: false,
   },
 };
+it('rebases pending PSD fields without reverting remote edits on the same layer', () => {
+  const base = { ...initialPsdState(manifest), overrides: { b: { visible: false } } };
+  const remote = { ...base, overrides: { b: { visible: false, opacity: 0.5 }, s: { fillOpacity: 0.7 } } };
+  expect(pendingState(base, { ...base, overrides: { b: { visible: true } } }, remote, manifest).overrides).toEqual({
+    b: { visible: true, opacity: 0.5 },
+    s: { fillOpacity: 0.7 },
+  });
+  expect(pendingState(base, { ...base, overrides: {} }, remote, manifest).overrides).toEqual({
+    b: { opacity: 0.5 },
+    s: { fillOpacity: 0.7 },
+  });
+});
+
 describe('real Chromium PSD compositor', () => {
   it('matches shared RGBA8 on all 27 modes, both tsly settings, partial Fill and Opacity; all documents share one context', async () => {
     const cases = PSD_BLEND_MODES.flatMap((mode) =>
@@ -383,7 +397,9 @@ describe('real Chromium PSD compositor', () => {
       route.fulfill({ json: { version_id: version, manifest, state } }),
     );
     await page.route('**/api/works/*/items/*/psd/state', (route) => {
-      state = { ...state, ...route.request().postDataJSON() };
+      const { expected_version_id, expected_updated_at, ...fields } = route.request().postDataJSON();
+      expect(expected_version_id).toBe(version);
+      state = { ...state, ...fields };
       patches.push(state);
       return route.fulfill({ json: { state, version_id: version } });
     });
@@ -464,5 +480,37 @@ describe('real Chromium PSD compositor', () => {
     );
     expect(await run()).toEqual(before);
     expect(await page.evaluate(() => window.contexts.length)).toBe(1);
+  });
+  it('refreshes a conflicting PATCH and keeps only newer local changes made in flight', async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.psd);
+    let stamp = 'a',
+      remote = initialPsdState(manifest);
+    await page.route('**/api/works/*/items/*/psd', (route) =>
+      route.fulfill({ json: { manifest, state: remote, version_id: version, updated_at: stamp } }),
+    );
+    const first = Promise.withResolvers<import('playwright-core').Route>();
+    await page.route('**/api/works/*/items/*/psd/state', (route) => {
+      if (stamp === 'a') {
+        first.resolve(route);
+        return;
+      }
+      const { expected_updated_at, expected_version_id, ...state } = route.request().postDataJSON();
+      expect(expected_updated_at).toBe('b');
+      expect(expected_version_id).toBe(version);
+      remote = state;
+      stamp = 'c';
+      return route.fulfill({ json: { state, version_id: version, updated_at: stamp } });
+    });
+    await page.evaluate(([w, i, v]) => window.psd.bind(w, i, v), [work, item, version]);
+    await page.waitForFunction(() => window.psd.doc?.updatedAt === 'a');
+    await page.evaluate(() => window.psd.state.setLayerOpacity(window.psd.doc!, 'b', 0.2));
+    const request = await first.promise;
+    await page.evaluate(() => window.psd.state.setLayerFill(window.psd.doc!, 's', 0.4));
+    stamp = 'b';
+    remote = { ...remote, useOriginalComposite: false, overrides: { b: { opacity: 0.9 }, s: { visible: false } } };
+    await request.fulfill({ status: 409, json: { reason: '版本已變更' } });
+    await page.waitForFunction(() => window.psd.doc?.updatedAt === 'c');
+    expect(remote.overrides).toEqual({ b: { opacity: 0.9 }, s: { visible: false, fillOpacity: 0.4 } });
   });
 });

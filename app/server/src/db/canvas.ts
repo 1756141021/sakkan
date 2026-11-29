@@ -242,90 +242,88 @@ export function addVersion(h: WorkHandle, actor: Actor, id: string, fields: Vers
 export function placedMediaSize(design: { width: number; height: number }, w = design.width) {
   return { w, h: (design.height * w) / design.width };
 }
-export function placeItem(
-  h: WorkHandle,
-  actor: Actor,
-  file: FileRecord,
-  options: {
-    title?: string;
-    x?: number;
-    y?: number;
-    topRight?: { x: number; y: number };
-    w?: number;
-    design?: { width: number; height: number };
-    sourceUrl?: string;
-    media_json?: import('@sakkan/shared').Version['media_json'];
-    source_version_id?: string;
-    at_sec?: number;
-  } = {},
-) {
-  return editCanvas(h, actor, 'place', (s) => {
-    const source = options.source_version_id
-      ? h.db
-          .prepare(
-            'SELECT i.*,v.mime,v.media_json FROM versions v JOIN items i ON i.id=v.item_id WHERE v.id=? AND i.archived_at IS NULL',
-          )
-          .get(options.source_version_id)
+type PlaceOptions = {
+  title?: string;
+  x?: number;
+  y?: number;
+  topRight?: { x: number; y: number };
+  w?: number;
+  design?: { width: number; height: number };
+  sourceUrl?: string;
+  media_json?: import('@sakkan/shared').Version['media_json'];
+  source_version_id?: string;
+  at_sec?: number;
+};
+export function placeItem(h: WorkHandle, actor: Actor, file: FileRecord, options: PlaceOptions = {}) {
+  return editCanvas(h, actor, 'place', (s) => placeItemInStep(s, file, options));
+}
+export function placeItemInStep(s: Step, file: FileRecord, options: PlaceOptions) {
+  const { h } = s;
+  const source = options.source_version_id
+    ? h.db
+        .prepare(
+          'SELECT i.*,v.mime,v.media_json FROM versions v JOIN items i ON i.id=v.item_id WHERE v.id=? AND i.archived_at IS NULL',
+        )
+        .get(options.source_version_id)
+    : undefined;
+  if (options.source_version_id && !source) fail(400, '找不到來源版本');
+  const original = source ? liveItem(h, String(source.id)) : undefined;
+  const sourceKind =
+    original && source
+      ? mediaKind(original, {
+          mime: String(source.mime),
+          media_json: source.media_json ? JSON.parse(String(source.media_json)) : null,
+        })
       : undefined;
-    if (options.source_version_id && !source) fail(400, '找不到來源版本');
-    const original = source ? liveItem(h, String(source.id)) : undefined;
-    const sourceKind =
-      original && source
-        ? mediaKind(original, {
-            mime: String(source.mime),
-            media_json: source.media_json ? JSON.parse(String(source.media_json)) : null,
-          })
-        : undefined;
-    if (sourceKind && (sourceKind === 'image' || file.mime !== 'image/png')) fail(400, '定格需要媒體來源和 PNG 圖片');
-    if (options.at_sec !== undefined && sourceKind !== 'video') fail(400, '只有影片定格能指定時間');
-    const design = original ? file : (options.design ?? file);
-    const { w, h: height } = placedMediaSize(design, original?.w ?? options.w);
-    const topRight = options.x === undefined && options.y === undefined ? options.topRight : undefined;
-    const y = original?.y ?? options.y ?? topRight?.y ?? 0,
-      x = original
-        ? original.x + original.w + 24
-        : (options.x ?? (topRight ? topRight.x - w : emptyRight(h, { x: 0, y, w, h: height, rotation: 0 })));
-    const kind = itemMediaKind(file.mime);
-    const item = create(s, {
-      kind,
-      x,
-      y,
-      w,
-      h: height,
-      data_json: {
-        name: original ? `${titleOf(original)} 定格` : (options.title ?? '圖片'),
-      },
-    });
-    const version = writeVersion(
-      s,
-      item,
-      {
-        parent_version_id: null,
-        blob_sha: file.sha,
-        mime: file.mime,
-        width: file.mime === 'text/html' ? design.width : file.width,
-        height: file.mime === 'text/html' ? design.height : file.height,
-        source_tool: null,
-        gen_meta_json: options.sourceUrl
-          ? { source_url: options.sourceUrl }
-          : options.source_version_id
-            ? {
-                frame_from: {
-                  kind: sourceKind!,
-                  at_sec: options.at_sec ?? 0,
-                },
-              }
-            : null,
-        media_json: options.media_json ?? null,
-      },
-      true,
-    );
-    if (options.source_version_id) {
-      s.h.db
-        .prepare('INSERT INTO lineage(child_version_id,source_version_id,relation) VALUES(?,?,?)')
-        .run(version.id, options.source_version_id, 'frame_from');
-    }
-    s.description = { kind: 'place', item };
-    return { item: { ...item, current_version_id: version.id }, version };
+  if (sourceKind && (sourceKind === 'image' || file.mime !== 'image/png')) fail(400, '定格需要媒體來源和 PNG 圖片');
+  if (options.at_sec !== undefined && sourceKind !== 'video') fail(400, '只有影片定格能指定時間');
+  const design = original ? file : (options.design ?? file);
+  const { w, h: height } = placedMediaSize(design, original?.w ?? options.w);
+  const topRight = options.x === undefined && options.y === undefined ? options.topRight : undefined;
+  const y = original?.y ?? options.y ?? topRight?.y ?? 0,
+    x = original
+      ? original.x + original.w + 24
+      : (options.x ?? (topRight ? topRight.x - w : emptyRight(h, { x: 0, y, w, h: height, rotation: 0 })));
+  const kind = itemMediaKind(file.mime);
+  const item = create(s, {
+    kind,
+    x,
+    y,
+    w,
+    h: height,
+    data_json: {
+      name: original ? `${titleOf(original)} 定格` : (options.title ?? '圖片'),
+    },
   });
+  const version = writeVersion(
+    s,
+    item,
+    {
+      parent_version_id: null,
+      blob_sha: file.sha,
+      mime: file.mime,
+      width: file.mime === 'text/html' ? design.width : file.width,
+      height: file.mime === 'text/html' ? design.height : file.height,
+      source_tool: null,
+      gen_meta_json: options.sourceUrl
+        ? { source_url: options.sourceUrl }
+        : options.source_version_id
+          ? {
+              frame_from: {
+                kind: sourceKind!,
+                at_sec: options.at_sec ?? 0,
+              },
+            }
+          : null,
+      media_json: options.media_json ?? null,
+    },
+    true,
+  );
+  if (options.source_version_id) {
+    s.h.db
+      .prepare('INSERT INTO lineage(child_version_id,source_version_id,relation) VALUES(?,?,?)')
+      .run(version.id, options.source_version_id, 'frame_from');
+  }
+  s.description = { kind: 'place', item };
+  return { item: { ...item, current_version_id: version.id }, version };
 }

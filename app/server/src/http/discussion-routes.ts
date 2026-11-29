@@ -67,7 +67,7 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, token: st
   register(app, 'getAgentCommands', ({ params, query }) => {
     const h = works.get(params.id);
     if (!runner) fail(503, '伺服器沒啟用 agent');
-    return runner.commands(h, params.agent_id, query?.refresh !== undefined);
+    return runner.commands(h, params.agent_id, query?.refresh !== undefined, query?.session_id);
   });
   register(app, 'handoffSummary', ({ params, body }) => handoffSummary(works.get(params.id), params.session_id, body));
   register(app, 'transferSession', ({ params, body }) => {

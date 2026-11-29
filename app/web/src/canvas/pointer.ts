@@ -200,12 +200,18 @@ export function useCanvasPointer(
   }, []);
 
   function down(e: UiPointer, usePen?: () => void) {
-    if (!e.isPrimary || press.current || (e.target as Element).closest('[data-group-ui]')) return;
+    if (!e.isPrimary || press.current) return;
+    const header = (e.target as Element).closest('.group-label');
+    if (
+      (e.target as Element).closest('[data-group-ui]') &&
+      !(header && isPan(pointerBinding(e, 'item', 'drag')?.id ?? null))
+    )
+      return;
     const at = pointerPoint(e),
       hit = surface.stage.current?.getIntersection(at) ?? null,
-      tile = hit?.findAncestor('.tile', true)?.id(),
-      target = hit?.findAncestor('.annotation', true)?.id() ?? tile,
-      place = hit ? 'item' : 'blank',
+      tile = header?.closest<HTMLElement>('[data-group-id]')?.dataset.groupId ?? hit?.findAncestor('.tile', true)?.id(),
+      target = header ? tile : (hit?.findAncestor('.annotation', true)?.id() ?? tile),
+      place = hit || header ? 'item' : 'blank',
       drag = pointerBinding(e, place, 'drag'),
       pan = isPan(drag?.id ?? null),
       overlay = (e.target as Element).closest('[data-media-overlay]');
@@ -297,14 +303,15 @@ export function useCanvasPointer(
     press.current = null;
     const result = p.track.release(e, !!p.area),
       at = pointerPoint(e);
-    if (p.marquee) {
+    if (p.marquee && result === 'drag') {
       marquee.setState(null);
       const { scene, view } = useSpace.getState();
-      if (result === 'drag') p.dragTrace?.start();
-      if (result === 'drag' && scene) {
+      p.dragTrace?.start();
+      if (scene) {
         closeMedia();
         selectMany(enclosedItems(box(p.marquee, world(at, view)), [...tiles, ...groups], scene.items), at);
-      } else if (result === 'click') select(null);
+      }
+      comment.cancel();
       p.dragTrace?.end(scene ? undefined : '沒有開啟作品');
       sequence.current.clear();
       return;

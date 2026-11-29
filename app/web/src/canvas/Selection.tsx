@@ -34,6 +34,7 @@ export function Selection({
   white,
   snap,
   handles = true,
+  rotateEnabled = false,
 }: {
   shape: RefObject<Konva.Rect | null>;
   t: Tile;
@@ -42,6 +43,7 @@ export function Selection({
   white: string;
   snap?: CanvasSnap;
   handles?: boolean;
+  rotateEnabled?: boolean;
 }) {
   const note = t.kind === 'note';
   const tr = useRef<Konva.Transformer>(null);
@@ -58,7 +60,8 @@ export function Selection({
       ref={tr}
       listening={handles}
       resizeEnabled={handles && !t.locked}
-      rotateEnabled={false}
+      rotateEnabled={rotateEnabled && handles && !t.locked}
+      rotateAnchorOffset={24}
       flipEnabled={false}
       ignoreStroke
       padding={4}
@@ -86,6 +89,7 @@ export function Selection({
         const mediaMin = Math.max(8, 8 / view.scale);
         const min = note ? { w: noteLimits.minWidth, h: noteLimits.minHeight } : { w: mediaMin, h: mediaMin };
         const anchor = tr.current?.getActiveAnchor();
+        if (anchor === 'rotater') return b;
         if (!anchor) return old;
         const handle: Handle = {
           x: anchor.endsWith('left') ? -1 : anchor.endsWith('right') ? 1 : 0,

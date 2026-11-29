@@ -126,7 +126,7 @@ function LivePage({
     session.state.setState({ page: { key, capture, close } });
     const receive = (e: MessageEvent) => bridge.receive(e);
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return;
+      if (e.key !== 'Escape' || e.isComposing || document.querySelector('dialog:modal')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       const result = traceKey('escape', e);

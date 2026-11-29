@@ -1,12 +1,13 @@
-import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type Konva from 'konva';
-import { Image as KImage } from 'react-konva';
+import { Shape } from 'react-konva';
 import { useStore } from 'zustand';
 import { bounds, visibleLayers, type ImageLayer } from '@sakkan/shared';
 import { opacityOf, resolution, type Tile } from './geometry';
 import { imageUrl, loadImage } from './layerAssets';
 import { compositeOp, type PaintStack } from './overlapLayers';
-import { useMediaSession, type TilePosition } from './media/session';
+import { tileMedia, useMediaSession, type TilePosition } from './media/session';
+import { capturePsdCanvas, psdSnapshot, subscribePsd } from './psd/psdStore';
 
 const canvas = () => document.createElement('canvas');
 function allocated(c: HTMLCanvasElement, w: number, h: number) {
@@ -22,38 +23,69 @@ function allocated(c: HTMLCanvasElement, w: number, h: number) {
 const angle = (degrees: number) => (degrees * Math.PI) / 180;
 const cap = (w: number, h: number, scale: number) => Math.min(scale, 2048 / Math.max(w, h));
 type Texture = { pixels: HTMLCanvasElement | HTMLImageElement; color?: HTMLCanvasElement };
-type Input = { key: string; images: { url: string; opacity: number }[]; color: boolean };
-async function textures(inputs: Input[]) {
-  return new Map(
-    await Promise.all(
-      inputs.map(async ({ key, images, color }) => {
-        const decoded = await Promise.all(images.map((i) => loadImage(i.url)));
-        let pixels: Texture['pixels'] = decoded[0];
-        if (images.length > 1) {
-          const c = canvas(),
-            ctx = allocated(c, pixels.width, pixels.height);
-          decoded.forEach((img, i) => {
-            ctx.globalAlpha = images[i].opacity;
-            ctx.drawImage(img, 0, 0, c.width, c.height);
-          });
-          pixels = c;
-        }
-        const texture: Texture = { pixels };
-        if (color) {
-          // Photoshop clips change colour within the base coverage; they never accumulate alpha on soft edges.
-          // Unassociate colour ONCE on decode. The per-frame path only performs native canvas draws.
-          const plane = canvas(),
-            ctx = allocated(plane, pixels.width, pixels.height);
-          ctx.drawImage(pixels, 0, 0);
-          const rgba = ctx.getImageData(0, 0, plane.width, plane.height);
-          for (let i = 3; i < rgba.data.length; i += 4) rgba.data[i] = 255;
-          ctx.putImageData(rgba, 0, 0);
-          texture.color = plane;
-        }
-        return [key, texture] as const;
-      }),
-    ),
+type Input = {
+  key: string;
+  version?: string;
+  url?: string;
+  color: boolean;
+  overlays: { url: string; opacity: number }[];
+};
+function inputs(work: string, stack: PaintStack, stacks: Map<string, ImageLayer[]>, scale: number) {
+  return stack.units
+    .filter((u) => !u.base.hidden)
+    .flatMap(({ base, clips }) =>
+      [base, ...clips]
+        .filter((t) => !t.hidden)
+        .map((t): Input => {
+          const psd = tileMedia(t) === 'psd';
+          const sha = t.current_version?.poster_sha ?? (!psd && t.current_version?.blob_sha);
+          const quality = resolution(Math.max(t.w, t.h), scale, 1, false);
+          return {
+            key: t.id,
+            version: psd ? t.current_version_id! : undefined,
+            url: sha ? imageUrl(work, sha, quality) : undefined,
+            overlays: visibleLayers(stacks.get(t.id) ?? []).map((l) => ({
+              url: imageUrl(work, l.blob_sha, quality),
+              opacity: l.opacity,
+            })),
+            color: t === base && !!clips.length,
+          };
+        }),
+    );
+}
+async function textures(work: string, list: Input[]) {
+  const map = new Map<string, Texture>();
+  await Promise.all(
+    list.map(async ({ key, version, url, color, overlays }) => {
+      // capturePsdCanvas waits for the latest revision and returns null ONLY in original-poster mode.
+      const frame = version && (await capturePsdCanvas({ workId: work, itemId: key, versionId: version }));
+      let pixels = frame || (url && (await loadImage(url)));
+      if (!pixels) return;
+      if (overlays.length) {
+        const c = canvas(),
+          ctx = allocated(c, pixels.width, pixels.height);
+        ctx.drawImage(pixels, 0, 0);
+        const decoded = await Promise.all(overlays.map((l) => loadImage(l.url)));
+        decoded.forEach((img, i) => {
+          ctx.globalAlpha = overlays[i].opacity;
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+        });
+        pixels = c;
+      }
+      const tex: Texture = { pixels };
+      if (color) {
+        const c = canvas(),
+          ctx = allocated(c, pixels.width, pixels.height);
+        ctx.drawImage(pixels, 0, 0);
+        const rgba = ctx.getImageData(0, 0, c.width, c.height);
+        for (let i = 3; i < rgba.data.length; i += 4) rgba.data[i] = 255;
+        ctx.putImageData(rgba, 0, 0);
+        tex.color = c;
+      }
+      map.set(key, tex);
+    }),
   );
+  return map;
 }
 function drawTile(ctx: CanvasRenderingContext2D, t: TilePosition, img: CanvasImageSource) {
   ctx.save();
@@ -62,59 +94,101 @@ function drawTile(ctx: CanvasRenderingContext2D, t: TilePosition, img: CanvasIma
   ctx.drawImage(img, 0, 0, t.w, t.h);
   ctx.restore();
 }
-function render(
-  stack: PaintStack,
-  images: Map<string, Texture>,
-  positions: ReadonlyMap<string, TilePosition>,
-  scale: number,
-  out: HTMLCanvasElement,
-  scratch: HTMLCanvasElement,
-) {
+type Positions = ReadonlyMap<string, TilePosition>;
+function stackPainter(stack: PaintStack, images: Map<string, Texture>, positions: Positions, scale: number) {
   const pos = (t: Tile) => positions.get(t.id) ?? t;
+  const scratch = canvas(),
+    folder = canvas(),
+    before = canvas();
   const units = stack.units.filter((u) => !u.base.hidden && images.has(u.base.id));
-  if (!units.length) return;
-  const boxes = units.map((u) => bounds(pos(u.base))),
-    x = Math.min(...boxes.map((b) => b.x)),
+  const boxes = units.map((u) => bounds(pos(u.base)));
+  const x = Math.min(...boxes.map((b) => b.x)),
     y = Math.min(...boxes.map((b) => b.y));
   const w = Math.max(...boxes.map((b) => b.x + b.w)) - x,
     h = Math.max(...boxes.map((b) => b.y + b.h)) - y;
-  if (!(w > 0 && h > 0)) return;
-  const s = cap(w, h, scale),
-    ctx = allocated(out, Math.max(1, Math.ceil(w * s)), Math.max(1, Math.ceil(h * s)));
-  ctx.scale(out.width / w, out.height / h);
-  ctx.translate(-x, -y);
-  for (const { base, clips } of units) {
-    const b = pos(base),
-      image = images.get(base.id)!;
-    let raster: CanvasImageSource = image.pixels;
-    if (clips.length && image.color) {
-      const k = cap(b.w, b.h, scale),
-        c = allocated(scratch, Math.max(1, Math.ceil(b.w * k)), Math.max(1, Math.ceil(b.h * k)));
-      c.scale(scratch.width / b.w, scratch.height / b.h);
-      c.drawImage(image.color, 0, 0, b.w, b.h);
-      c.save();
-      c.rotate(-angle(b.rotation));
-      c.translate(-b.x, -b.y);
-      for (const t of clips) {
-        const tex = images.get(t.id);
-        if (t.hidden || !tex) continue;
-        c.globalAlpha = opacityOf(t);
-        c.globalCompositeOperation = compositeOp(t);
-        drawTile(c, pos(t), tex.pixels);
+  function paint(ctx: CanvasRenderingContext2D) {
+    for (const { base, clips } of units) {
+      const b = pos(base),
+        tex = images.get(base.id)!;
+      let raster: CanvasImageSource = tex.pixels;
+      if (tex.color) {
+        const k = cap(b.w, b.h, scale),
+          c = allocated(scratch, Math.max(1, Math.ceil(b.w * k)), Math.max(1, Math.ceil(b.h * k)));
+        c.scale(scratch.width / b.w, scratch.height / b.h);
+        c.drawImage(tex.color, 0, 0, b.w, b.h);
+        c.save();
+        c.rotate(-angle(b.rotation));
+        c.translate(-b.x, -b.y);
+        for (const t of clips) {
+          const img = images.get(t.id);
+          if (t.hidden || !img) continue;
+          c.globalAlpha = opacityOf(t);
+          c.globalCompositeOperation = compositeOp(t);
+          drawTile(c, pos(t), img.pixels);
+        }
+        c.restore();
+        c.globalCompositeOperation = 'destination-in';
+        c.drawImage(tex.pixels, 0, 0, b.w, b.h);
+        raster = scratch;
       }
-      c.restore();
-      c.globalCompositeOperation = 'destination-in';
-      c.drawImage(image.pixels, 0, 0, b.w, b.h);
-      raster = scratch;
+      ctx.globalAlpha = opacityOf(base);
+      ctx.globalCompositeOperation = compositeOp(base);
+      drawTile(ctx, b, raster);
     }
-    ctx.globalAlpha = opacityOf(base);
-    ctx.globalCompositeOperation =
-      stack.group?.blend_mode && stack.group.blend_mode !== 'pass through' ? compositeOp(base) : 'source-over';
-    drawTile(ctx, b, raster);
   }
-  return { x, y, width: w, height: h };
+  // Paint into the actual stage backdrop. For pass-through, blend children against a copy
+  // of those exact device pixels and interpolate premultiplied RGBA once for the folder.
+  return (context: Konva.Context) => {
+    if (!(w > 0 && h > 0)) return;
+    const ctx = context._context,
+      g = stack.group;
+    if (!g) {
+      ctx.save();
+      paint(ctx);
+      ctx.restore();
+      return;
+    }
+    const m = ctx.getTransform(); // the world group has translation and positive axis scales only
+    const left = Math.max(0, Math.floor(x * m.a + m.e)),
+      top = Math.max(0, Math.floor(y * m.d + m.f));
+    const width = Math.min(ctx.canvas.width, Math.ceil((x + w) * m.a + m.e)) - left;
+    const height = Math.min(ctx.canvas.height, Math.ceil((y + h) * m.d + m.f)) - top;
+    if (width <= 0 || height <= 0) return;
+    const c = allocated(folder, width, height),
+      alpha = g.opacity ?? 1;
+    const mode = g.blend_mode;
+    const pass = mode === 'pass through';
+    if (pass) {
+      allocated(before, width, height).drawImage(ctx.canvas, left, top, width, height, 0, 0, width, height);
+      c.drawImage(before, 0, 0);
+    }
+    c.setTransform(m.a, m.b, m.c, m.d, m.e - left, m.f - top);
+    paint(c);
+    ctx.save();
+    ctx.resetTransform();
+    if (pass) {
+      // Reduce the original backdrop first, then add the weighted result (source-over
+      // would multiply the old alpha a second time for partially transparent artwork).
+      ctx.clearRect(left, top, width, height);
+      ctx.globalAlpha = 1 - alpha;
+      ctx.drawImage(before, left, top);
+      ctx.globalCompositeOperation = 'lighter';
+    } else ctx.globalCompositeOperation = !mode || mode === 'normal' ? 'source-over' : mode;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(folder, left, top);
+    ctx.restore();
+  };
 }
-/** Render at the original z position. Hit rectangles, selections and handles stay at each tile's true transform. */
+export async function captureStack(
+  work: string,
+  stack: PaintStack,
+  stacks: Map<string, ImageLayer[]>,
+  tiles: Tile[],
+  scale: number,
+) {
+  const map = await textures(work, inputs(work, stack, stacks, scale));
+  return stackPainter(stack, map, new Map(tiles.map((t) => [t.id, t])), scale);
+}
 export function StackPicture({
   work,
   stack,
@@ -130,65 +204,55 @@ export function StackPicture({
 }) {
   const session = useMediaSession()!,
     positions = useStore(session.state, (s) => s.positions);
-  const inputs = stack.units.flatMap(({ base, clips }) =>
-    [base, ...clips].flatMap((t) => {
-      const sha = t.current_version?.poster_sha ?? t.current_version?.blob_sha;
-      if (!sha || t.hidden) return [];
-      const quality = resolution(Math.max(t.w, t.h), scale, devicePixelRatio, false);
-      return [
-        {
-          key: t.id,
-          color: t === base && !!clips.length,
-          images: [
-            { url: imageUrl(work, sha, quality), opacity: 1 },
-            ...visibleLayers(stacks.get(t.id) ?? []).map((l) => ({
-              url: imageUrl(work, l.blob_sha, quality),
-              opacity: l.opacity,
-            })),
-          ],
-        },
-      ];
-    }),
+  const density = scale * devicePixelRatio,
+    signature = JSON.stringify(inputs(work, stack, stacks, density));
+  const list = useMemo(() => JSON.parse(signature) as Input[], [signature]);
+  const refs = useMemo(
+    () => list.flatMap((t) => (t.version ? [{ workId: work, itemId: t.key, versionId: t.version }] : [])),
+    [work, list],
   );
-  const signature = JSON.stringify(inputs),
-    [loaded, setLoaded] = useState<{ signature: string; map: Map<string, Texture> } | null>(null);
+  const subscribe = useCallback(
+    (cb: () => void) => {
+      const off = refs.map((r) => subscribePsd(r, cb));
+      return () => off.forEach((f) => f());
+    },
+    [refs],
+  );
+  const snapshot = useCallback(
+    () =>
+      refs
+        .map((r) => {
+          const d = psdSnapshot(r);
+          return `${d.loading}:${d.state?.useOriginalComposite}:${d.frameRevision}:${!!d.canvas}`;
+        })
+        .join(','),
+    [refs],
+  );
+  const revision = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const [loaded, setLoaded] = useState<Map<string, Texture> | null>(null);
   useEffect(() => {
     let live = true;
-    void textures(JSON.parse(signature))
+    void textures(work, list)
       .then((map) => {
-        if (live) setLoaded({ signature, map });
+        if (live) setLoaded(map);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setLoaded(null);
+      });
     return () => {
       live = false;
     };
-  }, [signature]);
-  const [out] = useState(canvas),
-    [scratch] = useState(canvas),
-    image = useRef<Konva.Image>(null);
-  const arranged = useMemo(() => new Map(tiles.map((t) => [t.id, t])), [tiles]);
-  useLayoutEffect(() => {
-    if (!image.current) return;
-    const live = new Map<string, TilePosition>();
-    for (const { base, clips } of stack.units)
-      for (const t of [base, ...clips]) live.set(t.id, positions.get(t.id) ?? arranged.get(t.id) ?? t);
-    const rect =
-      loaded?.signature === signature && render(stack, loaded.map, live, scale * devicePixelRatio, out, scratch);
-    image.current.visible(!!rect);
-    if (rect) image.current.setAttrs({ ...rect, image: out });
-    image.current.getLayer()?.batchDraw();
-  }, [stack, signature, positions, arranged, scale, out, scratch, loaded]);
-  const blend = stack.group?.blend_mode;
-  return createElement(KImage, {
-    ref: image,
-    image: out,
-    listening: false,
-    opacity: stack.group?.opacity ?? 1,
-    globalCompositeOperation:
-      blend && blend !== 'pass through'
-        ? blend === 'normal'
-          ? 'source-over'
-          : blend
-        : compositeOp(stack.units[0].base),
-  });
+  }, [work, list, revision]);
+  const sceneFunc = useMemo(
+    () =>
+      loaded &&
+      stackPainter(
+        stack,
+        loaded,
+        new Map<string, TilePosition>([...tiles.map((t) => [t.id, t] as const), ...positions]),
+        density,
+      ),
+    [stack, tiles, positions, density, loaded],
+  );
+  return sceneFunc && createElement(Shape, { name: 'stack-picture', listening: false, sceneFunc });
 }

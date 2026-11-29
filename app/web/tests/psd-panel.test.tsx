@@ -300,6 +300,21 @@ it('selects the dropped PSD, pins across deselection, sweeps and solos without l
   expect(await panel().count()).toBe(0);
   await colorAt(x + 38, y + 40, star).toBeLessThanOrEqual(4);
   await selectAt();
+  // An external PATCH must reach both the panel and the canvas without reselecting.
+  const initial = await doc(base),
+    stars = initial.manifest.layers.find((l) => l.name === '星光')!;
+  const other = await page.request.patch(base + '/state', {
+    data: {
+      overrides: { [stars.id]: { visible: false } },
+      useOriginalComposite: false,
+      expected_version_id: initial.version_id,
+      expected_updated_at: initial.updated_at,
+    },
+  });
+  expect(other.status(), await other.text()).toBe(200);
+  await expect.poll(() => pressed('星光')).toBe('false');
+  await colorAt(x + 38, y + 40, sky).toBeLessThanOrEqual(2);
+  await btn('原始狀態').click();
   await shot('01-selected');
   await btn('釘選面板').click();
   await page.mouse.click(1010, 660);
@@ -469,7 +484,15 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
     await reset();
     expect((await doc(base)).manifest).toEqual(original);
   }
+  await eye('星光').click({ modifiers: ['Alt'] });
+  const merging = page.waitForRequest((r) => r.url().endsWith('/psd/merge'));
   await verifyMerge('向下合併', '星光');
+  expect((await merging).postDataJSON()).toMatchObject({
+    state: { overrides: {} },
+    expected_version_id: expect.any(String),
+    expected_updated_at: expect.any(String),
+  });
+  expect((await merging).postDataJSON().state.overrides).toEqual({});
   await verifyMerge('向上合併', '薄雲');
   await row('星光').click();
   await row('暖邊光').click({ modifiers: ['Shift'] });
@@ -477,6 +500,10 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   await row('暖邊光').click({ modifiers: [multiMod] });
   expect(await panel().locator('[role="treeitem"][aria-selected="true"]').count()).toBe(2);
   await verifyMerge('合併所選圖層', '薄雲');
+  // A partial merge cannot split the folder from its clipping chain. Release the
+  // dependent layer first so this command exercises a lossless group merge.
+  await menu('暖邊光', '釋放剪裁遮色片');
+  await row('暖邊光').locator('.psd-clip').waitFor({ state: 'detached' });
   await verifyMerge('合併群組', '天體色票');
   await verifyMerge('合併可見圖層', '星光');
 }, 150_000);
@@ -526,7 +553,7 @@ it('organizes flat siblings into an exclusive folder, toggles clips and renames 
   expect(await row('新群組').locator('.radio').count()).toBe(0);
   page.on('dialog', (d) => d.accept());
   await reset();
-  expect(await doc(base)).toEqual(original);
+  expect(await doc(base)).toEqual({ ...original, updated_at: expect.any(String) });
   await row('星光').waitFor();
   await colorAt(x + 38, y + 40, star).toBeLessThanOrEqual(4);
 }, 90_000);
@@ -568,7 +595,7 @@ it('renders a clipping-only edit after reload even without embedded merged data 
   expect(await btn('還原原始圖層').isEnabled()).toBe(true);
   page.on('dialog', (d) => d.accept());
   await reset();
-  expect(await doc(base)).toEqual(original);
+  expect(await doc(base)).toEqual({ ...original, updated_at: expect.any(String) });
   await sample([200, 72, 64, 255]).toBeLessThanOrEqual(4);
 }, 90_000);
 

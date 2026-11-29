@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { type Readable } from 'node:stream';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
 import { stagePsd, withReadyPsd } from './psd-parse.js';
@@ -325,8 +326,11 @@ export class Thumbnails {
   private waiting: (() => void)[] = [];
   private active = 0;
   constructor(private readonly cache: string) {}
-  async get(h: WorkHandle, file: FileRecord, size: (typeof THUMB_SIZES)[number]) {
-    const path = directPath(this.cache, diskName({ kind: 'thumb', sha: file.sha, size }));
+  get(h: WorkHandle, file: FileRecord, size: (typeof THUMB_SIZES)[number]) {
+    return this.getSize(file.sha, size, () => readFile(filePath(h, file)));
+  }
+  private async getSize(sha: string, size: (typeof THUMB_SIZES)[number], source: () => Promise<Buffer>) {
+    const path = directPath(this.cache, diskName({ kind: 'thumb', sha, size }));
     try {
       return readFileSync(path);
     } catch (error) {
@@ -334,24 +338,28 @@ export class Thumbnails {
     }
     const hit = this.jobs.get(path);
     if (hit) return hit;
-    const job = this.render(h, file, path, size).finally(() => this.jobs.delete(path));
+    const job = this.render(path, size, source).finally(() => this.jobs.delete(path));
     this.jobs.set(path, job);
     return job;
   }
   enqueue(h: WorkHandle, file: FileRecord) {
+    // Start the shared read only when a missing size has a render slot. Neither cache hits nor
+    // queued uploads hold image buffers, and the last size to finish releases this closure.
+    let bytes: Promise<Buffer> | undefined;
+    const source = () => (bytes ??= readFile(filePath(h, file)));
     for (const size of THUMB_SIZES)
-      void this.get(h, file, size).catch(() => {
+      void this.getSize(file.sha, size, source).catch(() => {
         /* GET retries failed jobs. */
       });
   }
   async drain() {
     await Promise.allSettled(this.jobs.values());
   }
-  private async render(h: WorkHandle, file: FileRecord, path: string, size: number) {
+  private async render(path: string, size: number, source: () => Promise<Buffer>) {
     if (this.active >= 4) await new Promise<void>((r) => this.waiting.push(r));
     else this.active++;
     try {
-      const data = await sharp(readFileSync(filePath(h, file)), { pages: 1 })
+      const data = await sharp(await source(), { pages: 1 })
         .rotate()
         .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
         .webp()

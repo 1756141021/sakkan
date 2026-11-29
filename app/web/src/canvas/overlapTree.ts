@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { applyItems, patch, run, select, useSpace } from '../api/workspace';
 import { between, titleOf, type RequestOf } from '@sakkan/shared';
 import { byZ, opacityOf, type Tile } from './geometry';
-import { blendModes, blendOf, type BlendMode, type Cluster } from './overlapLayers';
+import { normalizedBlend, blendOf, type BlendMode, type Cluster } from './overlapLayers';
 
 export type CanvasLayerGroup = {
   id: string;
@@ -19,10 +19,11 @@ export const keyOf = (r: Entry) => ('members' in r ? r.key : r.id);
 export const ownHidden = (r: Entry) => ('members' in r ? !!r.group.hidden : r.hidden);
 const memberIds = (r: Entry) => ('members' in r ? r.members.map((t) => t.id) : [r.id]);
 export function useRows(rows: Entry[], selectedIds: readonly string[]) {
+  const epoch = useSpace((s) => s.selectionEpoch);
   const canvas = useMemo(() => {
     const focus = selectedIds.at(-1) ?? null;
-    return { source: JSON.stringify([...selectedIds].sort()), ids: [...selectedIds], focus, anchor: focus };
-  }, [selectedIds]);
+    return { source: JSON.stringify([epoch, ...selectedIds]), ids: [...selectedIds], focus, anchor: focus };
+  }, [selectedIds, epoch]);
   const [s, set] = useState(canvas);
   // Local row picks survive scene updates and equivalent canvas selections.
   if (s.source !== canvas.source) set(canvas);
@@ -73,8 +74,8 @@ export function useEyes(rows: Entry[], toggle: (r: Entry, h: boolean) => void, s
       e.stopPropagation();
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
       const r = rows[i];
-      if (e.altKey && !('members' in r)) {
-        solo(r.id);
+      if (e.altKey) {
+        solo(keyOf(r));
         return;
       }
       const hidden = !ownHidden(r);
@@ -104,7 +105,7 @@ export function groupOf(t: Tile): CanvasLayerGroup | undefined {
     name: typeof g.name === 'string' ? g.name : '群組',
     radio: g.radio === true,
     hidden: g.hidden === true,
-    blend_mode: blendModes.includes(g.blend_mode as BlendMode) ? (g.blend_mode as BlendMode) : 'pass through',
+    blend_mode: normalizedBlend(g.blend_mode) ?? 'pass through',
     opacity: typeof g.opacity === 'number' ? Math.min(1, Math.max(0, g.opacity)) : 1,
   };
 }
@@ -184,7 +185,7 @@ export type Appearance = {
   group_blend_mode?: CanvasLayerGroup['blend_mode'];
 };
 export type Overrides = Record<string, Appearance>;
-export type Comp = { id: string; name: string; overrides: Overrides };
+export type Comp = { id: string; name: string; overrides: Record<string, Partial<Appearance>> };
 export function snapshot(rows: Tile[]): Overrides {
   return Object.fromEntries(
     rows.map((t) => {
@@ -219,7 +220,16 @@ export function original(t: Tile): Appearance {
   return record(saved) ? (saved as Appearance) : snapshot([t])[t.id];
 }
 export function compStates(rows: Tile[], folders: Folder[], c?: Comp) {
-  const states = Object.fromEntries(rows.map((t) => [t.id, c ? c.overrides[t.id] : original(t)]));
+  const states = snapshot(rows);
+  for (const t of rows) {
+    const v = c ? c.overrides[t.id] : original(t);
+    states[t.id] = {
+      ...states[t.id],
+      ...v,
+      blend_mode: normalizedBlend(v?.blend_mode) ?? states[t.id].blend_mode,
+      ...(v?.group_blend_mode && { group_blend_mode: normalizedBlend(v.group_blend_mode) ?? 'pass through' }),
+    };
+  }
   // A folder can have been made exclusive AFTER a comp was captured.
   for (const f of folders)
     if (f.group.radio) {
@@ -370,10 +380,23 @@ export function useLayerActions(work: string, cluster: Cluster, bounds: 'base' |
     const states = compStates(cluster.layers, tree.folders, c);
     await many(cluster.layers, (t) => restore(t, states[t.id]));
   }
-  async function stack(mode: 'flatten' | 'psd', sources: Tile[], replace = false, title?: string) {
+  async function stack(
+    mode: 'flatten' | 'psd',
+    sources: Tile[],
+    replace = false,
+    title?: string,
+    overrides?: Overrides,
+  ) {
     const r = await api('stackCanvasImages', {
       params: { id: work },
-      body: { item_ids: sources.map((t) => t.id), bounds, mode, replace, ...(title && { title }) },
+      body: {
+        item_ids: sources.map((t) => t.id),
+        bounds,
+        mode,
+        replace,
+        ...(title && { title }),
+        ...(overrides && { overrides }),
+      },
     });
     if (useSpace.getState().scene?.work.id !== work) return;
     applyItems([r.item]);
@@ -414,15 +437,14 @@ export function useLayerActions(work: string, cluster: Cluster, bounds: 'base' |
   }
   function tileComps() {
     job(async () => {
-      const cs = compsOf(base),
-        start = snapshot(cluster.layers);
-      try {
-        for (const c of cs) {
-          await applyComp(c);
-          await stack('flatten', cluster.layers, false, c.name);
-        }
-      } finally {
-        await many(cluster.layers, (t) => restore(t, start[t.id]));
+      const ids = new Set(cluster.layers.map((t) => t.id));
+      const rows = live()
+        .filter((t) => ids.has(t.id))
+        .sort(byZ);
+      const { folders } = layerTree(rows);
+      for (const c of compsOf(rows[0])) {
+        live(); // Stop creating outputs if the work changed between requests.
+        await stack('flatten', rows, false, c.name, compStates(rows, folders, c));
       }
     });
   }
@@ -449,7 +471,7 @@ export function restore(t: Tile, value: Appearance | undefined): Fields | null {
     hidden = value.hidden === true,
     clipping = value.clipping === true,
     opacity = typeof value.opacity === 'number' ? Math.min(1, Math.max(0, value.opacity)) : 1,
-    blend_mode = blendModes.includes(value.blend_mode) ? value.blend_mode : 'normal';
+    blend_mode = normalizedBlend(value.blend_mode) ?? 'normal';
   const group_hidden = value.group_hidden === true,
     group_opacity = value.group_opacity ?? 1,
     group_blend_mode = value.group_blend_mode ?? 'pass through';

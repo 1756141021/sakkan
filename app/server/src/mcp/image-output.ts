@@ -96,7 +96,7 @@ async function psdPreview(
     poster &&
     h.db
       .prepare(
-        "SELECT 1 FROM psd_documents WHERE version_id=? AND item_id=? AND json_extract(state_json,'$.useOriginalComposite')=1",
+        "SELECT 1 FROM psd_documents WHERE version_id=? AND item_id=? AND json_extract(manifest_json,'$.hasCompositePreview')=1 AND json_extract(state_json,'$.useOriginalComposite')=1",
       )
       .get(versionId, itemId)
   )
@@ -115,7 +115,16 @@ async function psdPreview(
         height = bbox.bottom - bbox.top;
       if (!asset && (width <= 0 || height <= 0 || !Array.from(allLayers(node.children ?? [])).some((l) => l.assets)))
         fail(400, 'PSD 圖層沒有可預覽的像素');
-      const bytes = asset
+      const rawLeaf =
+        asset &&
+        !node.children &&
+        !node.mask &&
+        !node.realMask &&
+        !node.vectorMaskPaths &&
+        !node.effects &&
+        node.opacity === 1 &&
+        node.fillOpacity === 1;
+      const bytes = rawLeaf
         ? await readFile(psdAssetPath(dir, asset))
         : await sharp(await composeRaw(dir, [{ ...node, visible: true, clipping: false }], bbox), {
             raw: { width, height, channels: 4 },

@@ -61,7 +61,30 @@ function sources(h: WorkHandle, ids: string[]) {
     .sort((a, b) => (a.item.z < b.item.z ? -1 : a.item.z > b.item.z ? 1 : a.item.id.localeCompare(b.item.id)));
 }
 type Source = ReturnType<typeof sources>[number];
-function layout(rows: Source[], mode: Export['bounds']) {
+function applyOverrides(rows: Source[], overrides: Export['overrides']) {
+  if (!overrides) return;
+  const groups = new Map<string, Record<string, string | number | boolean>>();
+  for (const { item } of rows) {
+    const o = overrides[item.id];
+    if (!o) continue;
+    const { hidden, group_hidden, group_blend_mode, group_opacity, ...style } = o;
+    if (hidden !== undefined) item.hidden = hidden;
+    Object.assign(item.data_json, style);
+    const g = groupOf(item);
+    if (g)
+      groups.set(g.id, {
+        ...groups.get(g.id),
+        ...(group_hidden !== undefined && { hidden: group_hidden }),
+        ...(group_blend_mode !== undefined && { blend_mode: group_blend_mode }),
+        ...(group_opacity !== undefined && { opacity: group_opacity }),
+      });
+  }
+  for (const { item } of rows) {
+    const g = groupOf(item);
+    if (g && record(item.data_json.layer_group)) Object.assign(item.data_json.layer_group, groups.get(g.id));
+  }
+}
+function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number) {
   const base = rows[0],
     boxes = rows.map((r) => r.box);
   const x = Math.min(...boxes.map((r) => r.x)),
@@ -73,7 +96,7 @@ function layout(rows: Source[], mode: Export['bounds']) {
     h: Math.max(...boxes.map((r) => r.y + r.h)) - y,
   };
   const rect = mode === 'union' ? union : base.box;
-  const density = Math.min((base.version.width ?? base.item.w) / base.item.w, 4096 / rect.w, 4096 / rect.h);
+  const density = Math.min(naturalWidth / base.item.w, 4096 / rect.w, 4096 / rect.h);
   if (!Number.isFinite(density) || density <= 0 || !Number.isFinite(rect.x + rect.w + rect.y + rect.h)) overBudget();
   const px = (v: number) => Math.max(1, Math.round(v * density));
   let total = px(rect.w) * px(rect.h);
@@ -101,7 +124,8 @@ async function imageSource(h: WorkHandle, { version, doc, overlays }: Source) {
   if (doc) {
     const m = psdManifestSchema.parse(JSON.parse(String(doc.manifest_json))),
       s = psdViewStateSchema.parse(JSON.parse(String(doc.state_json)));
-    if (!s.useOriginalComposite || !version.poster_sha) return composePng(psdDir(h.dir, version.id), m, s);
+    if (!m.hasCompositePreview || !s.useOriginalComposite || !version.poster_sha)
+      return composePng(psdDir(h.dir, version.id), m, s);
   }
   const path = filePath(h, fileRecord(h, version.poster_sha ?? version.blob_sha));
   return overlays.length ? renderLayers(h, path, overlays) : path;
@@ -270,18 +294,49 @@ function installPackedState(h: WorkHandle, sha: string, tree: PsdLayerNode[], ba
         };
       }
     }
-    const result = psdLayerCompSchema.safeParse({ id: c.id, name: c.name, source: 'sakkan-user', layerOverrides });
-    if (result.success && !state.userComps.some((x) => x.id === result.data.id))
-      state.userComps.push({ ...result.data, source: 'sakkan-user' });
+    const result = psdLayerCompSchema.safeParse({ id: c.id, name: c.name, source: 'psd-native', layerOverrides });
+    if (result.success && !manifest.layerComps.some((x) => x.id === result.data.id))
+      manifest.layerComps.push(result.data);
   }
 }
-async function render(h: WorkHandle, body: Export, pack: boolean) {
+function checkReplace(layers: PsdLayerNode[]) {
+  let hasBase = false,
+    visibleBase = false,
+    visibleClip = false;
+  function visit(nodes: PsdLayerNode[], visible: boolean) {
+    for (const n of nodes) {
+      if (n.children) visit(n.children, visible && n.visible && n.opacity > 0);
+      else {
+        const shown = visible && n.visible && n.opacity > 0;
+        if (n.clipping) visibleClip ||= shown;
+        else {
+          hasBase = true;
+          visibleBase ||= shown;
+        }
+      }
+    }
+  }
+  visit(layers, true);
+  if (!hasBase || (visibleClip && !visibleBase)) fail(400, '請一併選取可見的剪裁基底圖層');
+}
+async function render(h: WorkHandle, body: Export, pack: boolean, replace = false, signal?: AbortSignal) {
   return psdJob(async () => {
     const rows = sources(h, body.item_ids),
-      size = layout(rows, body.bounds);
+      base = rows[0];
+    applyOverrides(rows, body.overrides);
+    const fallback = base.version.width ?? base.item.w;
+    const naturalWidth = base.doc
+      ? fallback
+      : ((
+          await sharp(filePath(h, fileRecord(h, base.version.blob_sha)), {
+            limitInputPixels: imagePixelLimit,
+          }).metadata()
+        ).autoOrient?.width ?? fallback);
+    const size = layout(rows, body.bounds, naturalWidth);
     const dir = await mkdtemp(join(h.dir, '.stack-'));
     try {
       const { layers, children } = await buildTree(h, dir, rows, size, pack);
+      if (replace) checkReplace(layers);
       const { width, height } = size;
       const m: PsdManifest = {
         schemaVersion: 1,
@@ -316,7 +371,7 @@ async function render(h: WorkHandle, body: Export, pack: boolean) {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, signal);
 }
 function archiveSource(s: Step, item: Item, stamp: string) {
   // Include attached annotations, and record every row in the same history step.
@@ -331,17 +386,24 @@ function archiveSource(s: Step, item: Item, stamp: string) {
     s.write(t, { archived_at: stamp });
   }
 }
-export async function stackCanvasImages(h: WorkHandle, body: Stack, thumbs?: Thumbnails, actor: Actor = 'user') {
+export async function stackCanvasImages(
+  h: WorkHandle,
+  body: Stack,
+  thumbs?: Thumbnails,
+  actor: Actor = 'user',
+  signal?: AbortSignal,
+) {
   const action = body.replace ? 'archive' : 'place';
   authorize(h, actor, action);
   h.pending++;
   try {
     const pack = body.mode === 'psd';
     // stagePsd itself queues a psdJob: release the render slot before entering the native import pipeline.
-    const { bytes, size, rows, layers } = await render(h, body, pack),
+    const { bytes, size, rows, layers } = await render(h, body, pack, body.replace, signal),
       base = rows[0].item;
     const input = pack ? { filename: 'stack.psd', stream: Readable.from([bytes]) } : bytes;
     return await withStagedFile(h, input, { kind: 'upload', original: pack ? 'stack.psd' : 'stack.png' }, (publish) => {
+      signal?.throwIfAborted();
       authorize(h, actor, action); // Permission may have changed during render/import.
       const current = sources(h, body.item_ids);
       if (

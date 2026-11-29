@@ -246,7 +246,7 @@ it('toggles side-by-side artwork on click, keeps an unsnapped drag, and distingu
   await waitArtwork([b.id, u.id], { ...at, id: b.id });
   await canvas().click({ position: at, modifiers: [mod] });
   // Five pixels still count as a click; this second image only joins the selection on release.
-  await dragWithModifier(other, 5, 0);
+  await dragWithModifier(other, 5, 5);
   await toolbar().getByRole('button', { name: '對比' }).waitFor();
   expect(await toolbar().getByRole('button', { name: '分組' }).isVisible()).toBe(true);
   expect(await panel().count()).toBe(0);
@@ -384,7 +384,11 @@ it('anchors the PSD-style panel to the whole cluster, measures blend and cutout 
   await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
   await near(313, 260, [96, 144, 192, 255]).toBeLessThanOrEqual(5);
   await shot('01-imperfect-corner');
+  // A pinned row captures Delete even if the canvas selection is a different item.
   await btn('釘選面板').click();
+  await row(upper).focus();
+  await page.keyboard.press('Delete');
+  expect((await items()).length).toBe(2);
   await page.mouse.click(830, 650);
   expect(await panel().count()).toBe(1);
   await btn('釘選面板').click();
@@ -496,18 +500,28 @@ it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visibl
     data: { rotation: 90, hidden: true, rev: bridge.rev },
   });
   expect(p.status()).toBe(200);
+  // A clipped overlay on the hidden bridge must not bind itself to the visible
+  // lower image (or be archived) when merge-visible constructs its request.
+  const clip = await drop('剪裁疊層.png', moon, 395, 465);
+  const clipPatch = await page.request.patch(`${work}/items/${clip.id}`, {
+    data: { rev: clip.rev, data_json: { ...clip.data_json, clipping: true } },
+  });
+  expect(clipPatch.status()).toBe(200);
   const c = await drop('遠端圖層.png', sky, 428, 498);
   await waitArtwork([b.id, c.id], { id: b.id, x: 192, y: 288 });
   await page.mouse.click(192, 288);
-  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(3);
+  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(4);
   expect((await fit(panel())).x).toBeCloseTo(622, 0);
   expect(await eye('連接層.png').getAttribute('aria-pressed')).toBe('false');
   await menu(base, '保留全部範圍');
+  const sending = page.waitForRequest((r) => r.url().endsWith('/psd/stack'));
   await menu(base, '合併可見圖層');
-  await expect.poll(async () => (await items()).length).toBe(2);
+  expect((await sending).postDataJSON().item_ids).toEqual([b.id, c.id]);
+  await expect.poll(async () => (await items()).length).toBe(3);
   const live = await items();
+  expect(live.find((t) => t.id === clip.id)?.data_json.clipping).toBe(true);
   expect(live.find((t) => t.id === bridge.id)).toMatchObject({ hidden: true, x: 429, y: 379, rotation: 90 });
-  expect(live.find((t) => t.id !== bridge.id)).toMatchObject({
+  expect(live.find((t) => t.id !== bridge.id && t.id !== clip.id)).toMatchObject({
     x: b.x,
     y: b.y,
     w: c.x + c.w - b.x,
@@ -515,7 +529,7 @@ it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visibl
     z: b.z,
   });
   await page.keyboard.press(`${mod}+z`);
-  await expect.poll(async () => (await items()).length).toBe(3);
+  await expect.poll(async () => (await items()).length).toBe(4);
 }, 35_000);
 
 it('creates, switches and persists a radio folder; renames, collapses, dissolves and merges the whole run', async () => {
@@ -608,6 +622,33 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   await near(250, 250, [84, 90, 72, 128]).toBeLessThanOrEqual(3);
   await near(295, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await shot('08-soft-alpha-clipping');
+  // The agent receives these PNG bytes, not the visible stage (which includes selection UI).
+  await page.route('**/api/agents/installed', (r) => r.fulfill({ json: ['pi'] }));
+  await page.route('**/models', (r) => r.fulfill({ json: { models: [] } }));
+  await page.route('**/commands*', (r) => r.fulfill({ json: { commands: [] } }));
+  await page.mouse.click(250, 250, { button: 'right' });
+  const composer = page.locator('.composer');
+  await composer.locator('textarea').fill('核對剪裁半透明像素');
+  const sending = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/messages'));
+  await composer.locator('textarea').press('Enter');
+  const [selection] = (await sending).postDataJSON().selections;
+  const png = sharp(Buffer.from(selection.screenshot.split(',')[1], 'base64'));
+  const dim = await png.metadata(),
+    box = selection.world_rect_json;
+  const rgba = await png
+    .extract({
+      left: Math.floor(((250 - box.x) * dim.width!) / box.w),
+      top: Math.floor(((250 - box.y) * dim.height!) / box.h),
+      width: 1,
+      height: 1,
+    })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+  expect(Math.max(...[84, 90, 72, 128].map((v, i) => Math.abs(v - rgba[i])))).toBeLessThanOrEqual(3);
+  await composer.waitFor({ state: 'detached' });
+  await page.mouse.click(295, 250);
+  await expect.poll(() => row(upper).getAttribute('aria-selected')).toBe('true');
   await page.mouse.move(295, 250);
   await page.mouse.down();
   await page.mouse.move(327, 250, { steps: 8 });
@@ -670,9 +711,17 @@ it('saves, restores, renames, tiles and deletes comps and opens packed radio fol
   await expect.poll(() => btn('組合 1').count()).toBe(0);
   await btn('月光').click();
   await near(290, 252, [96, 144, 192, 255]).toBeLessThanOrEqual(4);
+  const beforeTiling = (await items()).map(({ id, rev }) => ({ id, rev }));
+  const request = page.waitForRequest((r) => r.url().endsWith('/psd/stack'));
   await menu(base, '批次平鋪所有組合到畫布');
+  expect((await request).postDataJSON().overrides).toMatchObject({
+    [b.id]: { hidden: false },
+    [u.id]: { clipping: true },
+  });
   await expect.poll(async () => (await items()).length, { timeout: 10_000 }).toBe(3);
   await expect.poll(() => btn('打包為 PSD 圖層檔').isDisabled(), { timeout: 10_000 }).toBe(false);
+  const afterTiling = await items();
+  for (const src of beforeTiling) expect(afterTiling.find((t) => t.id === src.id)).toMatchObject(src);
   await shot('09-overlap-comps');
   const packed = await output('打包為 PSD 圖層檔');
   const native = page.getByRole('region', { name: 'PSD 圖層面板' }),
@@ -682,16 +731,17 @@ it('saves, restores, renames, tiles and deletes comps and opens packed radio fol
   expect(await folder.getByText('穿透').count()).toBe(1);
   expect(await native.getByRole('treeitem', { name: upper }).locator('.psd-clip').textContent()).toBe('↳');
   await native.getByRole('button', { name: '月光', exact: true }).click();
-  const { manifest, state } = rest.getPsdManifest.response.parse(
+  const { manifest } = rest.getPsdManifest.response.parse(
     await (await page.request.get(`${work}/items/${packed.item.id}/psd`)).json(),
   );
   const [pb, pu] = manifest.layers[0].children!;
-  expect(state.userComps[0].layerOverrides).toMatchObject({
+  const comp = manifest.layerComps.find((c) => c.name === '月光')!;
+  expect(comp.layerOverrides).toMatchObject({
     [pb.id]: { visible: true },
     [pu.id]: { visible: false, clipping: true },
   });
-  expect(state.userComps[0].layerOverrides[b.id]).toBeUndefined();
-  expect(state.userComps[0].layerOverrides[u.id]).toBeUndefined();
+  expect(comp.layerOverrides[b.id]).toBeUndefined();
+  expect(comp.layerOverrides[u.id]).toBeUndefined();
   await shot('10-packed-comps-radio-clip');
 }, 65_000);
 

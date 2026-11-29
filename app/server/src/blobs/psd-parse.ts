@@ -29,6 +29,7 @@ import {
   type PsdMaskMeta,
   type PsdViewState,
 } from '@sakkan/shared';
+import { onRollback } from '../db/schema.js';
 import { fail, directPath } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { allLayers, boundsOf, composePng, psdAssetPath, psdDir, psdJob } from './psd-composite.js';
@@ -508,6 +509,7 @@ export function psdForVersion(h: WorkHandle, sha: string, copy?: string): Ready 
       copyFileSync(psdAssetPath(src, name), psdAssetPath(dst, name), constants.COPYFILE_FICLONE);
     if (initial.iccProfileRef && existsSync(directPath(src, 'source.icc')))
       copyFileSync(directPath(src, 'source.icc'), directPath(dst, 'source.icc'));
+    onRollback(h.db, () => rmSync(dst, { recursive: true, force: true }));
     return { versionId, initial, manifest, state, posterSha: String(row.poster_sha) };
   } catch (e) {
     rmSync(dst, { recursive: true, force: true });

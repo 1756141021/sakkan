@@ -8,6 +8,7 @@ import type { Scene, Tile, View } from '../canvas/geometry';
 import { useTilePosition } from '../canvas/media/session';
 import { ThreadCard } from './Thread';
 import { useBubbleDrag } from './useBubbleDrag';
+import { bubbleIntersects } from './bubbleVisibility';
 import { type Size } from './model';
 import { Avatar } from './AgentMenu';
 import { useComments, viewThread } from './state';
@@ -87,8 +88,7 @@ export function Bubble({
   const { hovered, handlers: hover } = useDelayedHover(collapseLeaveDelay);
   const scale = useDisplay((s) => s.bubble_scale / 100);
   const bubble = { x: anchor.x, y: anchor.y - dimensions.h * scale, w: dimensions.w * scale, h: dimensions.h * scale };
-  const bubbleVisible =
-    bubble.x + bubble.w > 0 && bubble.x < size.width && bubble.y + bubble.h > 0 && bubble.y < size.height;
+  const bubbleVisible = bubbleIntersects(anchor, dimensions, scale, size);
   function toggle() {
     const s = useComments.getState();
     if (s.sending) return;

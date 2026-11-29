@@ -75,7 +75,7 @@ function draw() {
 function paint() { if (!raf) raf=requestAnimationFrame(draw); }
 function reset(s) { scale=s; dx=dy=0; paint(); }
 function zoom(factor,x,y) {
-  const v=area(), next=clamp(v.s*factor,.25,8), k=next/v.s;
+  const v=area(), next=clamp(v.s*factor,Math.min(.25,v.fit,v.s),Math.max(8,v.fit,v.s)), k=next/v.s;
   const px=(x ?? v.cx)-v.cx, py=(y ?? v.cy)-v.cy;
   dx=px-(px-dx)*k; dy=py-(py-dy)*k; scale=next; paint();
 }

@@ -206,15 +206,24 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
   );`,
 ];
 
+const rollbackActions = new WeakMap<DatabaseSync, (() => void)[]>();
+export function onRollback(db: DatabaseSync, cleanup: () => void) {
+  rollbackActions.get(db)?.push(cleanup);
+}
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
   db.exec('BEGIN IMMEDIATE');
+  const cleanup: (() => void)[] = [];
+  rollbackActions.set(db, cleanup);
   try {
     const value = run();
     db.exec('COMMIT');
     return value;
   } catch (error) {
     db.exec('ROLLBACK');
+    for (const undo of cleanup.reverse()) undo();
     throw error;
+  } finally {
+    rollbackActions.delete(db);
   }
 }
 

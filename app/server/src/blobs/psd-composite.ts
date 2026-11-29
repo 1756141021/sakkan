@@ -24,7 +24,7 @@ export function psdAssetPath(dir: string, name: string) {
 // Serialize memory-heavy PSD jobs across works. Limit waiting requests too (inputs stay staged on disk).
 let tail = Promise.resolve(),
   pending = 0;
-export async function psdJob<T>(run: () => Promise<T>) {
+export async function psdJob<T>(run: () => Promise<T>, signal?: AbortSignal) {
   if (pending >= 8) fail(429, 'PSD 處理中，請稍後再試');
   pending++;
   const prev = tail;
@@ -34,6 +34,7 @@ export async function psdJob<T>(run: () => Promise<T>) {
   });
   await prev;
   try {
+    signal?.throwIfAborted();
     return await run();
   } finally {
     pending--;
@@ -141,6 +142,7 @@ function seed(id: string) {
 function overlay(l: PsdLayerNode, src: Buffer, t: Tile) {
   const effects = l.effects;
   if (!effects || effects.disabled || !Array.isArray(effects.solidFill)) return;
+  let shape: Buffer | undefined;
   for (const effect of effects.solidFill) {
     if (!effect || typeof effect !== 'object' || Array.isArray(effect) || effect.enabled === false) continue;
     const c = effect.color;
@@ -150,29 +152,28 @@ function overlay(l: PsdLayerNode, src: Buffer, t: Tile) {
         ? [c.r, c.g, c.b]
         : typeof c.fr === 'number'
           ? [c.fr * 255, Number(c.fg) * 255, Number(c.fb) * 255]
-          : typeof c.k === 'number'
-            ? [c.k, c.k, c.k]
-            : undefined;
+          : typeof c.c === 'number' && typeof c.k === 'number'
+            ? [c.c, c.m, c.y].map((ink) => Math.round((255 - Number(ink)) * (1 - Number(c.k) / 255)))
+            : typeof c.k === 'number'
+              ? [c.k, c.k, c.k]
+              : undefined;
     if (!rgb) continue;
     const rgba = Buffer.from([...rgb.map(Number), 255]);
-    const color = Buffer.alloc(src.length, rgba),
-      alpha = Buffer.alloc(t.w * t.h);
-    for (let i = 0; i < alpha.length; i++) {
-      alpha[i] = src[i * 4 + 3];
-      src[i * 4 + 3] = 255;
+    const color = Buffer.alloc(src.length, rgba);
+    if (!shape) {
+      shape = Buffer.alloc(t.w * t.h);
+      for (let i = 0; i < shape.length; i++) {
+        shape[i] = src[i * 4 + 3];
+        src[i * 4 + 3] = Math.round(255 * l.fillOpacity);
+      }
     }
     compositeLayerIntoBuffer(src, color, {
       blendMode: String(effect.blendMode ?? 'normal'),
       opacity: Number(effect.opacity ?? 1),
     });
-    for (let i = 0; i < alpha.length; i++) src[i * 4 + 3] = alpha[i];
   }
-}
-async function isolated(t: Tile, l: PsdLayerNode) {
-  const src = l.assets ? await asset(t, l.assets.original, l.bbox) : blank(t);
-  if (l.children) await stack(t, src, l.children);
-  overlay(l, src, t);
-  return src;
+  if (shape) for (let i = 0; i < shape.length; i++) src[4 * i + 3] = Math.round((src[4 * i + 3] * shape[i]) / 255);
+  return !!shape;
 }
 function over(t: Tile, dst: Buffer, src: Buffer, l: PsdLayerNode, mask?: Buffer) {
   compositeLayerIntoBuffer(dst, src, {
@@ -187,24 +188,32 @@ function over(t: Tile, dst: Buffer, src: Buffer, l: PsdLayerNode, mask?: Buffer)
     seed: seed(l.id),
   });
 }
-async function paint(t: Tile, dst: Buffer, l: PsdLayerNode, clips: PsdLayerNode[]) {
+// coverage tracks the same alpha over a transparent backdrop, when an enclosing clipping stack needs it.
+// Blend modes can change backdrop colours, but not this coverage. Never revisit a group's children to find it.
+async function paint(t: Tile, dst: Buffer, l: PsdLayerNode, clips: PsdLayerNode[], coverage?: Buffer) {
   if (!l.visible || !l.opacity || !intersection(t.rect, l.bbox)) return;
   const mask = await masks(t, l),
     pass = l.children && l.blendMode === 'pass through';
   if (pass && !clips.length && !l.effects) {
     const k = l.opacity * l.fillOpacity;
     if (k === 1 && !mask) {
-      await stack(t, dst, l.children!);
+      await stack(t, dst, l.children!, coverage);
       return;
     }
-    const after = Buffer.from(dst);
-    await stack(t, after, l.children!);
+    const after = Buffer.from(dst),
+      afterCoverage = coverage && Buffer.from(coverage);
+    await stack(t, after, l.children!, afterCoverage);
     mix(dst, after, k, mask);
+    if (coverage && afterCoverage) mix(coverage, afterCoverage, k, mask);
     return;
   }
-  const src = await isolated(t, l);
+  const src = l.assets ? await asset(t, l.assets.original, l.bbox) : blank(t);
+  const passed = pass && clips.length ? Buffer.from(dst) : undefined;
+  if (l.children) await stack(t, passed ?? src, l.children, passed ? src : undefined);
+  if (overlay(l, src, t)) l = { ...l, fillOpacity: 1 };
   if (!clips.length) {
     over(t, dst, src, l, mask);
+    if (coverage) over(t, coverage, src, l, mask);
     return;
   }
   // Decompose each pixel into the area covered by the base and the unchanged outside.
@@ -218,10 +227,12 @@ async function paint(t: Tile, dst: Buffer, l: PsdLayerNode, clips: PsdLayerNode[
     for (const c of clips) await paint(t, src, c, []);
     for (let i = 0; i < shape.length; i++) src[4 * i + 3] = shape[i];
     over(t, dst, src, l, mask);
+    if (coverage) over(t, coverage, src, l, mask);
   } else {
-    const after = Buffer.from(dst);
-    if (pass) {
-      await stack(t, after, l.children!); // Extract colours inside the group's union coverage.
+    const after = passed ?? Buffer.from(dst),
+      afterCoverage = !passed && coverage ? Buffer.from(coverage) : undefined;
+    if (passed) {
+      // Extract colours inside the group's union coverage.
       for (let i = 0; i < shape.length; i++) {
         const p = i * 4,
           f = shape[i] / 255;
@@ -236,13 +247,18 @@ async function paint(t: Tile, dst: Buffer, l: PsdLayerNode, clips: PsdLayerNode[
           );
         after[p + 3] = 255;
       }
-    } else over(t, after, src, { ...l, opacity: 1 });
-    for (const c of clips) await paint(t, after, c, []);
+    } else {
+      over(t, after, src, { ...l, opacity: 1 });
+      if (afterCoverage) over(t, afterCoverage, src, { ...l, opacity: 1 });
+    }
+    for (const c of clips) await paint(t, after, c, [], afterCoverage);
     if (mask) for (let i = 0; i < shape.length; i++) shape[i] = Math.round((shape[i] * mask[i]) / 255);
-    mix(dst, after, l.opacity * (pass ? l.fillOpacity : 1), shape);
+    const k = l.opacity * (pass ? l.fillOpacity : 1);
+    mix(dst, after, k, shape);
+    if (coverage) mix(coverage, afterCoverage ?? after, k, shape);
   }
 }
-async function stack(t: Tile, dst: Buffer, layers: PsdLayerNode[]) {
+async function stack(t: Tile, dst: Buffer, layers: PsdLayerNode[], coverage?: Buffer) {
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
     if (l.clipping) continue;
@@ -251,7 +267,7 @@ async function stack(t: Tile, dst: Buffer, layers: PsdLayerNode[]) {
       const c = layers[++i];
       if (c.visible) clips.push(c);
     }
-    await paint(t, dst, l, clips);
+    await paint(t, dst, l, clips, coverage);
   }
 }
 export async function composeRaw(dir: string, layers: PsdLayerNode[], rect: PsdBBox) {

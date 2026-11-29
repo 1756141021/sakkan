@@ -45,6 +45,28 @@ function setMessages(h: WorkHandle, actor: Actor, ids: string[], status: 'claime
   return mutation(h, (notify) => changeMessages(h, notify, actor, ids, status, restoreClaim));
 }
 export const claimMessages = (h: WorkHandle, actor: Actor, ids: string[]) => setMessages(h, actor, ids, 'claimed');
+export function releaseClaimedMessages(h: WorkHandle, actor: Actor, ids: string[]) {
+  if (!ids.length) return [];
+  const agent = authorize(h, actor, 'discussion') ?? fail(400, '請提供 agent');
+  return mutation(h, (notify) => {
+    const threads = new Set<string>(),
+      released: string[] = [];
+    for (const id of new Set(ids)) {
+      const row = h.db
+        .prepare(
+          `SELECT m.status,m.role,m.thread_id,s.agent_id FROM messages m JOIN threads t ON t.id=m.thread_id JOIN sessions s ON s.id=t.session_id WHERE m.id=?`,
+        )
+        .get(id);
+      if (!row || row.agent_id !== agent.id || row.role !== 'user' || row.status !== 'claimed') continue;
+      update(h.db, 'messages', id, { status: 'queued' });
+      released.push(id);
+      notify({ type: 'message.status', payload: { id, status: 'queued' } });
+      threads.add(String(row.thread_id));
+    }
+    for (const id of threads) notify({ type: 'thread.updated', payload: threadSummaries(h, id)[0] });
+    return released;
+  });
+}
 // A tool may have resolved this message before the managed turn subsequently failed.
 export const retainClaim = (h: WorkHandle, actor: Actor, id: string) => setMessages(h, actor, [id], 'claimed', true);
 export const resolveMessages = (h: WorkHandle, actor: Actor, ids: string[]) => setMessages(h, actor, ids, 'resolved');

@@ -4,11 +4,22 @@ import { id, label } from '../schemas/common.js';
 import { itemSchema, versionSchema } from '../schemas/item.js';
 import { psdAssetNameSchema, psdManifestSchema, psdKeySchema, psdViewStateSchema } from '../schemas/psd.js';
 const path = `${itemPath}/psd` as const;
-const stateResult = z.strictObject({ version_id: id, state: psdViewStateSchema });
+const stamp = z.string().min(1).max(64);
+const expected = { expected_version_id: id.optional(), expected_updated_at: stamp.optional() };
+const stateResult = z.strictObject({ version_id: id, state: psdViewStateSchema, updated_at: stamp.optional() });
 const result = stateResult.extend({ manifest: psdManifestSchema, manifest_modified: z.literal(true).optional() });
 const bytes = z.instanceof(Uint8Array).refine((b) => b.byteLength > 0);
-const state = { state: psdViewStateSchema.optional() };
+const state = { state: psdViewStateSchema.optional(), ...expected };
 const target = psdKeySchema;
+const stackOverride = z.strictObject({
+  hidden: z.boolean().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  blend_mode: z.string().min(1).max(64).optional(),
+  clipping: z.boolean().optional(),
+  group_hidden: z.boolean().optional(),
+  group_opacity: z.number().min(0).max(1).optional(),
+  group_blend_mode: z.string().min(1).max(64).optional(),
+});
 const merge = z.discriminatedUnion('op', [
   z.strictObject({ op: z.enum(['merge-up', 'merge-down', 'merge-group']), layer_id: target, ...state }),
   z.strictObject({
@@ -45,6 +56,7 @@ const stack = z.strictObject({
     .max(64)
     .refine((ids) => new Set(ids).size === ids.length),
   bounds: z.enum(['base', 'union']).default('base'),
+  overrides: z.record(id, stackOverride).optional(),
 });
 export const psdEndpoints = {
   stackCanvasImages: endpoint(
@@ -64,7 +76,15 @@ export const psdEndpoints = {
   patchPsdState: endpoint(
     'PATCH',
     `${path}/state`,
-    itemRequest.extend({ body: psdViewStateSchema.partial().refine((s) => Object.keys(s).length > 0) }),
+    itemRequest.extend({
+      body: psdViewStateSchema
+        .partial()
+        .extend(expected)
+        .refine(
+          (s) => Object.keys(s).some((k) => k !== 'expected_version_id' && k !== 'expected_updated_at'),
+          'Provide at least one PSD state field',
+        ),
+    }),
     stateResult,
   ),
   psdAsset: endpoint(
@@ -92,5 +112,10 @@ export const psdEndpoints = {
   ),
   mergePsdLayers: endpoint('POST', `${path}/merge`, itemRequest.extend({ body: merge }), result),
   organizePsdLayers: endpoint('POST', `${path}/organize`, itemRequest.extend({ body: organize }), result),
-  resetPsd: endpoint('POST', `${path}/reset`, itemRequest.extend({ body: z.strictObject({}).optional() }), result),
+  resetPsd: endpoint(
+    'POST',
+    `${path}/reset`,
+    itemRequest.extend({ body: z.strictObject(expected).optional() }),
+    result,
+  ),
 };

@@ -11,7 +11,7 @@ import {
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { selectionMedia } from '../db/selection-media.js';
 import { threadDetail, agentReply } from '../db/discussion.js';
-import { claimMessages, resolveMessages } from '../db/feedback.js';
+import { claimMessages, releaseClaimedMessages, resolveMessages } from '../db/feedback.js';
 import { setStatus } from '../db/runtime.js';
 import { filePath, fileRecord } from '../blobs/store.js';
 import type { WorkHandle } from '../works/catalog.js';
@@ -55,41 +55,47 @@ async function feedback(
           ),
         )
       : undefined;
-  for (const row of rows) {
-    if (claimed && !claimed.has(String(row.id))) continue;
-    signal.throwIfAborted();
-    const {
-      handoff,
-      messages: [{ message, selections }],
-    } = threadDetail(h, String(row.thread_id), String(row.id));
-    if (!claimed && message.status !== status) continue;
-    content.push(
-      text({
-        thread_id: row.thread_id,
-        message_id: message.id,
-        text: message.text,
-        status,
-        ...(handoff && { handoff }),
-      }),
-    );
-    for (const s of selections) {
+  try {
+    for (const row of rows) {
+      if (claimed && !claimed.has(String(row.id))) continue;
       signal.throwIfAborted();
-      const shot = fileRecord(h, s.screenshot_blob);
+      const {
+        handoff,
+        messages: [{ message, selections }],
+      } = threadDetail(h, String(row.thread_id), String(row.id));
+      if (!claimed && message.status !== status) continue;
       content.push(
         text({
-          selection_id: s.id,
-          media: selectionMedia(h, s),
-          item_id: s.item_id,
-          group: s.context_json?.group?.name,
-          norm_rect: s.norm_rect_json,
-          version_id: s.version_id,
-          version: s.version_num,
-          paths: s.image_refs_json,
-          screenshot_path: filePath(h, shot),
+          thread_id: row.thread_id,
+          message_id: message.id,
+          text: message.text,
+          status: message.status,
+          ...(handoff && { handoff }),
         }),
-        await imageContent(h, shot, maxSize),
       );
+      for (const s of selections) {
+        signal.throwIfAborted();
+        const shot = fileRecord(h, s.screenshot_blob);
+        content.push(
+          text({
+            selection_id: s.id,
+            media: selectionMedia(h, s),
+            item_id: s.item_id,
+            group: s.context_json?.group?.name,
+            norm_rect: s.norm_rect_json,
+            version_id: s.version_id,
+            version: s.version_num,
+            paths: s.image_refs_json,
+            screenshot_path: filePath(h, shot),
+          }),
+          await imageContent(h, shot, maxSize),
+        );
+      }
     }
+    signal.throwIfAborted();
+  } catch (error) {
+    if (claimed?.size) releaseClaimedMessages(h, actor, [...claimed]);
+    throw error;
   }
   if (claimed?.size) content.push(text({ claimed: [...claimed] }));
   return { content: content.length ? content : [text('No matching feedback.')] };

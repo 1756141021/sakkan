@@ -13,10 +13,17 @@ export class CommandCache {
     h: WorkHandle,
     agentId: string,
     adapter: AgentAdapter,
-    live?: () => Promise<CommandCatalog | undefined>,
-    refresh = false,
+    {
+      cwd = h.agentDir,
+      live,
+      refresh = false,
+    }: {
+      cwd?: string;
+      live?: () => Promise<CommandCatalog | undefined>;
+      refresh?: boolean;
+    } = {},
   ) {
-    const key = `${h.id}:${agentId}`;
+    const key = JSON.stringify([h.id, agentId, adapter.kind, cwd]);
     const existing = this.entries.get(key);
     // A refresh bypasses a completed result, but joins any discovery already in flight.
     if (existing && (existing.expires === Infinity || (!refresh && Date.now() < existing.expires)))
@@ -25,7 +32,8 @@ export class CommandCache {
       expires: Infinity,
       pending: Promise.resolve()
         .then(async () => {
-          const catalog = (await live?.()) ?? (await adapter.listCommands?.({ cwd: h.agentDir })) ?? { commands: [] };
+          const catalog =
+            (await live?.()) ?? (adapter.listCommands ? await adapter.listCommands({ cwd }) : { commands: [] });
           const { commands } = commandCatalogSchema.parse(catalog);
           const names = new Set<string>();
           const unique = commands.filter(({ name }) => {
@@ -37,7 +45,9 @@ export class CommandCache {
           return { commands: unique };
         })
         .catch((error: unknown) => {
-          this.entries.delete(key);
+          // Failed refreshes neither replace a successful result nor extend its original TTL.
+          if (existing) this.entries.set(key, existing);
+          else this.entries.delete(key);
           return fail(503, publicError(error));
         }),
     };

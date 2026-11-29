@@ -437,6 +437,12 @@ it('retries a cross-agent transfer with the same key, opens the new card and rev
   );
   await submit().click();
   await dialog().getByRole('alert').getByText('暫時無法交接').waitFor();
+  await dialog().getByRole('button', { name: '關閉交接視窗' }).click();
+  await openDialog();
+  await dialog().getByRole('combobox', { name: '模型', exact: true }).selectOption(model.id);
+  await dialog().getByRole('combobox', { name: '思考強度' }).selectOption('high');
+  await sheet().fill(edited);
+  await instruction.fill(note);
   await instruction.press('Control+Enter');
   await dialog().waitFor({ state: 'detached' });
   await card().getByText('接手自 pi', { exact: true }).waitFor();

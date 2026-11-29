@@ -7,6 +7,9 @@ import { settingsName } from '../works/storage-migration.js';
 import { getAgent, getSession } from './agents.js';
 import { getItem } from './records.js';
 
+export const defaultHandoffNote = '請接手這段工作，先閱讀交班單確認目前進度後繼續處理。';
+const footer = '需要查看完整畫布或原圖細節時，請使用 Sakkan MCP 的 `list_canvas`、`get_item` 或 `view_image`。';
+
 export function handoffSource(h: WorkHandle, sessionId: string) {
   const session = getSession(h, sessionId);
   const thread = h.db
@@ -38,14 +41,53 @@ function excerpt(value: string, max: number) {
   const chars = Array.from(value.replace(/\s+/gu, ' ').trim());
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('');
 }
-function section(title: string, lines: string[]) {
-  return `## ${title}\n${lines.length ? lines.map((line) => '- ' + line).join('\n') : '（無）'}`;
+// Read only the snapshot that was actually sent (including user edits), never older threads.
+function previousBrief(summary: string) {
+  const parts = new Map<string, string[]>();
+  let title = '';
+  for (const raw of summary.split('\n')) {
+    const line = raw.trim();
+    const heading = /^#{1,6}\s+(.+)$/.exec(line);
+    if (heading) title = heading[1];
+    else if (line && line !== '（無）' && line !== footer) {
+      if (!parts.has(title)) parts.set(title, []);
+      parts.get(title)!.push(line.replace(/^-\s+/, ''));
+    }
+  }
+  let goal = parts.get('原始目標')?.join(' ');
+  // A hand-edited, free-form brief need not have Sakkan's headings.
+  if (!goal && !summary.includes('# 交接摘要')) {
+    const [first, ...rest] = [...parts.values()].flat();
+    goal = first ?? summary;
+    parts.set('近期對話進度', rest);
+  }
+  return { goal: excerpt(goal || '（交班單未列出原始目標）', 480), parts };
+}
+type PriorSections = Map<string, string[]>;
+const inheritedPrefix = '前次交接：';
+function section(title: string, lines: string[], prior?: PriorSections, limit = Infinity) {
+  // Keep up to two short historical excerpts per enabled section; do not nest a brief or its labels.
+  const previous = (prior?.get(title) ?? []).map((s) =>
+    s.startsWith(inheritedPrefix) ? s.slice(inheritedPrefix.length) : s,
+  );
+  const unique = [...new Set(previous)].filter((s) => !lines.includes(s));
+  const count = Math.min(2, Math.max(0, limit - lines.length));
+  const candidates = title === '近期對話進度' ? unique.reverse() : unique;
+  const selected = candidates.slice(0, count);
+  const combined = [...lines, ...selected.map((s) => inheritedPrefix + excerpt(s, 240))];
+  return `## ${title}\n${combined.length ? combined.map((line) => '- ' + line).join('\n') : '（無）'}`;
 }
 const recentLimit = 8,
   pendingLimit = 8,
   assetLimit = 12,
   noteLimit = 8;
-function messageSections(h: WorkHandle, sessionId: string, threadId: string, goalId: string | null) {
+function messageSections(
+  h: WorkHandle,
+  sessionId: string,
+  threadId: string,
+  goalId: string | null,
+  prior?: PriorSections,
+) {
   const { user_name } = getSettings(directPath(h.root, settingsName));
   const recent = h.db
     .prepare(`SELECT role,author,text FROM messages WHERE thread_id=? AND id IS NOT ? ORDER BY rowid DESC LIMIT ?`)
@@ -86,8 +128,10 @@ function messageSections(h: WorkHandle, sessionId: string, threadId: string, goa
           (row) =>
             `${row.role === 'user' ? user_name : row.author ? excerpt(String(row.author), 40) : '原 Agent'}：${excerpt(String(row.text), 240)}`,
         ),
+        prior,
+        recentLimit,
       ),
-      section('尚未完成的指點', lines),
+      section('尚未完成的指點', lines, prior, pendingLimit),
     ],
   };
 }
@@ -110,13 +154,21 @@ function assetLines(h: WorkHandle, threadId: string, agentId: string) {
       SELECT j.value,h.created_at FROM history h JOIN json_each(h.item_ids_json) j WHERE h.applied=1 AND (h.actor=$actor OR h.actor GLOB $sub)
     ), candidates AS (
       SELECT id,ord,NULL stamp FROM selected UNION ALL SELECT id,NULL ord,stamp FROM edits
-    ) SELECT i.id,MAX(c.ord) selection_order,v.num,f.rel_path,g.id group_id FROM candidates c JOIN items i ON i.id=c.id
+    ), materials AS (
+    SELECT i.id,MAX(c.ord) selection_order,v.num,f.rel_path,g.id group_id,MAX(c.stamp) stamp,i.rowid ord FROM candidates c JOIN items i ON i.id=c.id
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN files f ON f.sha=v.blob_sha
     LEFT JOIN items g ON g.id=i.parent_id AND g.kind='group' AND g.archived_at IS NULL
-    WHERE i.archived_at IS NULL GROUP BY i.id ORDER BY selection_order DESC,MAX(c.stamp) DESC,i.rowid DESC LIMIT ${assetLimit}`,
+    WHERE i.archived_at IS NULL GROUP BY i.id
+    UNION ALL
+    SELECT NULL,MAX(c.ord),NULL,f.rel_path,NULL,NULL,NULL FROM captures c JOIN json_each(c.image_refs_json) r
+    JOIN files f ON f.rel_path=r.value WHERE c.item_id IS NOT NULL AND NOT EXISTS
+      (SELECT 1 FROM versions v WHERE v.item_id=c.item_id AND v.blob_sha=f.sha) GROUP BY f.rel_path
+    ) SELECT * FROM materials ORDER BY selection_order DESC,id IS NULL,stamp DESC,ord DESC,rel_path LIMIT ${assetLimit}`,
     )
     .all({ $actor: `agent:${agentId}`, $sub: `subagent:${agentId}:*` }, threadId);
   return rows.map((row) => {
+    // A selected note/stroke can cover other media; the captured file identifies no particular copy.
+    if (row.id === null) return `來自選區 · 原檔：${storedPath(h, String(row.rel_path))}`;
     const item = getItem(h.db, h.id, String(row.id));
     // A note's body is a separate opt-in section, even when the note is itself selected.
     const title = item.kind === 'note' && !item.data_json.name ? '備註' : titleOf(item);
@@ -153,29 +205,31 @@ export function handoffSummary(
   const goal = h.db
     .prepare("SELECT id,text FROM messages WHERE thread_id=? AND role='user' ORDER BY rowid LIMIT 1")
     .get(threadId);
+  const inbound = (!goal || String(goal.text).trim() === defaultHandoffNote) && readHandoff(h, sessionId);
+  const prior = inbound ? previousBrief(inbound.summary) : undefined;
   const sections = [
     '# 交接摘要',
     `作品：${excerpt(h.work.title, 100)}\n原 Agent：${excerpt(agent.name, 80)}\n原對話：${excerpt(session.title, 100)}`,
-    `## 原始目標\n${goal ? excerpt(String(goal.text), 480) : '（沒有使用者留言）'}`,
+    `## 原始目標\n${prior?.goal ?? (goal ? excerpt(String(goal.text), 480) : '（沒有使用者留言）')}`,
   ];
   const stats = { messages: 0, pending: 0, assets: 0, notes: 0 };
   if (options.include_messages !== false) {
-    const result = messageSections(h, sessionId, threadId, goal ? String(goal.id) : null);
+    const result = messageSections(h, sessionId, threadId, goal ? String(goal.id) : null, prior?.parts);
     sections.push(...result.sections);
     stats.messages = result.messages;
     stats.pending = result.pending;
   }
   if (options.include_assets !== false) {
     const lines = assetLines(h, threadId, agent.id);
-    sections.push(section('相關畫布素材', lines));
+    sections.push(section('相關畫布素材', lines, prior?.parts, assetLimit));
     stats.assets = lines.length;
   }
   if (options.include_notes !== false) {
     const lines = noteLines(h);
-    sections.push(section('畫布備註', lines));
+    sections.push(section('畫布備註', lines, prior?.parts, noteLimit));
     stats.notes = lines.length;
   }
-  sections.push('需要查看完整畫布或原圖細節時，請使用 Sakkan MCP 的 `list_canvas`、`get_item` 或 `view_image`。');
+  sections.push(footer);
   return {
     summary: sections.join('\n\n'),
     source_session_id: session.id,

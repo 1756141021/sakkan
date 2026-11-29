@@ -1,6 +1,6 @@
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   ClientApp,
@@ -112,7 +112,8 @@ class AcpProcess {
   private readonly connection: ClientConnection;
   private readonly model: AcpModels;
   private readonly lifecycle = new AbortController();
-  private commands: SlashCommand[] = [];
+  private commands?: SlashCommand[];
+  private readonly commandUpdates = new EventTarget();
   // session/new and session/fork may deliver notifications before the response names the new session.
   private earlyCommands = new Map<string, SlashCommand[]>();
   private capabilities?: Capabilities;
@@ -255,7 +256,7 @@ class AcpProcess {
     if (this.managed?.forkPending && id === this.managed.nativeSessionId)
       throw new AgentFailure(`${this.name} 沒有建立獨立的分岔對話`);
     this.nativeSessionId = id;
-    this.commands = this.earlyCommands.get(id) ?? [];
+    this.commands = this.earlyCommands.get(id);
     this.earlyCommands.clear();
     this.provisional = true;
     this.model.update(state, fresh);
@@ -282,8 +283,10 @@ class AcpProcess {
           });
       }
       const commands = [...catalog.values()];
-      if (this.nativeSessionId) this.commands = commands;
-      else this.earlyCommands.set(sessionId, commands);
+      if (this.nativeSessionId) {
+        this.commands = commands;
+        this.commandUpdates.dispatchEvent(new Event('update'));
+      } else this.earlyCommands.set(sessionId, commands);
       return;
     }
     if (sessionId !== this.nativeSessionId) return;
@@ -341,7 +344,17 @@ class AcpProcess {
     return !!this.capabilities?.sessionCapabilities?.close;
   }
   async listCommands() {
-    return { commands: [...this.commands] };
+    if (!this.commands) {
+      const signal = AbortSignal.any([this.lifecycle.signal, AbortSignal.timeout(2000)]);
+      try {
+        await once(this.commandUpdates, 'update', { signal });
+      } catch {
+        throw new AgentFailure(
+          this.lifecycle.signal.aborted ? `${this.name} 程序已結束` : `${this.name} 沒有回傳指令清單，請再試一次`,
+        );
+      }
+    }
+    return { commands: [...this.commands!] };
   }
   async listModels() {
     if (!this.managed) return this.model.probeCatalog();
@@ -471,8 +484,6 @@ export function acpAdapter(config: AcpConfig, locate: (command: string) => Comma
         await proc.initialize();
         if (!proc.canCloseSession) return { commands: [] };
         await proc.openSession();
-        // Command discovery is a separate notification, not part of session/new's reply.
-        await delay(100);
         return await proc.listCommands();
       } finally {
         await proc.close();

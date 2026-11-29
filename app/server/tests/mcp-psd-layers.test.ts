@@ -1,3 +1,13 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { psdTools } from '../src/mcp/psd-tools.js';
+import { toolsFor } from '../src/mcp/tools.js';
+import * as compositor from '../src/blobs/psd-composite.js';
+import * as assets from '../src/blobs/psd-parse.js';
+import * as pages from '../src/blobs/pages.js';
+import { readdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writePsdBuffer } from 'ag-psd';
@@ -134,6 +144,11 @@ test('SDK reads native layers and previews original, live, comp and individual l
   });
   await colorNear(imageBytes(await view()), [0, 255, 0]);
   await edit({ op: 'patch_state', overrides: { [blue.id]: { visible: true, opacity: 0.5, blendMode: 'multiply' } } });
+  const leaf = await sharp(imageBytes(await view({ layer_id: blue.id })))
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+  expect(leaf[3]).toBe(128);
   await colorNear(imageBytes(await view()), [128, 0, 0]);
   expect((await inspect()).layers[1].children[0]).toMatchObject({
     opacity: 1,
@@ -192,6 +207,13 @@ test('SDK edits override maps, user comps, folders, clipping and merge targets, 
   const initial = await inspect(),
     [red, folder, empty] = initial.layers,
     [blue] = folder.children;
+  const display = await edit({ op: 'patch_state', active_comp_id: '7', overrides: { [blue.id]: { opacity: 0.7 } } });
+  const fromNative = await edit({ op: 'save_comp', name: 'no-blue with opacity' });
+  expect(fromNative.state.userComps[0].layerOverrides[blue.id]).toEqual({ visible: false, opacity: 0.7 });
+  expect(fromNative.state.overrides).toEqual({});
+  const detached = await edit({ op: 'delete_comp', comp_id: fromNative.active_comp_id });
+  expect(detached.state.overrides[blue.id]).toEqual({ ...display.state.overrides[blue.id], visible: false });
+  await edit({ op: 'reset' });
   await edit({
     op: 'patch_state',
     overrides: { [red.id]: { opacity: 0.8 }, [blue.id]: { opacity: 0.5 } },
@@ -235,6 +257,11 @@ test('SDK edits override maps, user comps, folders, clipping and merge targets, 
     kind: 'group',
     children: [{ effective_visible: false }, { effective_visible: true }],
   });
+  await edit({ op: 'patch_state', overrides: { [red.id]: { visible: true } } });
+  expect((await inspect()).layers[0].children.map((c: { effective_visible: boolean }) => c.effective_visible)).toEqual([
+    true,
+    false,
+  ]);
   await edit({ op: 'rename', layer_id: g.id, name: 'two faces' });
   await edit({ op: 'clip', layer_id: blue.id, clipping: true });
   expect((await inspect()).layers[0]).toMatchObject({
@@ -285,6 +312,96 @@ test('a queued materialization rejects a stale snapshot before placing an image;
   expect((await f.success('getWork', { id })).items).toHaveLength(1);
 });
 
+test('propagates MCP cancellation at the render slot and after staging without publishing any items or PSD assets', async ({
+  f,
+}) => {
+  const { call, id, agent } = await setup(f),
+    { item, version, target, edit } = await placePsd(f, call),
+    top = await tile(call, 'blue', 'top');
+  await f.success('patchAgent', { id, agent_id: agent.id }, { permission: 'full' });
+  await edit({ op: 'rename', layer_id: 'layer_1', name: 'keep' });
+  const h = f.works.get(id),
+    server = new McpServer({ name: 'cancel', version: '1' }),
+    client = new Client({ name: 'test', version: '1' });
+  let abort = new AbortController();
+  const tool = toolsFor(server, agent.id, 'test', () => abort.signal);
+  psdTools(tool, h);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await tool.connect(b);
+  await client.connect(a);
+  const stopped = async (name: string, args: Record<string, unknown>) => {
+    const r = CallToolResultSchema.parse(await client.callTool({ name, arguments: args }));
+    expect(r.isError).toBe(true);
+    expect(firstText(r)).toContain('cancel after render');
+  };
+  function stop() {
+    abort.abort(Error('cancel after render'));
+  }
+  const inventory = () => ({
+    history: h.db.prepare('SELECT id FROM history').all(),
+    items: h.db.prepare('SELECT id,archived_at FROM items').all(),
+    files: h.db.prepare('SELECT sha FROM files ORDER BY sha').all(),
+    doc: h.db.prepare('SELECT * FROM psd_documents WHERE version_id=?').get(version.id),
+    assets: readdirSync(join(h.dir, 'psd', version.id)).sort(),
+    temps: readdirSync(h.dir).filter(
+      (n) => n.startsWith('.stack-') || n.startsWith('.materialize-') || n.startsWith('pagetmp'),
+    ),
+  });
+  const before = inventory(),
+    png = compositor.composePng,
+    write = assets.writeLayerAssets,
+    page = pages.stagePage;
+  try {
+    let release!: () => void;
+    const gate = psdJob(
+      () =>
+        new Promise<void>((r) => {
+          release = r;
+        }),
+    );
+    const reset = stopped('edit_psd', { ...target, action: { op: 'reset' } });
+    try {
+      await vi.waitFor(() => expect(h.pending).toBeGreaterThan(0));
+      stop();
+    } finally {
+      release();
+      await gate;
+    }
+    await reset;
+    abort = new AbortController();
+    vi.spyOn(assets, 'writeLayerAssets').mockImplementationOnce(async (...args) => {
+      const v = await write(...args);
+      stop();
+      return v;
+    });
+    await stopped('edit_psd', { ...target, action: { op: 'merge', mode: 'merge-visible' } });
+    abort = new AbortController();
+    vi.spyOn(compositor, 'composePng').mockImplementationOnce(async (...args) => {
+      const v = await png(...args);
+      stop();
+      return v;
+    });
+    await stopped('edit_psd', { ...target, action: { op: 'materialize' } });
+    abort = new AbortController();
+    vi.spyOn(compositor, 'composePng').mockImplementationOnce(async (...args) => {
+      const v = await png(...args);
+      stop();
+      return v;
+    });
+    await stopped('stack_canvas_images', { item_ids: [item.id, top.item.id], mode: 'flatten', replace: true });
+    abort = new AbortController();
+    vi.spyOn(pages, 'stagePage').mockImplementationOnce(async (...args) => {
+      const v = await page(...args);
+      stop();
+      return v;
+    });
+    await stopped('create_compare_card', { left_item_id: item.id, right_item_id: top.item.id });
+    expect(inventory()).toEqual(before);
+  } finally {
+    vi.restoreAllMocks();
+    await client.close();
+  }
+});
 test('SDK enforces permission, operating and lock protections; full replacement and undo cover all sources and descendants', async ({
   f,
 }) => {
@@ -419,11 +536,11 @@ test('SDK overlap settings merge atomically, flatten to expected pixels, and pac
   });
   expect(u.opacity).toBeCloseTo(0.5, 2);
   expect(p.state.radioGroups).toEqual({ [folder.id]: true });
-  expect(p.state.userComps[0].layerOverrides[b.id]).toEqual({ visible: true });
-  expect(p.state.userComps).toMatchObject([
+  expect(p.layer_comps[0].layerOverrides[b.id]).toEqual({ visible: true });
+  expect(p.layer_comps).toMatchObject([
     {
       id: 'alternate',
-      source: 'sakkan-user',
+      source: 'psd-native',
       layerOverrides: {
         [b.id]: { visible: true },
         [u.id]: { opacity: 0.25, blendMode: 'screen', clipping: false },

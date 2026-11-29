@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { item, uid, work } from '../src/api/fixtures';
 import { select, selectMany, toggleSelected, useSpace } from '../src/api/workspace';
-import { CanvasGroupFrames, GroupNames, SelectionToolbar } from '../src/canvas/CanvasGroups';
+import { CanvasGroupFrames, GroupNames, SelectionToolbar, toolbarPosition } from '../src/canvas/CanvasGroups';
+import { blendOf, noPreview, overlapIndex, overlapProjection, visibleOverlapLayers } from '../src/canvas/overlapLayers';
+import { compStates, groupOf, layerTree } from '../src/canvas/overlapTree';
+import { selectedIds } from '../src/api/workspace';
 import { enclosedItems } from '../src/canvas/groupGeometry';
 import { initialView, type Scene, type Tile } from '../src/canvas/geometry';
 import { selectionMedia } from '../src/canvas/media/frames';
@@ -60,6 +63,43 @@ it('encloses only whole rotated objects, then toggles items in and out of select
   expect(useSpace.getState()).toMatchObject({ multi: [], selected: a.id });
   toggleSelected(a.id, area);
   expect(useSpace.getState().selected).toBeNull();
+});
+
+it('resolves MCP blend spellings and sparse comp fields without resurrecting hidden clip chains', () => {
+  const parent = tile({ kind: 'group', hidden: true }),
+    folder = { id: 'f', blend_mode: 'hard light' };
+  const base = tile({
+      parent_id: parent.id,
+      data_json: { layer_group: folder, blend_mode: 'hard light', opacity: 0.5 },
+    }),
+    clip = tile({ data_json: { layer_group: folder, clipping: true, blend_mode: 'soft-light' } });
+  const layers = [base, clip],
+    all = [parent, ...layers],
+    index = new Map(all.map((t) => [t.id, t]));
+  expect(visibleOverlapLayers(layers, index).size).toBe(0);
+  expect(blendOf(base)).toBe('hard-light');
+  expect(groupOf(base)?.blend_mode).toBe('hard-light');
+  const states = compStates(layers, layerTree(layers).folders, {
+    id: 'c',
+    name: 'c',
+    overrides: { [clip.id]: { opacity: 0.4 } },
+  });
+  expect(states[base.id]).toMatchObject({ opacity: 0.5, blend_mode: 'hard-light' });
+  expect(states[clip.id]).toMatchObject({ opacity: 0.4, clipping: true, blend_mode: 'soft-light' });
+  // The compositor must not paint a child of a hidden canvas group into a sibling's offscreen buffer.
+  const projected = overlapProjection(scene(all), overlapIndex(all), undefined, noPreview);
+  expect(projected.items.find((t) => t.id === base.id)?.hidden).toBe(true);
+  select(base.id);
+  const epoch = useSpace.getState().selectionEpoch;
+  select(base.id);
+  expect(selectedIds()).toEqual([base.id]);
+  expect(useSpace.getState().selectionEpoch).toBeGreaterThan(epoch);
+});
+
+it('flips a clipped toolbar below the selection and clamps both sides', () => {
+  const size = { width: 400, height: 250 };
+  expect(toolbarPosition({ x: -15, y: 3, w: 50, h: 55 }, 160, 34, size)).toEqual({ left: 8, top: 66 });
+  expect(toolbarPosition({ x: 396, y: 100, w: 25, h: 55 }, 160, 34, size)).toEqual({ left: 232, top: 58 });
 });
 
 it('renders the toolbar only for multiple items and shows the current group shortcut', () => {

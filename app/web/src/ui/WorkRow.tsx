@@ -75,7 +75,7 @@ export function WorkRow({ w, index, current, highlight, editing, choose, finish,
       }}
     >
       <div className="work-thumb" style={w.has_cover ? undefined : gridStyle(w.background_json, 9)}>
-        {w.has_cover && <img alt="" src={asset('getCover', { id: w.id })} />}
+        {w.has_cover && <img loading="lazy" alt="" src={asset('getCover', { id: w.id })} />}
       </div>
       <div className="work-copy">
         {editing ? <NameInput name={w.title} finish={finish} /> : <span>{w.title}</span>}

@@ -237,7 +237,13 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
             slashContext={
               session?.writer_mode === 'attached'
                 ? undefined
-                : { workId: t.work_id, agentId: agent.id, agentKind: agent.kind, agentName: agent.name }
+                : {
+                    workId: t.work_id,
+                    sessionId: t.session_id,
+                    agentId: agent.id,
+                    agentKind: agent.kind,
+                    agentName: agent.name,
+                  }
             }
           />
         </div>

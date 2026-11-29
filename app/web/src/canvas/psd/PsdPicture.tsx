@@ -10,7 +10,9 @@ import { capturePsdCanvas, usePsdDocument } from './psdStore';
 
 export function PsdPicture({ id, t, quality, scale, session }: PictureProps) {
   const doc = usePsdDocument(id, t.id, t.current_version_id!);
-  const poster = useImage(doc.canvas ? '' : posterUrl(id, t, quality)),
+  const poster = useImage(
+      doc.manifest?.hasCompositePreview && doc.state?.useOriginalComposite ? posterUrl(id, t, quality) : '',
+    ),
     image = doc.canvas ?? poster;
   const key = mediaKey(t);
   useLayoutEffect(() => session.bindPsdFrame(key, doc.canvas), [session, key, doc.canvas]);
@@ -56,6 +58,6 @@ export const psdMedia: MediaModule = {
       itemId: source.t.id,
       versionId: source.t.current_version_id!,
     });
-    return image ? { image } : posterFrame(source);
+    return image ? { image } : posterFrame({ ...source, cached: undefined });
   },
 };

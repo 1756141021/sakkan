@@ -5,6 +5,7 @@ import { expect, vi } from 'vitest';
 import { writePsdBuffer, type Layer, type Psd, type PixelData } from 'ag-psd';
 import sharp from 'sharp';
 import { psdMime, rest } from '@sakkan/shared';
+import * as compositor from '../src/blobs/psd-composite.js';
 import { test as it, type TestEnv } from './fixture.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -375,7 +376,12 @@ it('bakes all five merge operations, rejects cross-group selection and resets ex
     if (body.op === 'merge-visible')
       expect(result.manifest.layers.find((l) => l.id === group.id)?.children?.map((c) => c.name)).toEqual(['hidden']);
     const reset = await f.success('resetPsd', d.params);
-    expect(reset).toEqual({ manifest: d.manifest, state: d.state, version_id: d.version.id });
+    expect(reset).toEqual({
+      manifest: d.manifest,
+      state: d.state,
+      version_id: d.version.id,
+      updated_at: expect.any(String),
+    });
     expect((await f.call('downloadItem', d.params)).rawPayload).toEqual(d.bytes);
   }
 });
@@ -431,6 +437,7 @@ it('groups non-contiguous siblings in paint order, preserves descendants, reject
   expect(await f.success('getPsdManifest', d.params)).toEqual(popped);
   expect(await f.success('resetPsd', d.params)).toEqual({
     version_id: d.version.id,
+    updated_at: expect.any(String),
     manifest: d.manifest,
     state: d.state,
   });
@@ -530,6 +537,7 @@ it('creates and releases clipping, refuses a bottom clip, and restores the origi
   expect((await exportPixels(f, d.params, { comp_id: 'packed' })).rgba).toEqual([...gray(20), ...gray(40)]);
   expect(await f.success('resetPsd', d.params)).toEqual({
     version_id: d.version.id,
+    updated_at: expect.any(String),
     manifest: d.manifest,
     state: d.state,
   });
@@ -570,7 +578,7 @@ it('organizes a Sakkan-packed PSD through the same endpoint and restores its exa
   expect(grouped.state.overrides[a.id]).toEqual({ visible: false });
   const clipped = await f.success('organizePsdLayers', params, { op: 'clip', layer_id: b.id, clipping: true });
   expect(clipped.manifest.layers[0].children?.[1].clipping).toBe(true);
-  expect(await f.success('resetPsd', params)).toEqual(original);
+  expect(await f.success('resetPsd', params)).toEqual({ ...original, updated_at: expect.any(String) });
   expect((await f.call('downloadItem', params)).rawPayload).toEqual(bytes);
 });
 it('copies PSD documents into independent versions and does not publish a partial item on failure', async ({ f }) => {
@@ -594,6 +602,174 @@ it('copies PSD documents into independent versions and does not publish a partia
   const fail = await f.upload(d.id, d.bytes, 'again.psd', 'file', { source_version_id: id });
   expect(fail.statusCode).toBe(400);
   expect(readdirSync(folder)).toEqual(before);
+  h.db.exec(
+    `CREATE TEMP TRIGGER reject_copy BEFORE INSERT ON psd_documents BEGIN SELECT RAISE(ABORT, 'test rollback'); END`,
+  );
+  const rejected = await f.call('createVersion', d.params, {
+    ...fields,
+    parent_version_id: id,
+    copy_from_version_id: id,
+  });
+  expect(rejected.statusCode).toBeGreaterThanOrEqual(400);
+  expect(readdirSync(folder)).toEqual(before);
+});
+it('checks version and monotonic state stamps on every PSD mutation and refuses orphan bottom overrides', async ({
+  f,
+}) => {
+  const d = await upload(f, source([pixel('base', solid(1)), pixel('top', solid(2))]));
+  const [base] = d.manifest.layers;
+  const updated = await f.success('patchPsdState', d.params, {
+    expected_version_id: d.version.id,
+    expected_updated_at: d.updated_at,
+    useOriginalComposite: true,
+  });
+  expect(updated.updated_at! > d.updated_at!).toBe(true);
+  expect(updated.state.useOriginalComposite).toBe(false);
+  for (const [endpoint, body] of [
+    ['patchPsdState', { useOriginalComposite: true }],
+    ['organizePsdLayers', { op: 'rename', layer_id: base.id, name: 'stale' }],
+    ['mergePsdLayers', { op: 'merge-visible' }],
+    ['resetPsd', {}],
+    ['materializePsd', { mode: 'canvas' }],
+  ] as const)
+    for (const expected of [{ expected_updated_at: d.updated_at }, { expected_version_id: d.item.id }]) {
+      const response = await f.call(endpoint, d.params, { ...body, ...expected });
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json().reason).toBe('PSD 已更新，請重新讀取後再試');
+    }
+  expect((await f.call('patchPsdState', d.params, { overrides: { [base.id]: { clipping: true } } })).statusCode).toBe(
+    400,
+  );
+  expect((await f.success('getPsdManifest', d.params)).updated_at).toBe(updated.updated_at);
+});
+it('discards every staged tile when the version changes during the second render or the final insert rolls back', async ({
+  f,
+}) => {
+  const d = await upload(f, source([pixel('source', solid(13))]));
+  const { id, item_id, num, created_at, created_by, poster_sha, ...fields } = d.version;
+  const v2 = await f.success('createVersion', d.params, { ...fields, parent_version_id: id, copy_from_version_id: id });
+  let current = await f.success('patchItem', d.params, { rev: 2, current_version_id: id });
+  const h = f.works.get(d.id);
+  const patch = await f.success('patchPsdState', d.params, {
+    userComps: [
+      { id: 'a', name: 'A', source: 'sakkan-user', layerOverrides: { [d.manifest.layers[0].id]: { opacity: 0.3 } } },
+      { id: 'b', name: 'B', source: 'sakkan-user', layerOverrides: {} },
+    ],
+  });
+  const materialize = () =>
+    f.call('materializePsd', d.params, {
+      mode: 'tile-comps',
+      expected_version_id: id,
+      expected_updated_at: patch.updated_at,
+    });
+  const inventory = () => ({
+    files: h.db.prepare('SELECT * FROM files ORDER BY sha').all(),
+    disk: readdirSync(join(h.dir, 'images')).sort(),
+    items: h.db.prepare('SELECT id FROM items').all(),
+    staging: readdirSync(h.dir).filter((n) => n.startsWith('.materialize-')),
+  });
+  const before = inventory(),
+    compose = compositor.composePng;
+  const renders = vi.spyOn(compositor, 'composePng');
+  try {
+    renders.mockImplementationOnce(compose).mockImplementationOnce(async (...args) => {
+      expect(inventory().items).toEqual(before.items);
+      current = await f.success('patchItem', d.params, { rev: current.rev, current_version_id: v2.id });
+      return compose(...args);
+    });
+    const response = await materialize();
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json().reason).toContain('PSD 已更新');
+    expect(renders).toHaveBeenCalledTimes(2);
+    expect(inventory()).toEqual(before);
+  } finally {
+    renders.mockRestore();
+  }
+  await f.success('patchItem', d.params, { rev: current.rev, current_version_id: id });
+  h.db.exec(
+    `CREATE TEMP TRIGGER reject_last BEFORE INSERT ON items WHEN NEW.data_json->>'name' LIKE '% · B' BEGIN SELECT RAISE(ABORT,'last tile'); END`,
+  );
+  const history = h.db.prepare('SELECT id FROM history').all();
+  expect((await materialize()).statusCode).toBeGreaterThanOrEqual(400);
+  expect(inventory()).toEqual(before);
+  expect(h.db.prepare('SELECT id FROM history').all()).toEqual(history);
+});
+it('preserves an effectively clipped hidden branch and rejects clips without their true base', async ({ f }) => {
+  const d = await upload(
+    f,
+    source([
+      pixel('hidden base', solid(1), { hidden: true }),
+      pixel('override', solid(2)),
+      pixel('clip', solid(3), { clipping: true }),
+      pixel('visible', solid(4)),
+    ]),
+  );
+  const [base, one, two] = d.manifest.layers;
+  const patch = await f.success('patchPsdState', d.params, { overrides: { [one.id]: { clipping: true } } });
+  expect(
+    (await f.call('mergePsdLayers', d.params, { op: 'merge-selected', layer_ids: [one.id, two.id] })).statusCode,
+  ).toBe(400);
+  expect((await f.success('getPsdManifest', d.params)).updated_at).toBe(patch.updated_at);
+  const merged = await f.success('mergePsdLayers', d.params, { op: 'merge-visible' });
+  expect(merged.manifest.layers.slice(0, 3).map((l) => l.id)).toEqual([base.id, one.id, two.id]);
+  expect((await exportPixels(f, d.params)).rgba).toEqual(gray(4));
+});
+it('keeps single-mode pass-through blends over an external backdrop and rejects mixed dependent modes', async ({
+  f,
+}) => {
+  const d = await upload(
+    f,
+    source([
+      pixel('back', solid(120)),
+      {
+        name: 'shading',
+        blendMode: 'pass through',
+        children: [
+          pixel('a', solid(128), { blendMode: 'multiply' }),
+          pixel('b', solid(191), { blendMode: 'multiply' }),
+        ],
+      },
+    ]),
+  );
+  const folder = d.manifest.layers[1],
+    body = { op: 'merge-group', layer_id: folder.id };
+  const before = await exportPixels(f, d.params);
+  const merged = await f.success('mergePsdLayers', d.params, body);
+  expect(merged.manifest.layers[1].blendMode).toBe('multiply');
+  expect(await exportPixels(f, d.params)).toEqual(before);
+  await f.success('resetPsd', d.params);
+  const updated = await f.success('patchPsdState', d.params, {
+    overrides: { [folder.children![1].id]: { blendMode: 'screen' } },
+  });
+  expect((await f.call('mergePsdLayers', d.params, body)).statusCode).toBe(400);
+  expect((await f.success('getPsdManifest', d.params)).updated_at).toBe(updated.updated_at);
+});
+it('applies CMYK overlay with zero fill while retaining the overall opacity and mask', async ({ f }) => {
+  const d = await upload(
+    f,
+    source([
+      pixel('overlay', solid(120), {
+        fillOpacity: 0,
+        opacity: 128 / 255,
+        mask: { defaultColor: 255, imageData: solid(128) },
+        effects: {
+          solidFill: [{ enabled: true, opacity: 1, blendMode: 'normal', color: { c: 255, m: 0, y: 0, k: 0 } }],
+        },
+      }),
+    ]),
+  );
+  expect((await exportPixels(f, d.params)).rgba).toEqual([0, 255, 255, 64]);
+});
+it('finishes deeply nested pass-through clip bases without repainting each subtree twice', async ({ f }) => {
+  let child: Layer = pixel('dot', solid(128, 128), { blendMode: 'multiply' });
+  for (let i = 0; i < 17; i++)
+    child = {
+      name: `pass${i}`,
+      blendMode: 'pass through',
+      children: [child, pixel('clip', solid(200), { clipping: true })],
+    };
+  const d = await upload(f, source([pixel('back', solid(100)), child]));
+  expect((await exportPixels(f, d.params)).rgba).toEqual(gray(150));
 });
 it('rejects canvas and independently oversized layer budgets before decoding or publishing any files', async ({
   f,

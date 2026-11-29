@@ -6,9 +6,12 @@ import type { FastifyInstance } from 'fastify';
 import sharp from 'sharp';
 import { isPsd, mediaKind, titleOf, versionSchema, type Actor, type RequestOf } from '@sakkan/shared';
 import { backdrop, buildCompareHtml, toolbarHeight } from '../blobs/compare-html.js';
-import { filePath, fileRecord, imagePixelLimit, setPoster, withStagedFile, type Thumbnails } from '../blobs/store.js';
+import { psdJob } from '../blobs/psd-composite.js';
+import { filePath, fileRecord, imagePixelLimit, putFile, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { authorize } from '../db/permissions.js';
-import { placeItem } from '../db/canvas.js';
+import { withMessageFiles } from '../db/message-files.js';
+import { placeItemInStep } from '../db/canvas.js';
+import { Step } from '../db/history.js';
 import { emptyRight } from '../db/copies.js';
 import { decode, getItem } from '../db/records.js';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
@@ -37,7 +40,6 @@ function versionOf(h: WorkHandle, side: Input['left']) {
 }
 function resolveSide(h: WorkHandle, side: Input['left']) {
   const item = live(h, side.item_id);
-  if (item.kind !== 'image') fail(400, '請選擇點陣圖片來對比');
   const v = versionOf(h, side),
     psd = isPsd(v.media_json);
   if (!psd && (!extensions.has(v.mime) || mediaKind(item, v) !== 'image'))
@@ -101,7 +103,14 @@ async function splitPoster(a: Picture, b: Picture, base: Picture, w: number, h: 
     .png()
     .toBuffer();
 }
-async function createCard(h: WorkHandle, body: Input, dir: string, thumbs?: Thumbnails, actor: Actor = 'user') {
+async function createCard(
+  h: WorkHandle,
+  body: Input,
+  dir: string,
+  thumbs?: Thumbnails,
+  actor: Actor = 'user',
+  signal?: AbortSignal,
+) {
   const left = resolveSide(h, body.left),
     right = resolveSide(h, body.right);
   const anchorId = body.anchor_item_id ?? body.left.item_id;
@@ -113,45 +122,60 @@ async function createCard(h: WorkHandle, body: Input, dir: string, thumbs?: Thum
     height = clamp(Math.round((w * base.height) / base.width) + toolbarHeight, 320, 760);
   await writeFile(join(dir, 'index.html'), buildCompareHtml(a, b), 'utf8');
   const poster = await splitPoster(a, b, base, w, height).catch(() => fail(400, '無法製作圖片對比預覽'));
+  const { width: pw, height: ph } = await sharp(poster).metadata();
   const { item, version } = await withStagedFile(
     h,
     { directory: dir },
     { kind: 'page', clock: localClock() },
-    (publish) => {
-      // File I/O yielded to the event loop: check for archives/moves and find free space at commit time.
-      live(h, body.left.item_id);
-      live(h, body.right.item_id);
-      const anchor = live(h, anchorId),
-        x = emptyRight(h, { ...anchor, w, h: height, rotation: 0 }, anchor);
-      const { file, meta } = publish();
-      return placeItem(h, actor, file, {
-        x,
-        y: anchor.y,
-        w,
-        design: { width: w, height },
-        media_json: meta.media_json,
-        title: body.title ?? `對比 · ${a.label} vs ${b.label}`,
-      });
-    },
+    (publish) =>
+      withMessageFiles(h, (notify, pending) => {
+        // Both the page and its poster must exist, or neither should appear on the canvas.
+        signal?.throwIfAborted();
+        authorize(h, actor, 'place');
+        live(h, body.left.item_id);
+        live(h, body.right.item_id);
+        const anchor = live(h, anchorId),
+          x = emptyRight(h, { ...anchor, w, h: height, rotation: 0 }, anchor);
+        const { file, meta } = publish();
+        const shot = putFile(
+          h,
+          poster,
+          { kind: 'poster', clock: localClock() },
+          { mime: 'image/png', ext: 'png', width: pw, height: ph },
+          pending,
+        );
+        const step = new Step(h, actor, notify, 'place');
+        const { item, version } = placeItemInStep(step, file, {
+          x,
+          y: anchor.y,
+          w,
+          design: { width: w, height },
+          media_json: meta.media_json,
+          title: body.title ?? `對比 · ${a.label} vs ${b.label}`,
+        });
+        h.db.prepare('UPDATE versions SET poster_sha=? WHERE id=?').run(shot.sha, version.id);
+        const updated = { ...version, poster_sha: shot.sha };
+        notify({ type: 'version.updated', payload: updated });
+        step.finish();
+        return { item, version: updated };
+      }),
     { w, h: height },
   );
-  const updated = await setPoster(h, version.id, poster, item.id).catch((e) => {
-    // A concurrent snapshot worker may have already assigned the one allowed poster.
-    if (e.statusCode === 409) {
-      const current = versionOf(h, { item_id: item.id, version_id: version.id });
-      if (current.poster_sha) return current;
-    }
-    throw e;
-  });
-  thumbs?.enqueue(h, fileRecord(h, updated.poster_sha!));
-  return { item, version: updated };
+  thumbs?.enqueue(h, fileRecord(h, version.poster_sha));
+  return { item, version };
 }
-export async function createCompareCard(h: WorkHandle, body: Input, thumbs?: Thumbnails, actor: Actor = 'user') {
+export async function createCompareCard(
+  h: WorkHandle,
+  body: Input,
+  thumbs?: Thumbnails,
+  actor: Actor = 'user',
+  signal?: AbortSignal,
+) {
   authorize(h, actor, 'place');
   const dir = mkdtempSync(join(tmpdir(), 'sakkan-compare-'));
   h.pending++;
   try {
-    return await createCard(h, body, dir, thumbs, actor);
+    return await psdJob(() => createCard(h, body, dir, thumbs, actor, signal), signal);
   } finally {
     h.pending--;
     rmSync(dir, { recursive: true, force: true });

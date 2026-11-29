@@ -269,9 +269,9 @@ function Summary({ summary: s }: { summary: ReturnType<typeof useSummary> }) {
   );
 }
 
+const pendingKeys = new Map<string, string>();
 function useTransfer(work: string, session: string, close: () => void) {
   const pending = useRef(false);
-  const last = useRef<{ payload: string; key: string } | null>(null);
   const mounted = useRef(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -286,13 +286,16 @@ function useTransfer(work: string, session: string, close: () => void) {
     pending.current = true;
     setBusy(true);
     setError('');
-    const payload = JSON.stringify(body);
-    if (last.current?.payload !== payload) last.current = { payload, key: ulid() };
     try {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(body)));
+      const payload = JSON.stringify([work, session, Array.from(new Uint8Array(digest))]);
+      const key = pendingKeys.get(payload) ?? ulid();
+      pendingKeys.set(payload, key);
       const result = await api('transferSession', {
         params: { id: work, session_id: session },
-        body: { ...body, client_key: last.current.key },
+        body: { ...body, client_key: key },
       });
+      if (pendingKeys.get(payload) === key) pendingKeys.delete(payload);
       if (mounted.current) {
         close();
         viewThread(result.thread.id);

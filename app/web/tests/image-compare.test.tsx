@@ -330,6 +330,14 @@ it('pairs a single-version picture with the nearest live canvas image', async ()
   await page.mouse.click(395, 225);
   await open(entry(), { left: bodySide(coast.version), right: bodySide(v2), anchor_item_id: coast.item.id });
   expect(await labels()).toEqual(['遠海藍調 · v1', '山稜色稿 · v2']);
+  await page.evaluate(() => {
+    const d = document.createElement('dialog');
+    document.body.append(d);
+    d.showModal();
+  });
+  await page.keyboard.press('Escape');
+  await page.locator('dialog:modal').waitFor({ state: 'detached' });
+  expect(await live().count()).toBe(1);
   await shot('04-nearest-live');
 }, 30_000);
 it('places a card beside the rightmost of two marquee-selected images; clicking outside closes only its iframe', async () => {

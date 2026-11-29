@@ -8,6 +8,8 @@ import {
   type RequestOf,
   type ResponseOf,
 } from '@sakkan/shared';
+import { ApiError } from '../../api/apiError';
+import { pendingState } from './pendingState';
 import { api, asset } from '../../api/client';
 import { applyItems, useSpace } from '../../api/workspace';
 import { decodePsdPng, releasePsdAssets, renderPsd } from './compositor';
@@ -18,6 +20,8 @@ export interface PsdDocument {
   itemId: string;
   versionId: string;
   manifest: PsdManifest | null;
+  updatedAt?: string;
+  frameRevision: number;
   manifestModified: boolean;
   state: PsdViewState | null;
   /** Effective layers, in paint order (bottom to top), including transient solo. */
@@ -84,12 +88,7 @@ function needsCanvas(d: PsdDocument) {
   const s = d.state,
     m = d.manifest;
   if (!s || !m) return false;
-  return !!(
-    d.soloLayerId ||
-    d.maskPreviewLayerId ||
-    (!s.useOriginalComposite &&
-      (m.hasCompositePreview || d.manifestModified || s.activeCompId !== null || Object.keys(s.overrides).length))
-  );
+  return !!d.soloLayerId || !!d.maskPreviewLayerId || !(m.hasCompositePreview && s.useOriginalComposite);
 }
 function exportState(d: PsdDocument) {
   const s = d.state!;
@@ -121,12 +120,15 @@ class Entry {
     this.schedule();
   }
   private saved: PsdViewState | null = null;
+  private invalid = false;
+  private idleRetries = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private saving?: Promise<void>;
   constructor(id: Identity) {
     this.doc = {
       ...id,
       manifest: null,
+      frameRevision: 0,
       manifestModified: false,
       state: null,
       layers: [],
@@ -142,6 +144,7 @@ class Entry {
   snapshot = () => this.doc;
   subscribe = (fn: () => void) => {
     clearTimeout(this.eviction);
+    this.idleRetries = 0;
     this.listeners.add(fn);
     void this.load().catch(() => {});
     this.schedule();
@@ -161,11 +164,14 @@ class Entry {
       releasePsdAssets(key(this.doc));
       this.rendered = -1;
       this.set({ canvas: null });
-      if (this.saving || this.timer) {
+      if (this.read || this.saving || this.timer) {
         this.idle();
         return;
       }
-      if (this.doc.state === this.saved) entries.delete(key(this.doc));
+      if (this.doc.state !== this.saved && this.idleRetries++ < 1) {
+        void this.flush().catch(() => {});
+        this.idle();
+      } else if (entries.get(key(this.doc)) === this) entries.delete(key(this.doc));
     }, 1000);
   }
   set(p: Partial<PsdDocument>) {
@@ -190,18 +196,46 @@ class Entry {
         this.read = undefined;
       }));
   }
-  install(doc: ResponseOf<'getPsdManifest'>) {
+  expected() {
+    return { expected_version_id: this.doc.versionId, expected_updated_at: this.doc.updatedAt };
+  }
+  invalidate() {
+    this.invalid = true;
+    if (!this.doc.busy) void this.flush().catch(() => {});
+  }
+  async refresh() {
+    await this.read;
+    this.invalid = false;
+    const remote = await api('getPsdManifest', { params: params(this.doc) }).catch((error) => {
+      // Do not send a stale PATCH if the refresh itself lost the connection.
+      this.invalid = true;
+      throw error;
+    });
+    if (remote.version_id !== this.doc.versionId) throw Error('PSD 版本已切換');
+    if (remote.updated_at && remote.updated_at === this.doc.updatedAt) return;
+    const local =
+      this.saved && this.doc.state && pendingState(this.saved, this.doc.state, remote.state, remote.manifest);
+    this.install(remote, local ?? remote.state, true);
+  }
+  install(doc: ResponseOf<'getPsdManifest'>, state = doc.state, preservePreview = false) {
     if (doc.version_id !== this.doc.versionId) throw Error('PSD 版本已切換，請重新開啟面板');
     this.controller?.abort();
     this.saved = doc.state;
     this.change({
-      state: doc.state,
+      updatedAt: doc.updated_at,
+      state,
       manifest: doc.manifest,
       manifestModified: doc.manifest_modified === true,
       loading: false,
       error: null,
-      soloLayerId: null,
-      maskPreviewLayerId: null,
+      soloLayerId:
+        preservePreview && this.doc.soloLayerId && locate(doc.manifest.layers, this.doc.soloLayerId)
+          ? this.doc.soloLayerId
+          : null,
+      maskPreviewLayerId:
+        preservePreview && this.doc.maskPreviewLayerId && locate(doc.manifest.layers, this.doc.maskPreviewLayerId)
+          ? this.doc.maskPreviewLayerId
+          : null,
       canvas: null,
     });
   }
@@ -259,7 +293,7 @@ class Entry {
         (r) => {
           if (!controller.signal.aborted && needsCanvas(this.doc)) {
             this.rendered = gen;
-            this.set({ canvas: r.canvas! });
+            this.set({ canvas: r.canvas!, frameRevision: this.doc.frameRevision + 1 });
           }
           return r.canvas ?? null;
         },
@@ -293,6 +327,9 @@ class Entry {
   }
   mutate(s: PsdViewState, preview: Partial<Pick<PsdDocument, 'soloLayerId' | 'maskPreviewLayerId'>> = {}) {
     this.change({ state: s, error: null, ...preview });
+    this.scheduleSave();
+  }
+  private scheduleSave() {
     // Throttle, not a PATCH per pointermove. At most one write in flight; trailing changes always win.
     if (!this.timer)
       this.timer = setTimeout(() => {
@@ -305,13 +342,32 @@ class Entry {
     this.timer = undefined;
     if (this.saving) return this.saving;
     this.saving = (async () => {
-      while (this.doc.state !== this.saved) {
+      while (this.invalid || this.doc.state !== this.saved) {
+        if (this.invalid) {
+          await this.refresh();
+          continue;
+        }
         this.assertVersion();
         const d = this.doc,
           state = d.state!;
-        const r = await api('patchPsdState', { params: params(d), body: { ...state } });
-        if (r.version_id !== d.versionId) throw Error('PSD 版本已切換');
-        this.saved = state;
+        try {
+          const r = await api('patchPsdState', { params: params(d), body: { ...state, ...this.expected() } });
+          if (r.version_id !== d.versionId) throw Error('PSD 版本已切換');
+          const next = pendingState(state, this.doc.state!, r.state, this.doc.manifest!);
+          this.saved = r.state;
+          this.set({ updatedAt: r.updated_at });
+          if (JSON.stringify(this.doc.state) !== JSON.stringify(next)) this.change({ state: next });
+          else this.set({ state: next });
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409) {
+            // The rejected snapshot must not be retried over a newer edit. Keep only
+            // slider changes made while that request was in flight.
+            this.saved = state;
+            await this.refresh();
+            if (this.doc.state !== this.saved) this.scheduleSave();
+          }
+          throw error;
+        }
       }
     })()
       .catch((e) => {
@@ -320,9 +376,19 @@ class Entry {
       })
       .finally(() => {
         this.saving = undefined;
+        this.idle();
       });
     return this.saving;
   }
+}
+export function invalidatePsdVersion(workId: string, itemId: string, versionId: string) {
+  entries.get(key({ workId, itemId, versionId }))?.invalidate();
+}
+export function subscribePsd(ref: Identity, notify: () => void) {
+  return entry(ref).subscribe(notify);
+}
+export function psdSnapshot(ref: Identity) {
+  return entry(ref).snapshot();
 }
 function entry(ref: Identity) {
   const k = key(ref);
@@ -436,10 +502,21 @@ export function applyLayerComp(doc: PsdDocument, id: string | null) {
     s = e.doc.state!;
   if (id !== null && ![...e.doc.manifest!.layerComps, ...s.userComps].some((c) => c.id === id))
     throw Error('找不到圖層組合');
-  e.mutate(
-    { ...s, activeCompId: id, overrides: {}, useOriginalComposite: id === null && e.doc.manifest!.hasCompositePreview },
-    { soloLayerId: null, maskPreviewLayerId: null },
-  );
+  const state = {
+    ...s,
+    activeCompId: id,
+    overrides: {} as Overrides,
+    useOriginalComposite: id === null && e.doc.manifest!.hasCompositePreview,
+  };
+  const layers = effective({ ...e.doc, state, soloLayerId: null });
+  for (const l of walk(layers))
+    if (l.children && (s.radioGroups[l.id] ?? l.isRadioGroup)) {
+      for (const c of l.children.filter((c) => c.visible).slice(0, -1)) {
+        state.overrides[c.id] = { visible: false };
+        state.useOriginalComposite = false;
+      }
+    }
+  e.mutate(state, { soloLayerId: null, maskPreviewLayerId: null });
 }
 export function saveLayerComp(doc: PsdDocument, name?: string) {
   const e = ready(doc),
@@ -491,7 +568,12 @@ async function command<T>(doc: PsdDocument, action: (e: Entry) => Promise<T>, st
       );
     await e.flush();
     e.assertVersion();
-    return await action(e);
+    try {
+      return await action(e);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) await e.refresh();
+      throw err;
+    }
   } catch (err) {
     e.set({ error: message(err) });
     throw err;
@@ -501,6 +583,7 @@ async function command<T>(doc: PsdDocument, action: (e: Entry) => Promise<T>, st
       resume();
     }
     e.set({ busy: false, placing: null });
+    void e.flush().catch(() => {});
     e.idle();
   }
 }
@@ -508,7 +591,10 @@ export const mergeLayers = (doc: PsdDocument, body: PsdMerge) =>
   command(
     doc,
     async (e) => {
-      e.install(await api('mergePsdLayers', { params: params(doc), body: { ...body, state: exportState(e.doc) } }));
+      if (e.doc.soloLayerId) e.change({ soloLayerId: null });
+      e.install(
+        await api('mergePsdLayers', { params: params(doc), body: { ...body, ...e.expected(), state: e.doc.state! } }),
+      );
     },
     true,
   );
@@ -517,7 +603,7 @@ export const organizeLayers = (doc: PsdDocument, body: PsdOrganize) =>
     doc,
     async (e) => {
       // Solo and mask previews are transient; never persist them into an organized tree.
-      e.install(await api('organizePsdLayers', { params: params(doc), body }));
+      e.install(await api('organizePsdLayers', { params: params(doc), body: { ...body, ...e.expected() } }));
     },
     true,
   );
@@ -525,7 +611,7 @@ export const resetDocument = (doc: PsdDocument) =>
   command(
     doc,
     async (e) => {
-      e.install(await api('resetPsd', { params: params(doc), body: {} }));
+      e.install(await api('resetPsd', { params: params(doc), body: e.expected() }));
     },
     true,
   );
@@ -543,7 +629,10 @@ export function materializeCurrent(doc: PsdDocument) {
         if (b.x < x + t.w && b.x + b.w > x && b.y < t.y + t.h && b.y + b.h > t.y) x = b.x + b.w + 24;
       e.set({ placing: { x, y: t.y, image: d.maskPreviewLayerId ? null : d.canvas } });
     }
-    const result = await api('materializePsd', { params: params(d), body: { mode: 'canvas', state: exportState(d) } });
+    const result = await api('materializePsd', {
+      params: params(d),
+      body: { mode: 'canvas', ...e.expected(), state: exportState(d) },
+    });
     applyItems(result.items);
     return result.items;
   });
@@ -552,7 +641,7 @@ export const materializeComps = (doc: PsdDocument, compIds?: string[]) =>
   command(doc, async (e) => {
     const result = await api('materializePsd', {
       params: params(doc),
-      body: { mode: 'tile-comps', comp_ids: compIds, state: e.doc.state! },
+      body: { mode: 'tile-comps', ...e.expected(), comp_ids: compIds, state: e.doc.state! },
     });
     applyItems(result.items);
     return result.items;

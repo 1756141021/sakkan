@@ -20,6 +20,7 @@ type Asset = { name: string; bbox: PsdBBox };
 type Input = Asset | number | undefined;
 type Step = {
   op: number;
+  bbox?: PsdBBox;
   dst?: Input;
   src?: Input;
   shape?: Input;
@@ -96,7 +97,9 @@ function compile(r: PsdRender) {
     const k = l.opacity * l.fillOpacity;
     if (pass && !clips.length && !l.effects) {
       const after = stack(dst, l.children!);
-      return k === 1 && !masks.some(Boolean) ? after : add({ op: op.mix, dst, src: after, opacity: k, masks });
+      return k === 1 && !masks.some(Boolean)
+        ? after
+        : add({ op: op.mix, bbox: l.bbox, dst, src: after, opacity: k, masks });
     }
     // Union alpha is independent of the backdrop. Nested clipped pass-through folders must not
     // recursively expand a second isolated copy every time they are painted on another backdrop.
@@ -110,6 +113,7 @@ function compile(r: PsdRender) {
     if (src === undefined) return dst;
     const options = {
       op: op.blend,
+      bbox: l.bbox,
       mode: l.blendMode,
       opacity: l.opacity,
       fill: l.fillOpacity,
@@ -127,7 +131,7 @@ function compile(r: PsdRender) {
       ? add({ op: op.extract, dst, src: stack(dst, l.children!), shape })
       : add({ ...options, dst, src, opacity: 1 });
     for (const c of clips) after = paint(after, c, []);
-    return add({ op: op.mix, dst, src: after, shape, opacity: pass ? k : l.opacity, masks });
+    return add({ op: op.mix, bbox: l.bbox, dst, src: after, shape, opacity: pass ? k : l.opacity, masks });
   }
   function stack(dst: Input, layers: PsdLayerNode[]): Input {
     for (let i = 0; i < layers.length; i++) {
@@ -374,8 +378,18 @@ const cpu: Engine<PsdPixels> = {
   draw(t, s, bindings) {
     const data = new Uint8Array(t.width * t.height * 4),
       result = { width: t.width, height: t.height, data };
-    for (let j = 0, i = 0; j < t.height; j++)
-      for (let k = 0; k < t.width; k++, i += 4) {
+    // Outside a layer the blend/mix leaves the destination unchanged. Copy its
+    // strip natively, then shade only pixel centres within the world-space bbox.
+    // For a group with its own raster, dst can be an asset in document
+    // coordinates instead of an aligned intermediate strip; sample it normally.
+    const b = bindings[0]?.bbox ? undefined : s.bbox;
+    if (b && bindings[0]) data.set(bindings[0].value.data);
+    const x0 = b ? Math.max(0, Math.ceil(b.left / t.sx - 0.5)) : 0,
+      x1 = b ? Math.min(t.width, Math.ceil(b.right / t.sx - 0.5)) : t.width,
+      y0 = b ? Math.max(0, Math.ceil(b.top / t.sy - 0.5) - t.y) : 0,
+      y1 = b ? Math.min(t.height, Math.ceil(b.bottom / t.sy - 0.5) - t.y) : t.height;
+    for (let j = y0; j < y1; j++)
+      for (let k = x0, i = 4 * (j * t.width + x0); k < x1; k++, i += 4) {
         const x = (k + 0.5) * t.sx,
           y = (j + t.y + 0.5) * t.sy;
         const get = (slot: number, d = 0) => sample(bindings[slot], i, x, y, d);

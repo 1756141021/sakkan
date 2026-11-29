@@ -103,7 +103,7 @@ export class CodexRpc {
     else {
       const failure = codexError({ message: packet.error.message, codexErrorInfo: packet.error.data?.codexErrorInfo });
       this.trace(`${waiter.method} 出錯 code=${packet.error.code}：${failure.message}`);
-      waiter.reject(failure);
+      waiter.reject(packet.error.code === -32601 ? new UnsupportedRequest() : failure);
     }
   }
   private async answer(id: RpcId, method: string, params: Params) {

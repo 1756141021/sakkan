@@ -33,6 +33,7 @@ import {
   blendModes,
   blendOf,
   noPreview,
+  visibleOverlapLayers,
   type BlendMode,
   type Cluster,
   type OverlapPreview,
@@ -309,7 +310,11 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
             : selection.ids.includes(key),
           parent = t && a.tree.parent.get(t.id),
           name = nameOf(r),
-          own = solo && t ? t.id === solo : !ownHidden(r),
+          own = solo
+            ? f
+              ? solo === key || f.members.some((m) => m.id === solo)
+              : solo === key || (parent?.key === solo && !ownHidden(r))
+            : !ownHidden(r),
           shown = own && (!parent?.group.hidden || !!solo),
           g = f?.group,
           mode = t ? blendOf(t) : (g?.blend_mode ?? 'pass through'),
@@ -425,7 +430,7 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
               onPointerEnter={(e) => eyes.enter(e, i)}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!e.detail) toggle(r, !ownHidden(r));
+                if (!e.detail) e.altKey ? setSolo(key) : toggle(r, !ownHidden(r));
               }}
             >
               {own ? <Eye size={14} /> : <EyeOff size={14} />}
@@ -552,6 +557,8 @@ function rowMenu(
       { label: '解散資料夾', disabled: locked, perform: () => a.folderEdit(r, null) },
     ];
   }
+  const byId = new Map(useSpace.getState().scene?.items.map((t) => [t.id, t]));
+  const visible = visibleOverlapLayers(layers, byId);
   const i = layers.indexOf(r),
     lo = layers[i - 1],
     hi = layers[i + 1],
@@ -577,7 +584,7 @@ function rowMenu(
     merge('合併所選圖層', chosen),
     merge(
       '合併可見圖層',
-      layers.filter((t) => !t.hidden && !a.tree.parent.get(t.id)?.group.hidden),
+      layers.filter((t) => visible.has(t.id)),
     ),
     { label: '上移一層', disabled: !hi || r.locked, perform: () => a.reorder(r, hi) },
     { label: '下移一層', disabled: !lo || r.locked, perform: () => a.reorder(r, lo) },
@@ -637,7 +644,10 @@ export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, s
       control && preview.opacity?.id === control
         ? preview.opacity.value
         : (folder?.group.opacity ?? (t ? opacityOf(t) : 1));
-  const solo = layers.some((t) => t.id === preview.solo) ? preview.solo : null;
+  const solo =
+    layers.some((t) => t.id === preview.solo) || a.tree.folders.some((f) => f.key === preview.solo)
+      ? preview.solo
+      : null;
   useEffect(() => () => setPreview(noPreview), [setPreview]);
   const open = (e: MouseEvent, id: string) => {
     e.preventDefault();
@@ -666,7 +676,7 @@ export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, s
       ? [
           {
             label: '批次平鋪所有組合到畫布',
-            disabled: layers.length > 64 || layers.some((t) => t.locked),
+            disabled: layers.length > 64,
             perform: a.tileComps,
           },
         ]
@@ -687,7 +697,13 @@ export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, s
       aria-busy={a.busy}
       onContextMenu={(e) => open(e, 'panel')}
       onKeyDown={(e) => {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) e.stopPropagation();
+        if (
+          e.key === 'Delete' ||
+          e.key === 'Backspace' ||
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLSelectElement
+        )
+          e.stopPropagation();
       }}
     >
       <header className="psd-head" title={`合成範圍：${bounds === 'base' ? '按底圖範圍' : '保留全部範圍'}（右鍵切換）`}>
