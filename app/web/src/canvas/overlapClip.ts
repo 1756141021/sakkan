@@ -1,4 +1,5 @@
-import { hasMask, maskOf, maskTexture, useMaskDraft } from './artist/softMask';
+import { maskSourceSize, maskTexture } from './artist/softMask';
+import { previewStrokes, useMaskDrafts } from './artist/maskQueue';
 import { createElement, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type Konva from 'konva';
 import { Shape } from 'react-konva';
@@ -99,14 +100,15 @@ type Positions = ReadonlyMap<string, TilePosition>;
 function maskedTextures(
   stack: PaintStack,
   images: Map<string, Texture>,
-  draft: ReturnType<typeof useMaskDraft.getState>,
+  drafts?: ReturnType<typeof useMaskDrafts.getState>,
 ) {
   const out = new Map(images);
   for (const u of stack.units)
     for (const t of [u.base, ...u.clips]) {
       const tex = images.get(t.id),
-        stroke = draft?.id === t.id ? draft.stroke : undefined;
-      if (tex && (hasMask(t) || stroke)) out.set(t.id, { ...tex, pixels: maskTexture(tex.pixels, maskOf(t), stroke) });
+        strokes = previewStrokes(t, drafts?.get(t.id));
+      if (tex && strokes.length)
+        out.set(t.id, { ...tex, pixels: maskTexture(tex.pixels, strokes, maskSourceSize(t, tex.pixels)) });
     }
   return out;
 }
@@ -202,7 +204,7 @@ export async function captureStack(
   scale: number,
 ) {
   const map = await textures(work, inputs(work, stack, stacks, scale));
-  return stackPainter(stack, maskedTextures(stack, map, null), new Map(tiles.map((t) => [t.id, t])), scale);
+  return stackPainter(stack, maskedTextures(stack, map), new Map(tiles.map((t) => [t.id, t])), scale);
 }
 export function StackPicture({
   work,
@@ -258,19 +260,19 @@ export function StackPicture({
       live = false;
     };
   }, [work, list, revision]);
-  const draft = useMaskDraft((d) =>
-    d && stack.units.some((u) => u.base.id === d.id || u.clips.some((t) => t.id === d.id)) ? d : null,
+  const drafts = useMaskDrafts((m) =>
+    stack.units.some((u) => m.has(u.base.id) || u.clips.some((t) => m.has(t.id))) ? m : undefined,
   );
   const sceneFunc = useMemo(
     () =>
       loaded &&
       stackPainter(
         stack,
-        maskedTextures(stack, loaded, draft),
+        maskedTextures(stack, loaded, drafts),
         new Map<string, TilePosition>([...tiles.map((t) => [t.id, t] as const), ...positions]),
         density,
       ),
-    [stack, tiles, positions, density, loaded, draft],
+    [stack, tiles, positions, density, loaded, drafts],
   );
   return sceneFunc && createElement(Shape, { name: 'stack-picture', listening: false, sceneFunc });
 }

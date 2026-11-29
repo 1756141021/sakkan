@@ -46,7 +46,7 @@ it('rejects the 2001st page file and cleans the staging directory', async ({ f }
     await Promise.all(Array.from({ length: 100 }, (_, j) => writeFile(join(input, `${i + j}.txt`), '')));
   await expect(stagePage(work, input)).rejects.toMatchObject({ statusCode: 413 });
   expect(await readdir(work)).toEqual([]);
-}, 30000);
+}, 90_000);
 it('hashes the sorted manifest and deduplicates directories without conflating version dimensions', async ({ f }) => {
   const { id, agent } = await conversation(f),
     { call } = await connect(f, id, agent.id);

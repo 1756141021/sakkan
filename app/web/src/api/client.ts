@@ -18,7 +18,7 @@ import { loadInputs, useInputs } from '../input/store';
 import { loadSnapSettings } from './snapState';
 const mock = import.meta.env.VITE_CANVAS_MOCK === '1' ? await import('./mock') : null;
 type Upload = Exclude<RequestOf<'upload'>['body'], { kind: 'url' }>;
-type UploadFields = Pick<Upload, 'source_version_id' | 'at_sec' | 'x' | 'y'>;
+type UploadFields = Pick<Upload, 'source_version_id' | 'at_sec' | 'x' | 'y' | 'w'>;
 function uploadForm(file: Blob, name: string, kind: Upload['kind'], fields: UploadFields) {
   const form = new FormData();
   form.set('kind', kind);
@@ -26,6 +26,7 @@ function uploadForm(file: Blob, name: string, kind: Upload['kind'], fields: Uplo
   if (fields.at_sec !== undefined) form.set('at_sec', String(fields.at_sec));
   if (fields.x !== undefined) form.set('x', String(fields.x));
   if (fields.y !== undefined) form.set('y', String(fields.y));
+  if (fields.w !== undefined) form.set('w', String(fields.w));
   form.set('bytes', file, name);
   return form;
 }

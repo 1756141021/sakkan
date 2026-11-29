@@ -12,6 +12,7 @@ export type FrameSource = { id: string; t: Tile; quality: Quality; width: number
 export type PictureProps = Pick<FrameSource, 'id' | 't' | 'quality'> & {
   scale: number;
   visible: boolean;
+  sampling?: boolean;
   animated: boolean;
   session: MediaSession;
 };

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { select } from '../../api/workspace';
 import type { Tile } from '../geometry';
 import { maskOf, renderMask } from './softMask';
+import { naturalSize } from '../pen/geometry';
 import { startTool } from './useArtistTools';
 export function editMask(t: Tile) {
   select(t.id);
@@ -16,8 +17,8 @@ export function MaskBadge({ t }: { t: Tile }) {
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = 'black';
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.drawImage(renderMask(c.width, c.height, m), 0, 0);
-  }, [m, t.w, t.h]);
+    ctx.drawImage(renderMask(c.width, c.height, m, naturalSize(t)), 0, 0);
+  }, [m, t]);
   if (!m.strokes.length) return null;
   return (
     <button

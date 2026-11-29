@@ -437,8 +437,14 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   await colorAt(saved.x + 38, saved.y + 40, current).toBeLessThanOrEqual(4);
   await btn('批次平鋪所有組合到畫布').click();
   await expect.poll(async () => (await items()).length, { timeout: 10_000 }).toBe(4);
-  const download = page.waitForEvent('download');
+  const download = page.waitForEvent('download'),
+    exporting = page.waitForRequest((r) => r.url().endsWith('/psd/export-png'));
+  const { version_id, updated_at } = await doc(base);
   await btn('匯出原解析度 PNG').click();
+  expect((await exporting).postDataJSON()).toMatchObject({
+    expected_version_id: version_id,
+    expected_updated_at: updated_at,
+  });
   const stream = await (await download).createReadStream();
   const chunks = [];
   for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
@@ -507,6 +513,34 @@ it('edits real comps, opacity and Special 8 Fill; merges siblings/selection/grou
   await verifyMerge('合併群組', '天體色票');
   await verifyMerge('合併可見圖層', '星光');
 }, 150_000);
+
+it('refreshes the document on a stale export stamp without starting a download', async () => {
+  const { base } = await drop();
+  await selectAt();
+  await row('星光').waitFor();
+  const before = await doc(base),
+    endpoint = base + '/export-png';
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.route(
+    endpoint,
+    (route) =>
+      route.continue({
+        postData: JSON.stringify({ ...route.request().postDataJSON(), expected_updated_at: 'stale-stamp' }),
+      }),
+    { times: 1 },
+  );
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.url() === endpoint),
+    page.waitForResponse((r) => r.url() === base && r.request().method() === 'GET'),
+    btn('匯出原解析度 PNG').click(),
+  ]);
+  expect(res.status()).toBe(409);
+  await expect.poll(() => btn('匯出原解析度 PNG').isEnabled()).toBe(true);
+  expect(downloads).toBe(0);
+  expect((await doc(base)).version_id).toBe(before.version_id);
+  expect(errors.splice(0)).toEqual([`409 ${new URL(endpoint).pathname}`]);
+}, 45_000);
 
 it('organizes flat siblings into an exclusive folder, toggles clips and renames inline, then restores the original PSD', async () => {
   const { base, x, y } = await drop(),

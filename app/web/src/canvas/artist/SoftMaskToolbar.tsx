@@ -1,26 +1,29 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Check, Eraser, Paintbrush, RotateCcw } from 'lucide-react';
-import { patch, run, toast, useSpace } from '../../api/workspace';
+import { toast, useSpace } from '../../api/workspace';
 import { world, type Tile } from '../geometry';
 import { localPoint, naturalSize } from '../pen/geometry';
-import { artworkPoint } from './useCanvasInspect';
+import { artworkPoint, useCanvasInspect } from './useCanvasInspect';
 import { finishTool } from './useArtistTools';
-import { clearMaskDraft, maskLimits, maskOf, useMaskDraft, type SoftMaskStroke } from './softMask';
+import { maskOf, type SoftMaskStroke } from './softMask';
+import { inside, maskGesture } from './maskGesture';
+import { previewGesture, commitGesture, useMaskDrafts } from './maskQueue';
 
 export function SoftMaskToolbar({ t, work }: { t: Tile; work: string }) {
   const [mode, setMode] = useState<SoftMaskStroke['mode']>('erase'),
     [size, setSize] = useState(0.22),
     [softness, setSoftness] = useState(0.65);
   const ring = useRef<HTMLDivElement>(null),
-    active = useRef<{ pointer: number; stroke: SoftMaskStroke } | null>(null),
-    saving = useRef(false);
+    active = useRef<{ pointer: number; gesture: ReturnType<typeof maskGesture> } | null>(null);
+  const queued = useMaskDrafts((m) => !!m.get(t.id)?.queue.length);
+  const flip = useCanvasInspect((s) => s.flipX);
   const view = useSpace((s) => s.view),
     natural = naturalSize(t),
     min = Math.min(natural.width, natural.height),
-    diameter = Math.min(t.w, t.h) * size * view.scale;
+    diameter = min * size * view.scale;
   const cancel = () => {
     active.current = null;
-    clearMaskDraft();
+    previewGesture(t.id, []);
   };
   useEffect(() => {
     window.addEventListener('blur', cancel);
@@ -42,39 +45,8 @@ export function SoftMaskToolbar({ t, work }: { t: Tile; work: string }) {
     }
     const d = active.current;
     if (!d || d.pointer !== e.pointerId) return;
-    const p = point(e),
-      x = Math.max(0, Math.min(1, p.x)),
-      y = Math.max(0, Math.min(1, p.y)),
-      pts = d.stroke.points;
-    if ((pts.at(-2) === x && pts.at(-1) === y) || pts.length >= 2 * maskLimits.points) return;
-    pts.push(x, y);
-    useMaskDraft.setState({ id: t.id, stroke: d.stroke }, true);
-  }
-  function commit(stroke?: SoftMaskStroke) {
-    if (saving.current) return;
-    const live = useSpace.getState().scene?.items.find((i) => i.id === t.id);
-    if (!live || live.locked) {
-      cancel();
-      return;
-    }
-    const strokes = stroke ? [...maskOf(live).strokes, stroke] : [];
-    if (
-      strokes.length > maskLimits.strokes ||
-      strokes.reduce((n, s) => n + s.points.length / 2, 0) > maskLimits.points
-    ) {
-      cancel();
-      toast('遮罩筆畫已達上限');
-      return;
-    }
-    saving.current = true;
-    run(async () => {
-      try {
-        await patch(work, t.id, { rev: live.rev, data_json: { ...live.data_json, soft_mask: { strokes } } });
-      } finally {
-        saving.current = false;
-        if (useMaskDraft.getState()?.stroke === stroke) clearMaskDraft();
-      }
-    });
+    d.gesture.move(point(e));
+    previewGesture(t.id, d.gesture.strokes);
   }
   return (
     <>
@@ -82,21 +54,24 @@ export function SoftMaskToolbar({ t, work }: { t: Tile; work: string }) {
         className="artist-pointer mask-paint"
         aria-label="軟邊遮罩畫布"
         onPointerDown={(e) => {
-          if (e.button !== 0 || !e.isPrimary || saving.current || active.current) return;
+          if (e.button !== 0 || !e.isPrimary || active.current) return;
           const p = point(e);
-          if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+          if (!inside(p)) return;
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
-          active.current = { pointer: e.pointerId, stroke: { mode, size, softness, points: [] } };
+          active.current = { pointer: e.pointerId, gesture: maskGesture(p, { mode, size, softness }) };
           track(e);
         }}
         onPointerMove={track}
         onPointerUp={(e) => {
           if (active.current?.pointer !== e.pointerId) return;
           track(e);
-          const s = active.current.stroke;
+          const { gesture } = active.current;
           active.current = null;
-          commit(s);
+          if (gesture.exceeded) {
+            cancel();
+            toast('遮罩筆畫已達上限');
+          } else commitGesture(work, t.id, gesture.strokes);
         }}
         onLostPointerCapture={() => {
           if (active.current) cancel();
@@ -106,7 +81,16 @@ export function SoftMaskToolbar({ t, work }: { t: Tile; work: string }) {
           if (!active.current && ring.current) ring.current.hidden = true;
         }}
       >
-        <div hidden ref={ring} className="brush-ring" style={{ width: diameter, height: diameter }} />
+        <div
+          hidden
+          ref={ring}
+          className="brush-ring"
+          style={{
+            width: (diameter * t.w) / natural.width,
+            height: (diameter * t.h) / natural.height,
+            transform: `translate(-50%, -50%) rotate(${t.rotation * (flip ? -1 : 1)}deg)`,
+          }}
+        />
       </div>
       <div role="toolbar" aria-label="軟邊遮罩工具列" className="artist-float artist-mask-bar glass">
         <div className="artist-segments">
@@ -143,7 +127,7 @@ export function SoftMaskToolbar({ t, work }: { t: Tile; work: string }) {
           />
           <output>{Math.round(softness * 100)}%</output>
         </label>
-        <button disabled={!maskOf(t).strokes.length} onClick={() => commit()}>
+        <button disabled={!queued && !maskOf(t).strokes.length} onClick={() => commitGesture(work, t.id, null)}>
           <RotateCcw size={14} />
           重設遮罩
         </button>

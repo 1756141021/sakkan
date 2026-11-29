@@ -653,7 +653,10 @@ export const materializeComps = (doc: PsdDocument, compIds?: string[]) =>
   });
 export const downloadCurrentPng = (doc: PsdDocument) =>
   command(doc, async (e) => {
-    const bytes = await api('exportPsdPng', { params: params(doc), body: { state: exportState(e.doc) } });
+    const bytes = await api('exportPsdPng', {
+      params: params(doc),
+      body: { ...e.expected(), state: exportState(e.doc) },
+    });
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
     try {
       const a = document.createElement('a'),

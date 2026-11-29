@@ -100,6 +100,34 @@ export function visibleOverlapLayers(layers: Tile[], byId: Map<string, Tile>) {
   return shown;
 }
 
+export function intervenesInMerge(
+  layers: Tile[],
+  chosen: Tile[],
+  visible: ReadonlySet<string>,
+  tree: ReturnType<typeof layerTree>,
+  mode: 'base' | 'union',
+) {
+  if (chosen.length < 2) return false;
+  const low = chosen[0].z,
+    high = chosen[chosen.length - 1].z;
+  const selected = new Set(chosen.map((t) => t.id)),
+    boxes = chosen.map(bounds);
+  const opaque = (t: Tile) => opacityOfTile(t) > 0 && (tree.parent.get(t.id)?.group.opacity ?? 1) > 0;
+  const overlaps = (a: Cluster['box'], b: Cluster['box']) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const invisibleClips = new Set<string>();
+  for (const base of layers)
+    for (const clip of tree.clips.get(base.id) ?? []) {
+      if (!opaque(base) || !overlaps(bounds(base), bounds(clip))) invisibleClips.add(clip.id);
+    }
+  return layers.some((t) => {
+    if (t.z <= low || t.z >= high || selected.has(t.id) || !visible.has(t.id) || !opaque(t) || invisibleClips.has(t.id))
+      return false;
+    const b = bounds(t);
+    return (mode === 'base' ? [boxes[0]] : boxes).some((a) => overlaps(a, b));
+  });
+}
+
 /** Keep structural clipping order stable during a drag. The painter gets live transforms from MediaSession;
  * spatial intersections only control panel placement, never rebind a mask mid-gesture. */
 export function overlapProjection(
@@ -107,7 +135,7 @@ export function overlapProjection(
   index: ReturnType<typeof overlapIndex>,
   cluster: Cluster | undefined,
   local: OverlapPreview,
-  maskItemId?: string,
+  maskItems?: ReadonlySet<string>,
 ): Scene {
   const result = new Map<string, RenderTile>();
   const members = new Set(cluster?.layers.map((t) => t.id));
@@ -169,7 +197,7 @@ export function overlapProjection(
       for (const u of units) {
         const t = u.base,
           opacity = opacityForGroup(t, g);
-        if (u.clips.length || t.id === maskItemId || hasMask(t))
+        if (u.clips.length || maskItems?.has(t.id) || hasMask(t))
           result.set(t.id, { ...t, stackOnlyHit: true, paintStack: { units: [u], group: g } });
         else if (opacity !== opacityOfTile(t)) result.set(t.id, { ...t, data_json: { ...t.data_json, opacity } });
       }
@@ -178,7 +206,7 @@ export function overlapProjection(
   for (const t of scene.items) {
     const component = index.byId.get(t.id);
     if (!component) {
-      if (t.kind === 'image' && (groupOf(t) || t.data_json.clipping === true || t.id === maskItemId || hasMask(t)))
+      if (t.kind === 'image' && (groupOf(t) || t.data_json.clipping === true || maskItems?.has(t.id) || hasMask(t)))
         paintRun([t], groupOf(t));
       continue;
     }

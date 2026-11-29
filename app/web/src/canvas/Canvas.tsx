@@ -1,3 +1,5 @@
+import { useMaskDrafts } from './artist/maskQueue';
+import { useShallow } from 'zustand/react/shallow';
 import { ArtistOverlays } from './artist/ArtistOverlays';
 import { useInspectStage, useDisplayView } from './artist/useCanvasInspect';
 import { useArtistTools } from './artist/useArtistTools';
@@ -125,7 +127,7 @@ function Artwork({ groups, target, marquee, ...tiles }: ArtworkProps) {
   return (
     <>
       <Layer>
-        <CanvasGroupFrames groups={groups} view={view} ids={tiles.outlines} target={target} />
+        {!tiles.sampling && <CanvasGroupFrames groups={groups} view={view} ids={tiles.outlines} target={target} />}
         <CanvasTiles {...tiles} view={view} />
       </Layer>
       <SnapGuides marks={tiles.snap.marks} view={view} />
@@ -221,9 +223,17 @@ function useCanvasOverlap(scene: Scene, media: MediaSession) {
   }, [pin, overlaps]);
   const [local, setLocal] = useState<OverlapPreview>(noPreview);
   const maskItemId = useArtistTools((s) => (s.tool?.kind === 'mask' ? s.tool.id : undefined));
+  const pendingMasks = useMaskDrafts(useShallow((m) => [...m.keys()]));
   const displayScene = useMemo(
-    () => overlapProjection(scene, stable, cluster, local, maskItemId),
-    [scene, stable, local, cluster, maskItemId],
+    () =>
+      overlapProjection(
+        scene,
+        stable,
+        cluster,
+        local,
+        new Set(maskItemId ? [maskItemId, ...pendingMasks] : pendingMasks),
+      ),
+    [scene, stable, local, cluster, maskItemId, pendingMasks],
   );
   return { cluster, multiIds, pin, setPin, local, setLocal, displayScene };
 }
@@ -337,11 +347,12 @@ function Surface({ scene }: { scene: Scene }) {
         }}
         onDrop={surface.drop}
       >
-        <AtView>{(view) => <DotGrid view={view} setting={setting} />}</AtView>
+        <AtView displayWidth={size.width}>{(view) => <DotGrid view={view} setting={setting} />}</AtView>
         <div className="artist-artwork" style={inspectStyle}>
           <Stage {...size} ref={stage}>
             <Artwork
               {...{ id, size, selected, snap, movement, measureNote, groups, target }}
+              sampling={tool?.kind === 'eye'}
               marquee={pointer.marquee}
               drawing={rendered}
               outlines={ids}

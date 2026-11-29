@@ -91,7 +91,7 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
               keepColor(hex);
               last.current = { x: e.clientX, y: e.clientY };
               run(() => copy(hex));
-            } else toast('這個位置是透明的');
+            } else toast('透明區域');
           }}
         >
           <div
@@ -103,7 +103,7 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
               top: Math.max(6, Math.min(innerHeight - 130, (sample?.y ?? 0) - 128)),
             }}
           >
-            <span className="glass">{sample?.hex ?? '透明'}</span>
+            <span className="glass">{sample?.hex ?? '透明區域'}</span>
             <div className="eye-lens">
               <canvas width="11" height="11" ref={loupe} />
               <i />

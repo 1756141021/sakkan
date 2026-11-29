@@ -2,7 +2,11 @@ import { create } from 'zustand';
 import { tileMedia } from '../media/session';
 import type { Tile } from '../geometry';
 
-export const canCrop = (t: Tile) => !!t.current_version && t.kind === 'image' && tileMedia(t) !== 'svg';
+export function canCrop(t: Tile) {
+  if (!t.current_version || t.kind !== 'image') return false;
+  const media = tileMedia(t);
+  return media === 'image' || media === 'psd' || (media === 'animated' && t.current_version.mime === 'image/gif');
+}
 type Tool = { kind: 'mask' | 'crop'; id: string } | { kind: 'eye' | 'search' } | null;
 export const useArtistTools = create<{ tool: Tool; colors: string[] }>(() => ({ tool: null, colors: [] }));
 export const finishTool = () => useArtistTools.setState({ tool: null });

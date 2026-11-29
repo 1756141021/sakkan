@@ -13,12 +13,13 @@ import type { MediaModule, PictureProps } from './frames';
 
 const openGesture = () => label(actions.openPage.defaults(platformOf())[0]);
 
-function PagePicture({ id, t, quality, scale, session }: PictureProps) {
+function PagePicture({ id, t, quality, scale, session, sampling }: PictureProps) {
   const [hover, setHover] = useState(false);
   const key = mediaKey(t);
   const frame = useStore(session.state, (s) => s.pageFrames.get(key));
   const poster = useImage(posterUrl(id, t, quality));
   const image = frame?.image ?? poster;
+  if (sampling) return <Picture t={t} image={image} />;
   const markdown = tileMedia(t) === 'markdown';
   return (
     <Group onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>

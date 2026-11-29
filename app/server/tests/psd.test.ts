@@ -631,6 +631,7 @@ it('checks version and monotonic state stamps on every PSD mutation and refuses 
     ['mergePsdLayers', { op: 'merge-visible' }],
     ['resetPsd', {}],
     ['materializePsd', { mode: 'canvas' }],
+    ['exportPsdPng', {}],
   ] as const)
     for (const expected of [{ expected_updated_at: d.updated_at }, { expected_version_id: d.item.id }]) {
       const response = await f.call(endpoint, d.params, { ...body, ...expected });
@@ -641,6 +642,51 @@ it('checks version and monotonic state stamps on every PSD mutation and refuses 
     400,
   );
   expect((await f.success('getPsdManifest', d.params)).updated_at).toBe(updated.updated_at);
+});
+it('binds queued PNG exports to the PSD version and state at request time, even without expected fields', async ({
+  f,
+}) => {
+  const d = await upload(f, source([pixel('ink', solid(84))]));
+  const { id, item_id, num, created_at, created_by, poster_sha, ...fields } = d.version;
+  const v2 = await f.success('createVersion', d.params, { ...fields, parent_version_id: id, copy_from_version_id: id });
+  const v1 = await f.success('patchItem', d.params, { rev: 2, current_version_id: id });
+  const h = f.works.get(d.id);
+  await vi.waitFor(() => expect(h.pending).toBe(0));
+  // A stale client is rejected before even trying to acquire a render slot.
+  const jobs = vi.spyOn(compositor, 'psdJob');
+  try {
+    for (const expected of [{ expected_version_id: v2.id }, { expected_updated_at: 'stale' }]) {
+      expect((await f.call('exportPsdPng', d.params, expected)).statusCode).toBe(409);
+    }
+    expect(jobs).not.toHaveBeenCalled();
+  } finally {
+    jobs.mockRestore();
+  }
+  for (const change of ['state', 'version']) {
+    const pending = h.pending;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const slot = compositor.psdJob(() => gate);
+    const queued = f.call(
+      'exportPsdPng',
+      d.params,
+      change === 'state' ? { expected_updated_at: d.updated_at } : undefined,
+    );
+    try {
+      await vi.waitFor(() => expect(h.pending).toBe(pending + 1));
+      if (change === 'state') await f.success('patchPsdState', d.params, { useOriginalComposite: false });
+      else await f.success('patchItem', d.params, { rev: v1.rev, current_version_id: v2.id, locked: true });
+    } finally {
+      release();
+      await slot;
+    }
+    const response = await queued;
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json().reason).toBe('PSD 已更新，請重新讀取後再試');
+  }
+  expect((await exportPixels(f, d.params, { expected_version_id: v2.id })).rgba).toEqual(gray(84));
 });
 it('discards every staged tile when the version changes during the second render or the final insert rolls back', async ({
   f,

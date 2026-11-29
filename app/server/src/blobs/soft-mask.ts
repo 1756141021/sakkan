@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { fail } from '../works/paths.js';
 
 type SoftMaskStroke = { mode: 'erase' | 'restore'; size: number; softness: number; points: number[] };
@@ -33,6 +34,27 @@ export function readSoftMask(value: unknown): SoftMask | undefined {
 }
 // Counts alone don't bound a large brush footprint, or a long segment with a tiny brush.
 export const maskBudget = () => ({ dabs: 100_000, pixels: 128_000_000 });
+// Dabs are circular in the upright source, not in a stretched canvas card. Limit only the working
+// resolution of a huge source; the aspect ratio and normalized stroke coordinates stay unchanged.
+export async function tileSoftMask(
+  mask: SoftMask,
+  natural: { width: number; height: number },
+  width: number,
+  height: number,
+  budget = maskBudget(),
+) {
+  const edge = Math.max(natural.width, natural.height);
+  const scale = edge <= 4096 ? 1 : Math.min(4096, Math.max(width, height)) / edge;
+  const baseW = Math.max(1, Math.round(natural.width * scale)),
+    baseH = Math.max(1, Math.round(natural.height * scale));
+  const pixels = rasterizeSoftMask(mask, baseW, baseH, budget);
+  if (width === baseW && height === baseH) return pixels;
+  return sharp(pixels, { raw: { width: baseW, height: baseH, channels: 1 } })
+    .resize(width, height, { fit: 'fill' })
+    .extractChannel(0)
+    .raw()
+    .toBuffer();
+}
 export function rasterizeSoftMask(mask: SoftMask, width: number, height: number, budget = maskBudget()): Uint8Array {
   const out = new Uint8Array(width * height).fill(255);
   for (const { mode, size, softness, points } of mask.strokes) {

@@ -13,11 +13,13 @@ function Overlay({ url, img, t, opacity }: { url: string; img?: HTMLImageElement
     <KImage listening={false} image={img ?? preview} width={t.w} height={t.h} cornerRadius={10} opacity={opacity} />
   );
 }
-export function tileCaption(t: Tile, font: string, soft: string) {
+export function tileCaption(t: Tile, font: string, soft: string, flipCaption = false) {
   return {
     name: 'caption',
     listening: false,
     y: t.h + 8,
+    x: flipCaption ? t.w : 0,
+    scaleX: flipCaption ? -1 : 1,
     text: titleOf(t) + (t.current_version ? `  ·  v${t.current_version.num}` : ''),
     fontSize: 13,
     fontFamily: font,
@@ -40,6 +42,8 @@ export function TileContent({
   font,
   soft,
   captionOffset,
+  sampling,
+  flipCaption,
   ...notePicture
 }: {
   t: Tile;
@@ -53,6 +57,8 @@ export function TileContent({
   noteAgent?: Agent;
   font: string;
   soft: string;
+  sampling?: boolean;
+  flipCaption?: boolean;
   captionOffset: number;
 } & NotePictureProps) {
   return (
@@ -69,12 +75,12 @@ export function TileContent({
           />
         ))}
       {strokes?.length || draft ? <Strokes t={t} strokes={strokes} draft={draft} font={font} /> : null}
-      {noteAgent ? (
+      {sampling ? null : noteAgent ? (
         <AgentNote t={t} agent={noteAgent} {...notePicture} />
       ) : (
         <>
           {t.kind === 'note' && <NoteMarkdown t={t} {...notePicture} />}
-          <Text {...tileCaption(t, font, soft)} offsetY={-captionOffset} />
+          <Text {...tileCaption(t, font, soft, flipCaption)} offsetY={-captionOffset} />
         </>
       )}
     </>

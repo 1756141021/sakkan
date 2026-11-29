@@ -8,7 +8,7 @@ import { Picture, Pill } from '../media/Picture';
 import { type MediaModule, type PictureProps } from '../media/frames';
 import { capturePsdCanvas, usePsdDocument } from './psdStore';
 
-export function PsdPicture({ id, t, quality, scale, session }: PictureProps) {
+export function PsdPicture({ id, t, quality, scale, session, sampling }: PictureProps) {
   const doc = usePsdDocument(id, t.id, t.current_version_id!);
   const poster = useImage(
       doc.manifest?.hasCompositePreview && doc.state?.useOriginalComposite ? posterUrl(id, t, quality) : '',
@@ -18,6 +18,7 @@ export function PsdPicture({ id, t, quality, scale, session }: PictureProps) {
   useLayoutEffect(() => session.bindPsdFrame(key, doc.canvas), [session, key, doc.canvas]);
   const meta = t.current_version?.media_json,
     placing = doc.placing;
+  if (sampling) return <Picture t={t} image={image} />;
   return (
     <>
       <Picture t={t} image={image} />

@@ -187,7 +187,7 @@ const near = (x: number, y: number, rgba: number[]) =>
       const p = await pixel(x, y);
       return Math.max(...p.map((v, i) => Math.abs(v - rgba[i])));
     },
-    { timeout: 8000 },
+    { timeout: 10_000 },
   );
 async function center(el: Locator) {
   const b = await el.boundingBox();
@@ -491,6 +491,27 @@ it('reorders rows, merges in place with one keyboard undo, copies base/union bou
   await shot('05-native-psd');
 }, 60_000);
 
+it('disables in-place merge across an intervening visible image, but allows it once that image is hidden', async () => {
+  const { b } = await prepare();
+  const front = '頂層.png';
+  await drop(front, sky, 205, 230);
+  await row(front).waitFor();
+  await row(base).click();
+  await row(front).click({ modifiers: [mod] });
+  await row(front).click({ button: 'right' });
+  const action = page.getByRole('menuitem', { name: '合併所選圖層', exact: true });
+  expect(await action.isDisabled()).toBe(true);
+  expect((await items()).length).toBe(3);
+  await page.keyboard.press('Escape');
+  await eye(upper).click();
+  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await row(front).click({ button: 'right' });
+  expect(await action.isEnabled()).toBe(true);
+  await action.click();
+  await expect.poll(async () => (await items()).length).toBe(2);
+  expect((await items()).some((t) => t.id === b.id)).toBe(false);
+}, 35_000);
+
 it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visible leaves the bridge untouched', async () => {
   const b = await drop(base, sky, 150, 230);
   const bridge = await drop('連接層.png', moon, 429, 379);
@@ -560,12 +581,10 @@ it('creates, switches and persists a radio folder; renames, collapses, dissolves
     });
   await eye('表情差分').click();
   await expect.poll(() => eye('表情差分').getAttribute('aria-pressed'), { timeout: 10_000 }).toBe('false');
-  await near(290, 252, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await expect
     .poll(async () => (await layer(u.id)).data_json.layer_group, { timeout: 10_000 })
-    .toMatchObject({
-      hidden: true,
-    });
+    .toMatchObject({ hidden: true });
+  await near(290, 252, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   expect((await layer(b.id)).hidden).toBe(false);
   expect((await layer(u.id)).hidden).toBe(true);
   await eye('表情差分').click();

@@ -55,8 +55,15 @@ function previousBrief(summary: string) {
     }
   }
   let goal = parts.get('原始目標')?.join(' ');
+  // The title can survive a complete rewrite of the body. Don't promote the generated metadata or
+  // the optional progress/assets/notes sections to a goal if the user deliberately removed it.
+  if (!goal)
+    goal = parts
+      .get('交接摘要')
+      ?.filter((line) => !/^(作品|原 Agent|原對話)：/.test(line))
+      .join(' ');
   // A hand-edited, free-form brief need not have Sakkan's headings.
-  if (!goal && !summary.includes('# 交接摘要')) {
+  if (!goal && !/^#\s+交接摘要\s*$/m.test(summary)) {
     const [first, ...rest] = [...parts.values()].flat();
     goal = first ?? summary;
     parts.set('近期對話進度', rest);
@@ -144,25 +151,32 @@ function assetLines(h: WorkHandle, threadId: string, agentId: string) {
     .prepare(
       `WITH captures AS (
       SELECT s.item_id,s.image_refs_json,s.rowid ord FROM selections s JOIN messages m ON m.id=s.message_id WHERE m.thread_id=?
+    ), refs AS (
+      SELECT c.item_id,c.ord,f.sha,f.rel_path FROM captures c JOIN json_each(c.image_refs_json) r JOIN files f ON f.rel_path=r.value
+    ), unbound AS (
+      SELECT r.sha,r.rel_path,MAX(r.ord) ord,CASE WHEN COUNT(DISTINCT i.id)=1 THEN MIN(i.id) END id
+      FROM refs r LEFT JOIN versions v ON v.blob_sha=r.sha LEFT JOIN items i ON i.id=v.item_id AND i.archived_at IS NULL
+      WHERE r.item_id IS NULL GROUP BY r.sha
     ), selected(id,ord) AS (
       SELECT item_id,ord FROM captures WHERE item_id IS NOT NULL UNION ALL
-      SELECT v.item_id,c.ord FROM captures c JOIN json_each(c.image_refs_json) r
-        JOIN files f ON f.rel_path=r.value JOIN versions v ON v.blob_sha=f.sha WHERE c.item_id IS NULL
+      SELECT id,ord FROM unbound WHERE id IS NOT NULL
     ), edits(id, stamp) AS (
       SELECT id,updated_at FROM items WHERE owner=$actor OR owner GLOB $sub OR new_by=$actor OR new_by GLOB $sub UNION ALL
       SELECT item_id,created_at FROM versions WHERE created_by=$actor OR created_by GLOB $sub UNION ALL
       SELECT j.value,h.created_at FROM history h JOIN json_each(h.item_ids_json) j WHERE h.applied=1 AND (h.actor=$actor OR h.actor GLOB $sub)
     ), candidates AS (
       SELECT id,ord,NULL stamp FROM selected UNION ALL SELECT id,NULL ord,stamp FROM edits
+    ), files_only(rel_path,ord) AS (
+      SELECT rel_path,ord FROM unbound WHERE id IS NULL UNION ALL
+      SELECT r.rel_path,r.ord FROM refs r WHERE r.item_id IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM versions v WHERE v.item_id=r.item_id AND v.blob_sha=r.sha)
     ), materials AS (
     SELECT i.id,MAX(c.ord) selection_order,v.num,f.rel_path,g.id group_id,MAX(c.stamp) stamp,i.rowid ord FROM candidates c JOIN items i ON i.id=c.id
     LEFT JOIN versions v ON v.id=i.current_version_id LEFT JOIN files f ON f.sha=v.blob_sha
     LEFT JOIN items g ON g.id=i.parent_id AND g.kind='group' AND g.archived_at IS NULL
     WHERE i.archived_at IS NULL GROUP BY i.id
     UNION ALL
-    SELECT NULL,MAX(c.ord),NULL,f.rel_path,NULL,NULL,NULL FROM captures c JOIN json_each(c.image_refs_json) r
-    JOIN files f ON f.rel_path=r.value WHERE c.item_id IS NOT NULL AND NOT EXISTS
-      (SELECT 1 FROM versions v WHERE v.item_id=c.item_id AND v.blob_sha=f.sha) GROUP BY f.rel_path
+    SELECT NULL,MAX(ord),NULL,rel_path,NULL,NULL,NULL FROM files_only GROUP BY rel_path
     ) SELECT * FROM materials ORDER BY selection_order DESC,id IS NULL,stamp DESC,ord DESC,rel_path LIMIT ${assetLimit}`,
     )
     .all({ $actor: `agent:${agentId}`, $sub: `subagent:${agentId}:*` }, threadId);

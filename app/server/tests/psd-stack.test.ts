@@ -2,6 +2,7 @@ import { expect, vi } from 'vitest';
 import sharp from 'sharp';
 import { readPsd } from 'ag-psd';
 import { rest, psdMime } from '@sakkan/shared';
+import * as compositor from '../src/blobs/psd-composite.js';
 import { test, type TestEnv } from './fixture.js';
 vi.setConfig({ testTimeout: 30_000 });
 async function tile(
@@ -268,6 +269,56 @@ test('uses oriented native width for EXIF-rotated base density', async ({ f }) =
   const top = await tile(f, id, 'top', 'blue', 2, 2, item.x, item.y);
   const output = await f.call('exportCanvasStack', { id }, { item_ids: [item.id, top.id] });
   expect(await sharp(output.rawPayload).metadata()).toMatchObject({ width: 8, height: 12 });
+});
+test('rejects a visible intervening tile at commit, without archiving anything, but permits save-as', async ({ f }) => {
+  const { id } = await f.success('createWork', {}, {});
+  const base = await tile(f, id, 'base', 'red', 20, 20, 0, 0);
+  const mid = await tile(f, id, 'mid', 'green', 20, 20, 20, 0); // only touches until moved during render
+  const top = await tile(f, id, 'top', 'blue', 20, 20, 0, 0);
+  const body = { item_ids: [top.id, base.id], mode: 'flatten', replace: true };
+  expect(base.z < mid.z && mid.z < top.z).toBe(true);
+  const h = f.works.get(id),
+    inventory = () => ({
+      history: h.db.prepare('SELECT id FROM history').all(),
+      files: h.db.prepare('SELECT sha FROM files').all(),
+    });
+  let before = inventory();
+  const png = compositor.composePng;
+  const render = vi.spyOn(compositor, 'composePng').mockImplementationOnce(async (...args) => {
+    await f.success('patchItem', { id, item_id: mid.id }, { rev: mid.rev, rotation: 90 });
+    before = inventory();
+    return png(...args);
+  });
+  try {
+    const r = await f.call('stackCanvasImages', { id }, body);
+    expect(r.statusCode, r.body).toBe(400);
+    expect(r.json().reason).toBe('所選圖層之間夾有其他可見圖層，請改為另存或一併選取');
+  } finally {
+    render.mockRestore();
+  }
+  expect(inventory()).toEqual(before);
+  expect((await f.success('getWork', { id })).items.map((t) => t.id).sort()).toEqual([base.id, mid.id, top.id].sort());
+  const copy = await f.success('stackCanvasImages', { id }, { ...body, replace: false });
+  expect(copy.archived_ids).toEqual([]);
+  const parent = await f.success('createItem', { id }, { kind: 'group', hidden: true });
+  for (const style of [
+    { x: 40 }, // rotated bbox only touches the stack's right edge
+    { x: 20, hidden: true },
+    { hidden: false, data_json: { opacity: 0 } },
+    { data_json: { layer_group: { id: 'off', hidden: true } } },
+    { data_json: { layer_group: { id: 'clear', opacity: 0 } } },
+    { data_json: { layer_group: { id: 'orphan' }, clipping: true } },
+    { parent_id: parent.id, data_json: {} },
+  ]) {
+    const work = await f.success('getWork', { id });
+    await f.success(
+      'patchItem',
+      { id, item_id: mid.id },
+      { rev: work.items.find((i) => i.id === mid.id)!.rev, ...style },
+    );
+    expect((await f.success('stackCanvasImages', { id }, body)).archived_ids).toEqual([base.id, top.id]);
+    await f.success('undo', { id });
+  }
 });
 test('replaces at the base z in one undoable step, retaining unrelated images and rejecting locked/invalid sources', async ({
   f,

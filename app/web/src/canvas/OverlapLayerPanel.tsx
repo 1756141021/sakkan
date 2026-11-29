@@ -34,6 +34,7 @@ import {
   blendOf,
   noPreview,
   visibleOverlapLayers,
+  intervenesInMerge,
   type BlendMode,
   type Cluster,
   type OverlapPreview,
@@ -543,6 +544,7 @@ function rowMenu(
   layers: Tile[],
   ids: string[],
   edit: (key: string) => void,
+  boundsMode: 'base' | 'union',
 ): Action[] {
   if (!r) return [];
   const merge = (label: string, rows: Tile[]): Action => ({
@@ -571,6 +573,7 @@ function rowMenu(
     chosen = layers.filter((t) => ids.includes(t.id)),
     locked = chosen.some((t) => t.locked),
     clipped = r.data_json.clipping === true;
+  const intervening = intervenesInMerge(layers, chosen, visible, a.tree, boundsMode);
   return [
     { label: '編輯軟邊遮罩', disabled: r.locked || !r.current_version, perform: () => editMask(r) },
     ...(maskOf(r).strokes.length
@@ -605,7 +608,7 @@ function rowMenu(
       : []),
     merge('向下合併', lo ? [lo, r] : []),
     merge('向上合併', hi ? [r, hi] : []),
-    merge('合併所選圖層', chosen),
+    merge('合併所選圖層', intervening ? [] : chosen),
     merge(
       '合併可見圖層',
       layers.filter((t) => visible.has(t.id)),
@@ -692,7 +695,7 @@ export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, s
             perform: () => a.saveComps((cs) => cs.filter((c) => c.id !== comp.id)),
           },
         ]
-      : rowMenu(row, a, layers, selection.ids, edit)),
+      : rowMenu(row, a, layers, selection.ids, edit, bounds)),
     { label: '按底圖範圍', perform: () => setBounds('base') },
     { label: '保留全部範圍', perform: () => setBounds('union') },
     { label: '打包為 PSD 圖層檔', disabled: layers.length > 64, perform: () => a.output('psd', layers) },

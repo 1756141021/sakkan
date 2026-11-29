@@ -3,6 +3,7 @@ import Konva from 'konva';
 import { Group, Rect } from 'react-konva';
 import { Strokes } from './pen/Strokes';
 import { cutout, type RenderTile } from './overlapLayers';
+import { useCanvasInspect } from './artist/useCanvasInspect';
 import { MediaPicture, RasterCard, tileBackdrop } from './media/MediaPicture';
 import { isRaster, mediaKey, tileMedia, useMediaSession } from './media/session';
 import { MediaControls, MediaFlash } from './media/MediaControls';
@@ -67,7 +68,9 @@ export function finishResize(id: string, t: Tile, s: Konva.Rect, g: Konva.Group,
   const w = Math.max(note ? noteLimits.minWidth : 8, rawW),
     h = Math.max(note ? noteLimits.minHeight : 8, rawH);
   s.size({ width: w, height: h });
-  g.getChildren().forEach((c) => c.scale({ x: 1, y: 1 }));
+  g.getChildren().forEach((c) => {
+    if (c.name() !== 'caption') c.scale({ x: 1, y: 1 });
+  });
   run(async () =>
     observeInput(async () => {
       await patch(id, t.id, {
@@ -89,6 +92,7 @@ interface TileProps {
   t: Tile;
   id: string;
   scale: number;
+  sampling?: boolean;
   quality?: Quality;
   selected: boolean;
   outlined?: boolean;
@@ -115,6 +119,7 @@ export const TileNode = memo(function TileNode({
   id,
   scale,
   selected,
+  sampling = false,
   quality = resolution(t.w, scale, devicePixelRatio, selected),
   outlined,
   movement,
@@ -171,7 +176,8 @@ export const TileNode = memo(function TileNode({
   const noteAgent = t.kind === 'note' && actorAgent(t.owner, agents);
   const noteColor = noteAgent && AGENT_COLORS[noteAgent.kind];
   const opacity = opacityOf(t);
-  const transparent = cutout(t);
+  const flipCaption = useCanvasInspect((s) => s.flipX && captureImage === undefined);
+  const transparent = sampling || cutout(t);
   const cached =
     !transparent &&
     captureImage === undefined &&
@@ -265,13 +271,15 @@ export const TileNode = memo(function TileNode({
             <Strokes t={t} strokes={strokes} draft={draft} font={palette.font} />
           ) : null
         ) : cached ? (
-          <RasterCard {...{ id, t, quality, scale }} {...palette} />
+          <RasterCard {...{ id, t, quality, scale, flipCaption }} {...palette} />
         ) : (
           <TileContent
+            sampling={sampling}
+            flipCaption={flipCaption}
             t={contentTile}
             picture={
               <MediaPicture
-                {...{ id, t, quality, scale, captureImage }}
+                {...{ id, t, quality, scale, captureImage, sampling }}
                 visible={mediaVisible}
                 animated={animateMedia}
               />
@@ -286,8 +294,8 @@ export const TileNode = memo(function TileNode({
             captionOffset={timeline ? 40 / scale : 0}
           />
         )}
-        {flash && <MediaFlash t={t} />}
-        {badges?.length ? (
+        {!sampling && flash && <MediaFlash t={t} />}
+        {!sampling && badges?.length ? (
           <AgentBadge
             id={id}
             t={contentTile}
@@ -298,10 +306,12 @@ export const TileNode = memo(function TileNode({
             scale={scale}
           />
         ) : null}
-        {outlined && !selected && !activePage && opacity === 1 && <SelectionOutline t={t} accent={palette.accent} />}
+        {!sampling && outlined && !selected && !activePage && opacity === 1 && (
+          <SelectionOutline t={t} accent={palette.accent} />
+        )}
       </Group>
       {session && captureImage === undefined && <MediaControls {...{ session, t, group, inking }} />}
-      {(selected || (outlined && opacity !== 1)) && !activePage && (
+      {!sampling && (selected || (outlined && opacity !== 1)) && !activePage && (
         <Selection
           shape={shape}
           t={t}

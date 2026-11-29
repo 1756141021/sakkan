@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { ulid } from 'ulid';
 import { rest } from '@sakkan/shared';
 import { addLayer } from '../src/db/layers.js';
+import { psdJob } from '../src/blobs/psd-composite.js';
 import { rasterizeSoftMask, readSoftMask } from '../src/blobs/soft-mask.js';
 import { test, type TestEnv } from './fixture.js';
 
@@ -41,6 +42,21 @@ const blob = async (f: TestEnv, id: string, sha: string) => {
   expect(r.statusCode).toBe(200);
   return r.rawPayload;
 };
+
+test('uploads a 2× PNG at the explicit compact canvas width while preserving its full pixel dimensions', async ({
+  f,
+}) => {
+  const { id } = await f.success('createWork', {}, {});
+  const response = await f.upload(id, await solid(520, 120, 'red'), 'palette.png', 'file', {
+    x: '4',
+    y: '9',
+    w: '260',
+  });
+  expect(response.statusCode, response.body).toBe(200);
+  const { item, version } = rest.upload.response.parse(response.json());
+  expect(item).toMatchObject({ x: 4, y: 9, w: 260, h: 60 });
+  expect(version).toMatchObject({ width: 520, height: 120 });
+});
 
 test('crops exact quadrant pixels at canvas scale, avoids the next card, and undoes just the new PNG', async ({
   f,
@@ -189,6 +205,75 @@ async function maskedScene(f: TestEnv) {
   const { item } = await upload(f, id, await solid(64, 48, '#cd562d'), 'ink.png');
   return { id, item, item_ids: [base.id, item.id], p: { id, item_id: item.id } };
 }
+test('crops the active mask in upright EXIF coordinates and leaves a disabled mask out', async ({ f }) => {
+  const { id } = await f.success('createWork', {}, {});
+  // Stored sensor is 40×20; the upright translucent 20×40 image has the dab at (5.5,30.5).
+  const sensor = await sharp({ create: { width: 40, height: 20, channels: 4, background: '#6e512c80' } })
+    .withMetadata({ orientation: 6 })
+    .png()
+    .toBuffer();
+  const { item } = await upload(f, id, sensor);
+  const p = { id, item_id: item.id },
+    rect = { x: 0, y: 0.5, w: 0.5, h: 0.5 };
+  const dot = { mode: 'erase', size: 0.3, softness: 0, points: [5.5 / 20, 30.5 / 40] };
+  let rev = item.rev;
+  for (const disabled of [false, true]) {
+    const soft_mask = { disabled, strokes: [dot, dot] };
+    rev = (await f.success('patchItem', p, { rev, data_json: { soft_mask } })).rev;
+    const { version } = await f.success('cropItem', p, { rect });
+    const image = await pixels(await blob(f, id, version.blob_sha));
+    expect(image.info).toMatchObject({ width: 10, height: 20 });
+    expect(image.at(0, 0)).toEqual([110, 81, 44, 128]);
+    expect(image.at(5, 10)[3]).toBe(disabled ? 128 : 1);
+  }
+});
+
+test('rejects a crop if the mask changed while queued, without creating an item or file', async ({ f }) => {
+  const { id, item, p } = await maskedScene(f),
+    h = f.works.get(id);
+  const pending = h.pending;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const slot = psdJob(() => gate);
+  const crop = f.call('cropItem', p, { rect: { x: 0.1, y: 0.1, w: 0.7, h: 0.7 } });
+  const files = h.db.prepare('SELECT sha FROM files ORDER BY sha').all();
+  try {
+    await vi.waitFor(() => expect(h.pending).toBe(pending + 1));
+    await f.success('patchItem', p, { rev: item.rev, data_json: { soft_mask: { strokes } } });
+  } finally {
+    release();
+    await slot;
+  }
+  const r = await crop;
+  expect(r.statusCode, r.body).toBe(409);
+  expect(r.json().reason).toBe('裁切中的圖片已更新，請重試');
+  expect((await f.success('getWork', { id })).items).toHaveLength(2);
+  expect(h.db.prepare('SELECT sha FROM files ORDER BY sha').all()).toEqual(files);
+});
+
+test('a square source dab stretches to an ellipse on a 2:1 card in both flat and editable outputs', async ({ f }) => {
+  const { id } = await f.success('createWork', {}, {});
+  const { item: base } = await upload(f, id, await solid(200, 100, '#00000000'));
+  const { item: top } = await upload(f, id, await solid(100, 100, 'red'));
+  const dot = { mode: 'erase', size: 0.4, softness: 0, points: [0.5, 0.5] };
+  await f.success(
+    'patchItem',
+    { id, item_id: top.id },
+    { rev: top.rev, w: 200, h: 100, data_json: { soft_mask: { strokes: [dot] } } },
+  );
+  const item_ids = [base.id, top.id];
+  const image = await pixels((await f.call('exportCanvasStack', { id }, { item_ids })).rawPayload);
+  expect(image.at(130, 50)[3]).toBe(20); // inside radius 40 on x, outside a world-space circle of radius 20
+  expect(image.at(100, 77)[3]).toBe(255);
+  const packed = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' });
+  const native = readPsd(await blob(f, id, packed.version.blob_sha), { useImageData: true, skipThumbnail: true });
+  const layer = native.children![1];
+  expect(layer.mask!.imageData!.data[4 * (130 + 50 * 200)]).toBe(20);
+  expect(layer.imageData!.data[4 * (130 + 50 * 200) + 3]).toBe(255);
+});
+
 test('flattens erase + restore with feathered alpha; packs the same preview, an editable native mask and untouched RGBA', async ({
   f,
 }) => {
@@ -259,6 +344,15 @@ test('flattens erase + restore with feathered alpha; packs the same preview, an 
 test('rotates the mask after non-uniform scaling and retains the editable mask when disabled', async ({ f }) => {
   const { id, item, item_ids, p } = await maskedScene(f);
   const dot = { mode: 'erase', size: 0.4, softness: 0, points: [6.5 / 30, 2.5 / 10] };
+  // Compute the unrotated reference in the actual source frame. Filtering a 64×48 mask down to
+  // 30×10 changes its alpha even at the centre of this tiny dab.
+  const source = rasterizeSoftMask(readSoftMask({ strokes: [dot, dot] })!, 64, 48);
+  const reference = await sharp(source, { raw: { width: 64, height: 48, channels: 1 } })
+    .resize(30, 10, { fit: 'fill' })
+    .extractChannel(0)
+    .raw()
+    .toBuffer();
+  const centre = reference[2 * 30 + 6];
   let rev = item.rev;
   for (const disabled of [false, true]) {
     const soft_mask = { disabled, strokes: [dot, dot] };
@@ -275,14 +369,15 @@ test('rotates the mask after non-uniform scaling and retains the editable mask w
     ).rev;
     const exp = await f.call('exportCanvasStack', { id }, { item_ids });
     const preview = await pixels(exp.rawPayload);
-    expect(preview.at(15, 11)[3]).toBe(disabled ? 255 : 2);
+    expect(preview.at(15, 11)[3]).toBe(disabled ? 255 : centre);
     expect(preview.at(9, 11)[3]).toBe(255);
     const packed = await f.success('stackCanvasImages', { id }, { item_ids, mode: 'psd' });
     const native = readPsd(await blob(f, id, packed.version.blob_sha), { useImageData: true, skipThumbnail: true });
     const m = native.children![1].mask!;
     expect(m).toMatchObject({ left: 8, top: 5, bottom: 35, right: 18, disabled, imageData: { width: 10, height: 30 } });
-    expect(m.imageData!.data[(7 + 6 * 10) * 4]).toBe(2);
-    expect(native.imageData!.data[(15 + 11 * 64) * 4 + 3]).toBe(disabled ? 255 : 2);
+    for (let y = 0; y < 30; y++)
+      for (let x = 0; x < 10; x++) expect(m.imageData!.data[4 * (y * 10 + x)]).toBe(reference[(9 - x) * 30 + y]);
+    expect(native.imageData!.data[(15 + 11 * 64) * 4 + 3]).toBe(disabled ? 255 : centre);
   }
 });
 

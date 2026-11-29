@@ -1,8 +1,13 @@
-import type { Point } from '../geometry';
+import type { Point, Tile } from '../geometry';
 import type { Rect } from '../../comments/model';
 export const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 export const initialCrop: Rect = { x: 0.15, y: 0.15, w: 0.7, h: 0.7 };
 export const aspects = { 自由: 0, '1:1': 1, '3:4': 3 / 4, '16:9': 16 / 9 };
+export function cropSourceSize(t: Tile, image?: HTMLImageElement, psd = false) {
+  if (image?.naturalWidth && image.naturalHeight) return { width: image.naturalWidth, height: image.naturalHeight };
+  const v = t.current_version;
+  return psd && v?.width && v.height ? { width: v.width, height: v.height } : { width: t.w, height: t.h };
+}
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 export function fitAspect(r: Rect, k: number): Rect {
   if (!k) return r;

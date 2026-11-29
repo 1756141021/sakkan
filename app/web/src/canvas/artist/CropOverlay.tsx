@@ -3,11 +3,13 @@ import { Crop } from 'lucide-react';
 import { api } from '../../api/client';
 import { applyItems, run, select, toast, useSpace } from '../../api/workspace';
 import { useUiScale, clampEdge } from '../../ui/scale';
-import { imagePoint, naturalSize, screenPoint } from '../pen/geometry';
+import { imagePoint, screenPoint } from '../pen/geometry';
+import { imageUrl, useImage } from '../layerAssets';
+import { tileMedia } from '../media/session';
 import type { Tile, Point } from '../geometry';
 import { artworkPoint, useDisplayView } from './useCanvasInspect';
 import { finishTool, useArtistTools } from './useArtistTools';
-import { aspects, clamp, fitAspect, initialCrop, resizeCrop, type Corner } from './cropGeometry';
+import { aspects, clamp, cropSourceSize, fitAspect, initialCrop, resizeCrop, type Corner } from './cropGeometry';
 import type { Rect, Size } from '../../comments/model';
 
 export function CropOverlay({ t, work, size }: { t: Tile; work: string; size: Size }) {
@@ -20,9 +22,17 @@ export function CropOverlay({ t, work, size }: { t: Tile; work: string; size: Si
   const view = useSpace((s) => s.view),
     display = useDisplayView(view, size.width),
     ui = useUiScale(),
-    n = naturalSize(t);
+    version = t.current_version!,
+    // The PSD's metadata already describes its composite. Never decode a raw PSD as a browser image.
+    psd = tileMedia(t) === 'psd',
+    image = useImage(psd ? '' : imageUrl(work, version.blob_sha, 'original')),
+    n = cropSourceSize(t, image, psd);
   const k = (aspects[ratio] * n.height) / n.width,
     pos = screenPoint({ x: 0, y: 0 }, t, display);
+  // Re-fit if the oriented original finished decoding after a ratio preset was picked.
+  useLayoutEffect(() => {
+    if (k) set((r) => fitAspect(r, k));
+  }, [k]);
   const point = (e: PointerEvent) => imagePoint(artworkPoint(e), t, view);
   function begin(e: PointerEvent) {
     if (e.button !== 0 || !e.isPrimary || busy) return;
@@ -69,6 +79,7 @@ export function CropOverlay({ t, work, size }: { t: Tile; work: string; size: Si
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && !e.isComposing && !e.repeat && !document.querySelector('dialog:modal')) {
+        if (bar.current?.contains(document.activeElement)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         save();
@@ -138,14 +149,7 @@ export function CropOverlay({ t, work, size }: { t: Tile; work: string; size: Si
         </output>
         <div className="artist-segments">
           {(Object.keys(aspects) as (keyof typeof aspects)[]).map((a) => (
-            <button
-              key={a}
-              aria-pressed={a === ratio}
-              onClick={() => {
-                choose(a);
-                set((r) => fitAspect(r, (aspects[a] * n.height) / n.width));
-              }}
-            >
+            <button key={a} aria-pressed={a === ratio} onClick={() => choose(a)}>
               {a}
             </button>
           ))}

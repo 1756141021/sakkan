@@ -197,6 +197,8 @@ test('chained handoffs preserve the approved goal and bounded, optional context 
   expect(editedBrief).toContain('## 原始目標\n做一張風景照\n');
   expect(editedBrief).toContain('先改構圖');
   expect(editedBrief).not.toContain('超長尾端');
+  const titled = await transfer(sourceId, '# 交接摘要\n請把背景改成夜景');
+  expect((await preview(titled.session.id)).summary).toContain('## 原始目標\n請把背景改成夜景\n');
 });
 
 test('a bound note lists the underlying captured file once without inventing an item ID for a shared image', async ({
@@ -232,6 +234,33 @@ test('a bound note lists the underlying captured file once without inventing an 
   expect(
     (await f.success('handoffSummary', { id, session_id: session.id }, { include_assets: false })).summary,
   ).not.toContain(path);
+});
+
+test('an unbound multi-image capture uses one file slot for a shared blob and retains unambiguous item IDs', async ({
+  f,
+}) => {
+  const { id, session, body } = await scene(f);
+  const image = await uploadImage(f, id, 'original.png'),
+    copy = await uploadImage(f, id, 'copy.png');
+  const distinct = await uploadImage(f, id, 'other.png', '#1da789');
+  const images = [image, distinct].map(({ item, version }) => ({ item_id: item.id, version_id: version.id }));
+  const selected = {
+    kind: 'area',
+    images,
+    screenshot: await screenshot(),
+    world_rect_json: { x: 0, y: 0, w: 1000, h: 1000 },
+    context: { capture: images.map((ref) => ({ ...ref, x: 0, y: 0, w: 20, h: 20, rotation: 0 })) },
+  };
+  const { selections } = await f.success('createMessage', { id }, { ...body, selections: [selected, selected] });
+  expect(selections[0].item_id).toBeNull();
+  const { summary, stats } = await f.success('handoffSummary', { id, session_id: session.id });
+  expect(stats.assets).toBe(2);
+  expect(summary).toContain(distinct.item.id);
+  expect(summary).not.toContain(image.item.id);
+  expect(summary).not.toContain(copy.item.id);
+  const path = selections[0].image_refs_json[0];
+  expect(summary).toContain(`來自選區 · 原檔：${path}`);
+  expect(summary.split(path)).toHaveLength(2);
 });
 
 test('bounds lengthy histories, prioritizing selected items and listing at most twelve assets and eight notes', async ({

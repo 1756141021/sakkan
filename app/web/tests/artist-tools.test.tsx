@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright-core';
 import { build } from 'vite';
 import { beforeAll, afterAll, beforeEach, afterEach, expect, it } from 'vitest';
-import { rest } from '@sakkan/shared';
+import { bounds, rest } from '@sakkan/shared';
 import { createServer } from '../../server/src/http/app';
 import { newKeys } from '../../server/src/http/security';
 import { environment } from '../../server/src/works/environment';
@@ -38,9 +38,9 @@ async function shot(name: string) {
   });
   await page.screenshot({ path: join(evidence, name + '.png') });
 }
-async function upload(name: string, png: Buffer, x: number, y: number) {
+async function upload(name: string, png: Buffer, x: number, y: number, mimeType = 'image/png') {
   const res = await page.request.post(work + '/upload', {
-    multipart: { kind: 'file', bytes: { name, mimeType: 'image/png', buffer: png }, x: String(x), y: String(y) },
+    multipart: { kind: 'file', bytes: { name, mimeType, buffer: png }, x: String(x), y: String(y) },
   });
   expect(res.status(), await res.text()).toBe(200);
   return rest.upload.response.parse(await res.json());
@@ -182,6 +182,22 @@ it('inspects without changing artwork, and maps reflected clicks, drags, handles
   await btn('水平鏡像翻轉').click();
   const bar = page.getByRole('status', { name: '構圖檢查狀態' });
   await bar.waitFor();
+  expect(
+    await page
+      .locator('.dot-grid.active')
+      .locator('..')
+      .evaluate((el) => getComputedStyle(el).transform),
+  ).toBe('matrix(-1, 0, 0, 1, 0, 0)');
+  expect(
+    await page.evaluate(
+      (id) =>
+        (window as Win).Konva.stages[0]
+          .findOne('#' + id)!
+          .findOne('.caption')!
+          .scaleX(),
+      b.id,
+    ),
+  ).toBe(-1);
   expect(await page.locator('.artist-artwork').evaluate((el) => getComputedStyle(el).filter)).toBe('grayscale(1)');
   const w = 1280,
     px = w - (b.x + b.w / 2),
@@ -259,6 +275,126 @@ it('soft-erases a layer live, persists after reload, restores, undoes one stroke
   await expect.poll(() => alpha(cx, cy)).toBeLessThan(12);
 }, 60_000);
 
+it('renders the valid source-space mask on a stretched image despite a malformed neighboring stroke', async () => {
+  const bytes = await sharp({ create: { width: 100, height: 100, channels: 4, background: '#ffbb88' } })
+    .png()
+    .toBuffer();
+  const { item } = await upload('拉伸遮罩.png', bytes, 280, 200);
+  await ready(item.id);
+  const good = { mode: 'erase', size: 0.4, softness: 0, points: [0.5, 0.5] };
+  const changed = await page.request.patch(`${work}/items/${item.id}`, {
+    data: {
+      rev: item.rev,
+      w: 200,
+      h: 100,
+      data_json: { ...item.data_json, soft_mask: { strokes: [{ ...good, points: [1.1, 0.2] }, good] } },
+    },
+  });
+  expect(changed.status(), await changed.text()).toBe(200);
+  // A circular source radius of 20 becomes 40 horizontal × 20 vertical world pixels.
+  await expect.poll(() => alpha(410, 250), { timeout: 10_000 }).toBe(20);
+  expect(await alpha(380, 278)).toBe(255);
+}, 45_000);
+
+it('keeps consecutive gestures visible while saving; splits an excursion instead of erasing along the edge', async () => {
+  const { item } = await upload('遮罩測試.png', art, 220, 210);
+  await ready(item.id);
+  await clickTile(item.id, 345, 280);
+  await btn('軟邊遮罩').click();
+  const revisions: number[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((ok) => {
+    release = ok;
+  });
+  await page.route(`**/items/${item.id}`, async (route) => {
+    if (route.request().method() === 'PATCH') {
+      revisions.push(route.request().postDataJSON().rev);
+      if (revisions.length === 1) await gate;
+    }
+    await route.continue();
+  });
+  try {
+    await drag(300, 270, 50, 0);
+    await expect.poll(() => revisions.length).toBe(1);
+    await page.mouse.move(310, 330);
+    await page.mouse.down();
+    await page.mouse.move(170, 330, { steps: 10 });
+    await page.mouse.move(170, 425, { steps: 10 });
+    await page.mouse.move(300, 425, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => alpha(324, 270)).toBeLessThan(12);
+    await expect.poll(() => alpha(260, 425)).toBeLessThan(12);
+    expect(await alpha(221, 378)).toBe(255);
+    expect(revisions).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect
+    .poll(
+      async () => ((await tile(item.id)).data_json.soft_mask as { strokes: unknown[] } | undefined)?.strokes.length,
+      { timeout: 10_000 },
+    )
+    .toBe(3);
+  expect(revisions).toEqual([item.rev, item.rev + 1]);
+  await expect.poll(() => alpha(221, 378)).toBe(255);
+}, 60_000);
+
+it('blocks cropping animated WebP but accepts an animated GIF first frame', async () => {
+  const width = 96,
+    height = 80;
+  const colors = Buffer.concat([Buffer.alloc(width * height * 3, 0x33), Buffer.alloc(width * height * 3, 0xee)]);
+  const frames = () => sharp(colors, { raw: { width, height: height * 2, channels: 3, pageHeight: height } });
+  const webp = await upload(
+    '動畫.webp',
+    await frames()
+      .webp({ delay: [100, 100] })
+      .toBuffer(),
+    240,
+    200,
+    'image/webp',
+  );
+  const gif = await upload(
+    '動畫.gif',
+    await frames()
+      .gif({ delay: [100, 100] })
+      .toBuffer(),
+    600,
+    200,
+    'image/gif',
+  );
+  await ready(webp.item.id);
+  await clickTile(webp.item.id, 280, 240);
+  expect(await btn('裁切').isDisabled()).toBe(true);
+  await ready(gif.item.id);
+  await clickTile(gif.item.id, 650, 240);
+  expect(await btn('裁切').isEnabled()).toBe(true);
+}, 45_000);
+
+it('uses the oriented JPEG dimensions for a square crop and lets Enter activate its focused HUD control', async () => {
+  const jpeg = await sharp(art).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const { item } = await upload('直幅.jpg', jpeg, 200, 210, 'image/jpeg');
+  await ready(item.id);
+  await clickTile(item.id, 270, 290);
+  await btn('裁切').click();
+  const hud = page.getByRole('toolbar', { name: '裁切工具列' }),
+    ratio = hud.getByRole('button', { name: '1:1' });
+  await ratio.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => hud.locator('output').textContent()).toBe('168 × 168 px');
+  await hud.getByRole('button', { name: '取消' }).focus();
+  await page.keyboard.press('Enter');
+  await hud.waitFor({ state: 'detached' });
+  expect((await scene()).items).toHaveLength(1);
+  await btn('裁切').click();
+  await ratio.click();
+  await expect.poll(() => hud.locator('output').textContent()).toBe('168 × 168 px');
+  const [cropped] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/crop')),
+    btn('剪成新圖卡').click(),
+  ]);
+  expect(rest.cropItem.response.parse(await cropped.json()).version).toMatchObject({ width: 168, height: 168 });
+}, 60_000);
+
 it('cuts a moved square selection into a new PNG with the exact source pixels, then undoes the card', async () => {
   const { item: b } = await upload('溪谷色稿.png', art, 220, 190);
   await ready(b.id);
@@ -300,10 +436,29 @@ it('cuts a moved square selection into a new PNG with the exact source pixels, t
 }, 60_000);
 
 it('samples the exact displayed Hex at fractional DPR, copies it and uploads a selectable, undoable palette', async () => {
-  const { item } = await upload('山霧參考.png', art, 220, 180);
+  const withHole = await sharp(art)
+    .ensureAlpha()
+    .composite([
+      {
+        input: await sharp({ create: { width: 24, height: 24, channels: 4, background: '#ffffff' } })
+          .png()
+          .toBuffer(),
+        left: 0,
+        top: 0,
+        blend: 'dest-out',
+      },
+    ])
+    .png()
+    .toBuffer();
+  const { item } = await upload('山霧參考.png', withHole, 220, 180);
   await ready(item.id);
+  await clickTile(item.id, 345, 285);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await btn('吸色滴管').click();
+  await page.mouse.move(223, 183);
+  await expect.poll(() => page.locator('.eye-preview span').textContent()).toBe('透明區域');
+  await page.mouse.click(223, 183);
+  expect(await page.locator('.swatch-row').count()).toBe(0);
   const rgb = await pixel(258, 212),
     hex =
       '#' +
@@ -326,6 +481,11 @@ it('samples the exact displayed Hex at fractional DPR, copies it and uploads a s
     tray.getByRole('button', { name: '貼成畫布色票卡' }).click(),
   ]);
   const card = rest.upload.response.parse(await r.json());
+  expect(card.version.width).toBe(520);
+  expect(card.item.w).toBe(260);
+  const b = bounds(item),
+    p = bounds(card.item);
+  expect(p.x >= b.x + b.w || p.x + p.w <= b.x || p.y >= b.y + b.h || p.y + p.h <= b.y).toBe(true);
   await ready(card.item.id);
   await selected(card.item.id);
   const png = await (await page.request.get(work + '/blobs/' + card.version.blob_sha)).body(),
@@ -334,6 +494,38 @@ it('samples the exact displayed Hex at fractional DPR, copies it and uploads a s
   await shot('4-eyedropper-palette');
   await page.keyboard.press(`${mod}+z`);
   await expect.poll(async () => (await scene()).items.length).toBe(1);
+}, 60_000);
+
+it('pans toward a reflected DOM bubble when jumping from the thread list', async () => {
+  // This server has no agent adapters; opening the thread mounts the model and command pickers.
+  await page.route('**/agents/*/models', (route) => route.fulfill({ json: { models: [] } }));
+  await page.route('**/agents/*/commands*', (route) => route.fulfill({ json: { commands: [] } }));
+  const agent = await page.request.post(work + '/agents', { data: { kind: 'pi', name: '跳轉測試' } });
+  expect(agent.status(), await agent.text()).toBe(200);
+  const session = await page.request.post(`${work}/agents/${(await agent.json()).id}/sessions`);
+  expect(session.status(), await session.text()).toBe(200);
+  const message = await page.request.post(work + '/messages', {
+    data: {
+      session_id: (await session.json()).id,
+      client_key: '01J00000000000000000000001',
+      text: '遠方的氣泡',
+      selections: [],
+      anchor_x: 1700,
+      anchor_y: 320,
+    },
+  });
+  expect(message.status(), await message.text()).toBe(200);
+  const bubble = page.locator('[data-thread]').first(),
+    center = () =>
+      bubble.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return b.x + b.width / 2;
+      });
+  await btn('水平鏡像翻轉').click();
+  await expect.poll(center).toBeLessThan(0);
+  await page.mouse.dblclick(430, 410);
+  await page.getByRole('menuitem', { name: /遠方的氣泡/ }).click();
+  await expect.poll(center, { timeout: 10_000 }).toBeCloseTo(640, 0);
 }, 60_000);
 
 it('searches a distant item by title, flies to its center and selects it', async () => {

@@ -1,3 +1,4 @@
+import { bounds } from '@sakkan/shared';
 import { uploadFile } from '../../api/client';
 import { applyItems, select, toast, useSpace } from '../../api/workspace';
 import { world, type Point } from '../geometry';
@@ -5,7 +6,7 @@ import { reflect } from './useCanvasInspect';
 export const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 export async function pastePalette(work: string, colors: string[], at: Point) {
   if (!colors.length) return;
-  const w = 240,
+  const w = 260,
     h = 56 + colors.length * 36,
     c = document.createElement('canvas');
   c.width = w * 2;
@@ -47,8 +48,16 @@ export async function pastePalette(work: string, colors: string[], at: Point) {
   );
   const scene = useSpace.getState();
   if (scene.scene?.work.id !== work) return;
-  const origin = world(reflect(at), scene.view),
-    { item } = await uploadFile(work, new File([blob], '畫布色票.png', { type: 'image/png' }), false, origin);
+  const origin = world(reflect(at), scene.view);
+  // Sweep in x at a fixed y. Moving past one rotated AABB can never re-enter an earlier one.
+  for (const b of scene.scene.items.map(bounds).sort((a, b) => a.x - b.x)) {
+    if (b.x < origin.x + w && origin.x < b.x + b.w && b.y < origin.y + h && origin.y < b.y + b.h)
+      origin.x = b.x + b.w + 24;
+  }
+  const { item } = await uploadFile(work, new File([blob], '畫布色票.png', { type: 'image/png' }), false, {
+    ...origin,
+    w,
+  });
   if (useSpace.getState().scene?.work.id === work) {
     applyItems([item]);
     select(item.id);

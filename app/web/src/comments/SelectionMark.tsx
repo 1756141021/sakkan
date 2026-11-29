@@ -55,10 +55,21 @@ export function SelectionMark({
   }, [tile]);
   const position = live ?? archived ?? last.current;
   const norm = selection.norm_rect_json;
-  let rect = selection.world_rect_json,
-    rotation: number | undefined;
-  if (position && selection.kind === 'area' && selection.context_json?.area_corners) {
-    const points = selection.context_json.area_corners.map((p) => screen(itemToWorld(position, p), view));
+  const element = selection.kind === 'element' && !selection.context_json?.stroke && tile?.kind !== 'stroke';
+  const rect = element ? { x: 0, y: 0, w: 1, h: 1 } : norm;
+  const areaCorners = selection.kind === 'area' ? selection.context_json?.area_corners : undefined;
+  const corners =
+    areaCorners ||
+    (view.mirrorWidth !== undefined &&
+      (element || selection.kind === 'area') &&
+      rect && [
+        { u: rect.x, v: rect.y },
+        { u: rect.x + rect.w, v: rect.y },
+        { u: rect.x + rect.w, v: rect.y + rect.h },
+        { u: rect.x, v: rect.y + rect.h },
+      ]);
+  if (position && corners) {
+    const points = corners.map((p) => screen(itemToWorld(position, p), view));
     const origin = points[0];
     return (
       <div
@@ -78,16 +89,18 @@ export function SelectionMark({
       </div>
     );
   }
-  if (position && selection.kind === 'element' && !selection.context_json?.stroke && tile?.kind !== 'stroke') {
-    rect = { x: position.x, y: position.y, w: position.w, h: position.h };
+  let worldRect = selection.world_rect_json,
+    rotation: number | undefined;
+  if (position && element) {
+    worldRect = { x: position.x, y: position.y, w: position.w, h: position.h };
     rotation = position.rotation;
   } else if (position && norm && selection.kind === 'area') {
-    rect = {
+    worldRect = {
       ...itemToWorld(position, { u: norm.x, v: norm.y }),
       w: norm.w * position.w,
       h: norm.h * position.h,
     };
     rotation = position.rotation;
   }
-  return <MarkBox n={n} r={rect} view={view} mode="history-mark" rotation={rotation} />;
+  return <MarkBox n={n} r={worldRect} view={view} mode="history-mark" rotation={rotation} />;
 }

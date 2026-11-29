@@ -27,7 +27,7 @@ import { authorize } from '../db/permissions.js';
 import { requireAvailable } from '../db/protection.js';
 import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails } from '../blobs/store.js';
 import { canvasImagePixels, canvasImageSource, sameImageContent } from '../blobs/canvas-image.js';
-import { maskBudget, rasterizeSoftMask, readSoftMask } from '../blobs/soft-mask.js';
+import { maskBudget, tileSoftMask, readSoftMask, type SoftMask } from '../blobs/soft-mask.js';
 import { boundsOf, composePng, psdAssetPath, psdJob } from '../blobs/psd-composite.js';
 import { capabilities, psdForVersion } from '../blobs/psd-parse.js';
 
@@ -54,7 +54,7 @@ function applyOverrides(rows: Source[], overrides: Export['overrides']) {
     const { hidden, group_hidden, group_blend_mode, group_opacity, ...style } = o;
     if (hidden !== undefined) item.hidden = hidden;
     Object.assign(item.data_json, style);
-    const g = groupOf(item);
+    const g = groupOf(item.data_json.layer_group);
     if (g)
       groups.set(g.id, {
         ...groups.get(g.id),
@@ -64,7 +64,7 @@ function applyOverrides(rows: Source[], overrides: Export['overrides']) {
       });
   }
   for (const { item } of rows) {
-    const g = groupOf(item);
+    const g = groupOf(item.data_json.layer_group);
     if (g && record(item.data_json.layer_group)) Object.assign(item.data_json.layer_group, groups.get(g.id));
   }
 }
@@ -111,6 +111,8 @@ const imageData = (data: Buffer, width: number, height: number): PixelData => ({
 });
 type MaskBudget = ReturnType<typeof maskBudget>;
 async function attachMask(
+  mask: SoftMask,
+  natural: { width: number; height: number },
   item: Item,
   dir: string,
   node: PsdLayerNode,
@@ -119,9 +121,7 @@ async function attachMask(
   height: number,
   budget: MaskBudget,
 ) {
-  const mask = readSoftMask(item.data_json.soft_mask);
-  if (!mask || (mask.disabled && !layer)) return;
-  const raster = rasterizeSoftMask(mask, width, height, budget),
+  const raster = await tileSoftMask(mask, natural, width, height, budget),
     rotation = item.rotation % 360;
   // Rotating a raw single band in Sharp can produce RGB. Explicitly request one band again.
   const data = rotation
@@ -170,7 +170,10 @@ async function transform(
   const { item, box } = source;
   // libvips may rotate before resizing in one pipeline. Materialize the EXIF-oriented,
   // stretched layer first; its world rotation must always be the final operation.
-  const scaled = await sharp(await canvasImagePixels(h, source), { limitInputPixels: imagePixelLimit })
+  const input = sharp(await canvasImagePixels(h, source), { limitInputPixels: imagePixelLimit });
+  const mask = readSoftMask(item.data_json.soft_mask);
+  const natural = mask && (!mask.disabled || pack) ? (await input.metadata()).autoOrient : undefined;
+  const scaled = await input
     .autoOrient()
     .resize(size.px(item.w), size.px(item.h), { fit: 'fill' })
     .toColourspace('srgb')
@@ -216,12 +219,12 @@ async function transform(
         imageData: imageData(transformed.data, width, height),
       }
     : undefined;
-  await attachMask(item, dir, node, layer, scaled.info.width, scaled.info.height, budget);
+  if (mask && natural)
+    await attachMask(mask, natural, item, dir, node, layer, scaled.info.width, scaled.info.height, budget);
   return { node, layer };
 }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-function groupOf(item: Item) {
-  const g = item.data_json.layer_group;
+function groupOf(g: unknown) {
   if (!record(g) || typeof g.id !== 'string' || !g.id) return;
   const mode = String(g.blend_mode).replaceAll('-', ' ');
   return {
@@ -239,7 +242,7 @@ async function buildTree(h: WorkHandle, dir: string, rows: Source[], size: Retur
   const budget = maskBudget();
   let run: { id: string; node: PsdLayerNode; folder: Layer } | undefined;
   for (const source of rows) {
-    const g = groupOf(source.item);
+    const g = groupOf(source.item.data_json.layer_group);
     if (run?.id !== g?.id) run = undefined;
     if (g && !run) {
       const node: PsdLayerNode = {
@@ -406,6 +409,75 @@ async function render(h: WorkHandle, body: Export, pack: boolean, replace = fals
     }
   }, signal);
 }
+type Box = ReturnType<typeof bounds>;
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function liveStack(h: WorkHandle) {
+  return h.db
+    .prepare(
+      `WITH RECURSIVE hidden_groups(id) AS (
+    SELECT id FROM items WHERE kind='group' AND hidden=1 AND archived_at IS NULL UNION
+    SELECT i.id FROM items i JOIN hidden_groups p ON p.id=i.parent_id WHERE i.kind='group' AND i.archived_at IS NULL
+  ) SELECT id,z,x,y,w,h,rotation,hidden OR parent_id IN hidden_groups hidden,
+    data_json->>'opacity' opacity,data_json->'layer_group' folder,data_json->'clipping' clip
+    FROM items WHERE kind='image' AND archived_at IS NULL AND w>0 AND h>0 ORDER BY z,id`,
+    )
+    .all()
+    .map((r) => {
+      const g = groupOf(r.folder && JSON.parse(String(r.folder)));
+      return {
+        id: String(r.id),
+        z: String(r.z),
+        box: bounds(r as Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>),
+        folder: g?.id,
+        clip: r.clip === 'true',
+        shown: !r.hidden && !(typeof r.opacity === 'number' && r.opacity <= 0) && (!g || (g.visible && g.opacity > 0)),
+      };
+    });
+}
+// Clip bases belong to a contiguous folder run within one connected overlap stack. A distant card
+// cannot become a clip's base just because its z lies between the clip and the real base.
+function visibleClips(tiles: ReturnType<typeof liveStack>) {
+  const roots = tiles.map((_, i) => i);
+  function root(i: number) {
+    while (i !== roots[i]) i = roots[i] = roots[roots[i]];
+    return i;
+  }
+  let active: number[] = [];
+  for (const i of [...roots].sort((a, b) => tiles[a].box.x - tiles[b].box.x)) {
+    const b = tiles[i].box;
+    active = active.filter((j) => tiles[j].box.x + tiles[j].box.w > b.x);
+    for (const j of active) if (overlaps(b, tiles[j].box)) roots[root(j)] = root(i);
+    active.push(i);
+  }
+  const shown = new Set<string>(),
+    bases = new Map<number, (typeof tiles)[number]>();
+  tiles.forEach((t, i) => {
+    const k = root(i),
+      base = bases.get(k);
+    if (!t.clip) bases.set(k, t);
+    else if (base?.folder !== t.folder) bases.delete(k);
+    else if (base?.shown && t.shown && overlaps(t.box, base.box)) shown.add(t.id);
+  });
+  return shown;
+}
+function checkIntervening(h: WorkHandle, rows: Source[], rect: Box) {
+  const selected = new Set(rows.map((r) => r.item.id));
+  const tiles = liveStack(h),
+    low = rows[0].item.z,
+    high = rows.at(-1)!.item.z;
+  const between = tiles.filter(
+    (t) =>
+      t.shown &&
+      t.z > low &&
+      t.z < high &&
+      !selected.has(t.id) &&
+      overlaps(t.box, rect) &&
+      rows.some((r) => overlaps(t.box, r.box)),
+  );
+  if (!between.length) return;
+  const shown = between.every((t) => t.clip) ? visibleClips(tiles) : undefined;
+  if (!shown || between.some((t) => shown.has(t.id))) fail(400, '所選圖層之間夾有其他可見圖層，請改為另存或一併選取');
+}
 function archiveSource(s: Step, item: Item, stamp: string) {
   // Include attached annotations, and record every row in the same history step.
   const descendants = s.h.db
@@ -446,6 +518,7 @@ export async function stackCanvasImages(
         )
       )
         fail(409, '組合中的圖層已更新，請重試');
+      if (body.replace) checkIntervening(h, current, size.rect);
       const { file, meta } = publish(),
         rect = size.rect,
         title = body.title ?? `${titleOf(base)} · ${pack ? 'PSD 圖層' : '合併圖層'}`;

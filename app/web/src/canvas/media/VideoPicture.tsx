@@ -16,7 +16,7 @@ const storedDuration = (t: PictureProps['t']) => {
   return meta && 'duration_sec' in meta ? meta.duration_sec : null;
 };
 
-function VideoPicture({ id, t, session, quality, scale, visible }: PictureProps) {
+function VideoPicture({ id, t, session, quality, scale, visible, sampling }: PictureProps) {
   const key = mediaKey(t),
     url = original(id, t);
   const duration = storedDuration(t);
@@ -47,7 +47,7 @@ function VideoPicture({ id, t, session, quality, scale, visible }: PictureProps)
   return (
     <>
       <Picture ref={picture} t={t} image={cached?.image ?? lastPoster.current} />
-      {!playing && t.w * scale >= 120 && (
+      {!sampling && !playing && t.w * scale >= 120 && (
         <>
           <Group x={t.w / 2} y={t.h / 2} scaleX={1 / scale} scaleY={1 / scale}>
             <Circle name="media-play" radius={22} fill={token('glass')} stroke={token('line')} strokeWidth={1} />

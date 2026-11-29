@@ -43,7 +43,16 @@ export function DotGrid({ view, setting }: { view: View; setting: Background }) 
   const [layers, setLayers] = useState([level]);
   if (!layers.includes(level)) setLayers([...layers, level]);
   return (
-    <div aria-hidden="true" style={{ position: 'absolute', inset: 0, overflow: 'clip', pointerEvents: 'none' }}>
+    <div
+      aria-hidden="true"
+      style={{
+        position: 'absolute',
+        inset: 0,
+        overflow: 'clip',
+        pointerEvents: 'none',
+        transform: view.mirrorWidth === undefined ? undefined : 'scaleX(-1)',
+      }}
+    >
       {layers.map((layer) => {
         const gap = gridSpacing(view.scale, layer);
         // A common period works for all layers of each pattern (including paper's 5/22 and 7/22 repeats).

@@ -13,6 +13,7 @@ import {
   type Actor,
   PSD_SPECIAL_8_MODES,
   type FileRecord,
+  type Item,
   type PsdLayerNode,
   type PsdManifest,
   type PsdViewState,
@@ -45,12 +46,11 @@ import {
 import { register } from './register.js';
 import { stackCanvasImages, exportCanvasStack } from './psd-stack.js';
 
-function document(h: WorkHandle, id: string, version?: string) {
-  const item = liveItem(h, id),
-    row =
-      h.db
-        .prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?')
-        .get(version ?? item.current_version_id, id) ?? fail(404, '目前版本沒有 PSD 圖層');
+function document(h: WorkHandle, item: Item, version?: string) {
+  const row =
+    h.db
+      .prepare('SELECT * FROM psd_documents WHERE version_id=? AND item_id=?')
+      .get(version ?? item.current_version_id, item.id) ?? fail(404, '目前版本沒有 PSD 圖層');
   const version_id = String(row.version_id),
     json = String(row.manifest_json),
     initial = String(row.initial_manifest_json),
@@ -479,7 +479,7 @@ async function materialize(
   }
 }
 export function readPsdDocument(h: WorkHandle, itemId: string, versionId?: string) {
-  return document(h, itemId, versionId).result;
+  return document(h, liveItem(h, itemId), versionId).result;
 }
 export function psdSummary({ version_id, manifest: m, state: s, manifest_modified }: Doc['result']) {
   return {
@@ -496,11 +496,11 @@ export function psdSummary({ version_id, manifest: m, state: s, manifest_modifie
 }
 type Expected = { expected_version_id?: string; expected_updated_at?: string };
 const stale = () => fail(409, 'PSD 已更新，請重新讀取後再試');
-function editable(h: WorkHandle, id: string, actor: Actor, expected?: Expected, action: 'edit' | 'place' = 'edit') {
-  authorize(h, actor, action);
+type PsdAction = 'edit' | 'place' | 'read';
+function checkedItem(h: WorkHandle, id: string, actor: Actor, action: PsdAction, expected?: Expected) {
+  if (action !== 'read') authorize(h, actor, action);
   const item = liveItem(h, id);
   if (expected?.expected_version_id !== undefined && expected.expected_version_id !== item.current_version_id) stale();
-  requireAvailable(h, actor, item);
   if (
     expected?.expected_updated_at !== undefined &&
     !h.db
@@ -508,22 +508,17 @@ function editable(h: WorkHandle, id: string, actor: Actor, expected?: Expected, 
       .get(item.current_version_id, expected.expected_updated_at)
   )
     stale();
-  return document(h, id);
-}
-function current(d: Doc, actor: Actor, action: 'place' | 'edit') {
-  const {
-    h,
-    result: { version_id, updated_at },
-  } = d;
-  authorize(h, actor, action);
-  const item = liveItem(h, d.item.id);
-  if (
-    item.current_version_id !== version_id ||
-    !h.db.prepare('SELECT 1 FROM psd_documents WHERE version_id=? AND updated_at=?').get(version_id, updated_at)
-  )
-    stale();
-  requireAvailable(h, actor, item);
+  if (action !== 'read') requireAvailable(h, actor, item);
   return item;
+}
+function editable(h: WorkHandle, id: string, actor: Actor, expected?: Expected) {
+  return document(h, checkedItem(h, id, actor, 'edit', expected));
+}
+function current(d: Doc, actor: Actor, action: PsdAction) {
+  return checkedItem(d.h, d.item.id, actor, action, {
+    expected_version_id: d.result.version_id,
+    expected_updated_at: d.result.updated_at,
+  });
 }
 type StatePatch = Partial<PsdViewState>;
 export function updatePsdState(
@@ -552,12 +547,12 @@ function renderDocument<T>(
   h: WorkHandle,
   id: string,
   actor: Actor,
-  action: 'edit' | 'place',
+  action: PsdAction,
   expected: Expected | undefined,
   signal: AbortSignal | undefined,
   run: (d: Doc) => Promise<T>,
 ) {
-  const d = editable(h, id, actor, expected, action);
+  const d = document(h, checkedItem(h, id, actor, action, expected));
   return renderJob(
     h,
     () => {
@@ -628,9 +623,8 @@ export function psdRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnai
   });
   register(app, 'exportPsdPng', ({ params: p, body }, reply) => {
     const h = works.get(p.id);
-    return renderJob(h, async () => {
-      const d = document(h, p.item_id),
-        m = d.result.manifest,
+    return renderDocument(h, p.item_id, 'user', 'read', body, undefined, async (d) => {
+      const m = d.result.manifest,
         state = checkedState(m, body?.state ?? d.result.state);
       const png = await composePng(d.dir, m, body?.comp_id ? compState(state, body.comp_id) : state);
       reply

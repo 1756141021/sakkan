@@ -21,19 +21,9 @@ function Raster({ id, t, quality, scale }: PictureProps) {
   return <Picture t={t} image={preview} globalCompositeOperation={compositeOp(t)} />;
 }
 const cards = new WeakMap<HTMLImageElement, Map<string, ReturnType<typeof renderCard>>>();
-function renderCard(
-  t: Tile,
-  image: HTMLImageElement,
-  pixelRatio: number,
-  caption: ReturnType<typeof tileCaption>,
-  backdrop: Konva.RectConfig,
-) {
+function renderCard(t: Tile, image: HTMLImageElement, pixelRatio: number, backdrop: Konva.RectConfig) {
   const group = new Konva.Group();
-  group.add(
-    new Konva.Rect(backdrop),
-    new Konva.Image({ image, width: t.w, height: t.h, cornerRadius: 10 }),
-    new Konva.Text(caption),
-  );
+  group.add(new Konva.Rect(backdrop), new Konva.Image({ image, width: t.w, height: t.h, cornerRadius: 10 }));
   const box = group.getClientRect();
   const x = Math.floor(box.x);
   const y = Math.floor(box.y);
@@ -57,6 +47,7 @@ export function RasterCard({
   soft,
   placeholder,
   shadow,
+  flipCaption,
 }: {
   id: string;
   t: Tile;
@@ -66,10 +57,11 @@ export function RasterCard({
   soft: string;
   placeholder: string;
   shadow: string;
+  flipCaption?: boolean;
 }) {
   const image = useImage(rasterUrl({ id, t, quality }));
   const backdrop = tileBackdrop(t, placeholder, shadow);
-  const caption = tileCaption(t, font, soft);
+  const caption = tileCaption(t, font, soft, flipCaption);
   if (!image)
     return (
       <>
@@ -78,16 +70,21 @@ export function RasterCard({
       </>
     );
   const pixelRatio = scale * devicePixelRatio;
-  const key = JSON.stringify([t.w, t.h, caption.text, font, soft, placeholder, shadow, pixelRatio]);
+  const key = JSON.stringify([t.w, t.h, placeholder, shadow, pixelRatio]);
   let sizes = cards.get(image);
   if (!sizes) cards.set(image, (sizes = new Map()));
   let card = sizes.get(key);
   if (!card) {
-    card = renderCard(t, image, pixelRatio, caption, backdrop);
+    card = renderCard(t, image, pixelRatio, backdrop);
     sizes.set(key, card);
     if (sizes.size > 32) sizes.delete(sizes.keys().next().value!);
   }
-  return <KImage {...card} listening={false} />;
+  return (
+    <>
+      <KImage {...card} listening={false} />
+      <Text {...caption} />
+    </>
+  );
 }
 
 export function tileBackdrop(t: Tile, fill: string, shadowColor: string, noteColor?: string): Konva.RectConfig {

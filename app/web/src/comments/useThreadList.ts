@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ThreadSummary } from '@sakkan/shared';
 import { run, select, useSpace } from '../api/workspace';
+import { reflect } from '../canvas/artist/useCanvasInspect';
 import type { Point } from '../canvas/geometry';
 import { usePanTo } from '../canvas/usePanTo';
 import { revealThread } from './collapse';
@@ -24,7 +25,8 @@ export function useThreadList() {
       const bubble = await revealThread(t);
       if (!bubble || !current()) return;
       const r = bubble.getBoundingClientRect();
-      pan({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, () => {
+      // Bubbles are positioned in mirrored client coordinates when Flip X is active.
+      pan(reflect({ x: r.x + r.width / 2, y: r.y + r.height / 2 }), () => {
         if (!current()) return;
         select(null);
         viewThread(t.id);

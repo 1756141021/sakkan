@@ -454,7 +454,7 @@ async function mutate(key: Endpoint, input: unknown, id: string, t: Item | undef
       }
       v.width = width;
       v.height = height;
-      n.w = markdown ? width : Math.min(320, width);
+      n.w = (body.kind === 'file' ? body.w : undefined) ?? (markdown ? width : Math.min(320, width));
       n.h = (n.w * height) / width;
       n.current_version_id = v.id;
       n.data_json.name = body.kind === 'file' ? body.name : markdown ? '貼上 Markdown' : '貼上圖片';

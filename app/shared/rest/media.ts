@@ -15,6 +15,7 @@ const file = z.strictObject({
   mime: label,
   x: itemSchema.shape.x.optional(),
   y: itemSchema.shape.y.optional(),
+  w: itemSchema.shape.w.optional(),
   name: label,
   source_version_id: id.optional(),
   at_sec: z.number().nonnegative().optional(),

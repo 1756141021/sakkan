@@ -14,7 +14,7 @@ async function multipart(req: FastifyRequest, h: WorkHandle) {
   let staged: Awaited<ReturnType<typeof stageUpload>> | undefined;
   const data: Record<string, unknown> = {};
   try {
-    for await (const part of req.parts({ limits: { fileSize: maxVideoBytes + 1, files: 1, fields: 5, parts: 7 } })) {
+    for await (const part of req.parts({ limits: { fileSize: maxVideoBytes + 1, files: 1, fields: 6, parts: 8 } })) {
       if (part.type === 'file') {
         if (staged || !['file', 'bytes'].includes(part.fieldname)) fail(400, '上傳欄位無效');
         const markdown = isMarkdownFile(part.filename ?? '', part.mimetype);
@@ -23,10 +23,10 @@ async function multipart(req: FastifyRequest, h: WorkHandle) {
         data.mime = markdown ? markdownMime : part.mimetype;
         data.name = part.filename;
       } else if (
-        ['kind', 'source_version_id', 'at_sec', 'x', 'y'].includes(part.fieldname) &&
+        ['kind', 'source_version_id', 'at_sec', 'x', 'y', 'w'].includes(part.fieldname) &&
         !(part.fieldname in data)
       ) {
-        const numeric = ['x', 'y', 'at_sec'].includes(part.fieldname);
+        const numeric = ['x', 'y', 'w', 'at_sec'].includes(part.fieldname);
         data[part.fieldname] =
           numeric && typeof part.value === 'string' && part.value.trim() ? Number(part.value) : part.value;
       } else fail(400, '上傳欄位無效');
@@ -89,6 +89,7 @@ export function mediaUpload(app: FastifyInstance, works: Catalog, thumbs: Thumbn
           const result = placeItem(h, 'user', file, {
             x: body.kind === 'url' ? 0 : (body.x ?? 0),
             y: body.kind === 'url' ? undefined : body.y,
+            w: body.kind === 'file' ? body.w : undefined,
             title: name.kind === 'paste' ? `貼上_${name.clock}` : filename,
             sourceUrl: body.kind === 'url' ? body.url : undefined,
             media_json: meta.media_json,

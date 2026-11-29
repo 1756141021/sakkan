@@ -26,6 +26,7 @@ interface Props {
   operating: (id: string | null) => void;
   snap: CanvasSnap;
   draft?: StrokeData;
+  sampling: boolean;
   inking: boolean;
   measureNote: NoteMeasure;
 }
@@ -56,6 +57,7 @@ function Tiles({
   snap,
   draft,
   inking,
+  sampling,
   measureNote,
   session,
 }: Props & { session: NonNullable<ReturnType<typeof useMediaSession>> }) {
@@ -88,6 +90,7 @@ function Tiles({
   const margin = view.scale <= 0.25 ? 220 : 50;
   const arranged = useMemo(() => new Map(drawing.tiles.map((t) => [t.id, t])), [drawing.tiles]);
   for (const t of drawing.tiles) {
+    if (sampling && !t.current_version) continue;
     const stack = (t as RenderTile).paintStack;
     if (
       stack?.units.some(
@@ -120,6 +123,7 @@ function Tiles({
       density: t.kind === 'note' ? density : undefined,
       measure: t.kind === 'note' ? measureNote : undefined,
       selected: focused,
+      sampling,
       outlined: outlines.has(t.id),
       movement,
       agents: drawing.agents,
@@ -145,7 +149,7 @@ function Tiles({
   previous.current = elements;
   return (
     <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
-      <NoteLinks tiles={drawing.tiles} agents={drawing.agents} />
+      {!sampling && <NoteLinks tiles={drawing.tiles} agents={drawing.agents} />}
       {children}
     </Group>
   );
