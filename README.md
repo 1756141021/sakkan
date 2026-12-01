@@ -144,4 +144,5 @@ pnpm -r test          # 執行測試
 ## 技術與授權
 
 - **技術棧**：Node.js 22 + TypeScript；後端 Fastify、`node:sqlite`、sharp、ag-psd；前端 React、Vite、react-konva、WebGL2、Zustand。
+- **專案授權**：本專案採用 **GNU AGPL-3.0** 開源授權，詳見 [LICENSE](LICENSE)。
 - **素材授權**：預設背景的花草插畫由 [florilegium](https://github.com/kevinraymond/florilegium) 產生（MIT 授權），授權全文見 `app/web/public/backgrounds/LICENSE-florilegium.txt`。
