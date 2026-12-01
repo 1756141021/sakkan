@@ -21,29 +21,38 @@ const { mime, isUtf8MimeType } = createRequire(createRequire(import.meta.url).re
 
 export function createSandbox(
   works: Catalog,
-  { dev = false, port = HTML_PORT, log }: { dev?: boolean; port?: number; log?: DebugLog } = {},
+  {
+    dev = false,
+    port = HTML_PORT,
+    apiPort,
+    log,
+  }: { dev?: boolean; port?: number; apiPort?: number | (() => number); log?: DebugLog } = {},
 ) {
   const app = Fastify({ forceCloseConnections: true });
   if (log) debugHttp(app, log);
-  const origins = canvasOrigins(dev);
-  const policy = contentPolicy(origins);
-  const bridge = bridgeScript(origins);
+  const fixedOrigins = typeof apiPort === 'function' ? undefined : canvasOrigins(dev, apiPort);
+  const resolveOrigins = () => fixedOrigins ?? canvasOrigins(dev, (apiPort as () => number)());
+  const fixedPolicy = fixedOrigins && contentPolicy(fixedOrigins);
+  const fixedBridge = fixedOrigins && bridgeScript(fixedOrigins);
   app.addHook('onRequest', async (req, reply) => {
-    reply.header('Content-Security-Policy', policy);
+    reply.header('Content-Security-Policy', fixedPolicy ?? contentPolicy(resolveOrigins()));
     reply.header('X-Content-Type-Options', 'nosniff');
     const bound = app.server.address();
     const hosts = loopbackHosts(bound && typeof bound === 'object' ? bound.port : port);
     if (!hosts.includes(req.headers.host ?? '')) fail(403, '不允許此 Host');
   });
   app.get(BRIDGE_PATH, (_req, reply) =>
-    reply.header('Cache-Control', 'no-cache').type('application/javascript; charset=utf-8').send(bridge),
+    reply
+      .header('Cache-Control', 'no-cache')
+      .type('application/javascript; charset=utf-8')
+      .send(fixedBridge ?? bridgeScript(resolveOrigins())),
   );
   app.get<{ Params: { work_id: string; version_id: string; '*': string } }>(
     '/p/:work_id/:version_id/*',
     async (req, reply) => {
       const { work_id, version_id, '*': asset } = req.params;
       const entry = works.readKnown(work_id, (h) => pageFile(h, version_id, asset));
-      if (entry.domains.length) reply.header('Content-Security-Policy', contentPolicy(origins, entry.domains));
+      if (entry.domains.length) reply.header('Content-Security-Policy', contentPolicy(resolveOrigins(), entry.domains));
       const html = /\.html?$/i.test(entry.path);
       if (!html && asset.split('/').some((part) => part.startsWith('.'))) fail(404, '找不到網頁檔案');
       const { file, size } = await openPageFile(entry);

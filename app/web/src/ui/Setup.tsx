@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getFolders, setupFolders, type FolderInfo } from '../api/folders';
-import { FolderField, useFolderPath } from './FolderField';
+import { FolderField, suggestWorksDir, useFolderPath } from './FolderField';
 import { disconnected } from '../api/connection';
 import { DisconnectedError } from '../api/apiError';
 import { Disconnected } from './Disconnected';
@@ -28,10 +28,18 @@ export function Setup({ info, onReady }: { info: FolderInfo; onReady: () => void
           }
         }}
       >
+        <div className="setup-eyebrow">SAKKAN · IMAGENATION IS ALL YOU NEED</div>
         <h1>設定資料夾</h1>
         <p>開始使用 Sakkan 前，請先設定以下兩個資料夾。</p>
         <FolderField which="agent" {...agent} canPick={info.can_pick} disabled={busy} isSetup />
-        <FolderField which="works" {...works} canPick={info.can_pick} disabled={busy} isSetup />
+        <FolderField
+          which="works"
+          {...works}
+          canPick={info.can_pick}
+          disabled={busy}
+          isSetup
+          suggestedPath={agent.valid && !works.value ? suggestWorksDir(agent.value) : undefined}
+        />
         {error && (
           <p className="setup-error" role="alert">
             {error}

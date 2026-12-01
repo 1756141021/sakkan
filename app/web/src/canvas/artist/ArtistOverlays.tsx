@@ -8,7 +8,7 @@ import { CropOverlay } from './CropOverlay';
 import { Eyedropper } from './Eyedropper';
 import { SoftMaskToolbar } from './SoftMaskToolbar';
 import { SpotlightSearch } from './SpotlightSearch';
-import { canCrop, finishTool, resetArtist, toggleTool, useArtistTools } from './useArtistTools';
+import { canCrop, closeSwatchTray, finishTool, resetArtist, toggleTool, useArtistTools } from './useArtistTools';
 import { useCanvasInspect } from './useCanvasInspect';
 import './artist.css';
 
@@ -29,6 +29,7 @@ export function ArtistOverlays({
   stage: RefObject<Konva.Stage | null>;
 }) {
   const tool = useArtistTools((s) => s.tool),
+    trayVisible = useArtistTools((s) => s.trayOpen && (s.tool?.kind === 'eye' || s.colors.length > 0)),
     work = scene.work.id,
     selected = useSpace((s) => s.selected);
   const t = tool && 'id' in tool && tool.id === selected ? scene.items.find((t) => t.id === selected) : undefined;
@@ -61,22 +62,28 @@ export function ArtistOverlays({
     return () => window.removeEventListener('keydown', key, true);
   }, []);
   useEffect(() => {
-    if (!tool) return;
-    if ('id' in tool && (!t || (tool.kind === 'mask' ? t.locked || !t.current_version : !canCrop(t)))) {
+    if (tool && 'id' in tool && (!t || (tool.kind === 'mask' ? t.locked || !t.current_version : !canCrop(t)))) {
       finishTool();
       return;
     }
-    if (tool.kind === 'search') return;
+    const handlesTool = !!tool && tool.kind !== 'search';
+    if (!handlesTool && !trayVisible) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing && !document.querySelector('dialog:modal')) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        finishTool();
-      }
+      if (
+        e.key !== 'Escape' ||
+        e.isComposing ||
+        document.querySelector('dialog:modal, [role="dialog"][aria-modal="true"]')
+      )
+        return;
+      if (!handlesTool && isEditableTarget(e.target)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (handlesTool) finishTool();
+      else closeSwatchTray();
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [tool, t]);
+  }, [tool, t, trayVisible]);
   return (
     <>
       <CanvasInspectBanner />

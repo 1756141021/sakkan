@@ -12,6 +12,7 @@ export const folderEndpoints = {
     folders.extend({
       source: z.enum(['env', 'config', 'setup']),
       can_pick: z.boolean(),
+      html_port: z.int().min(1).max(65535).optional(),
       restart_error: z.string().optional(),
     }),
   ),

@@ -33,27 +33,28 @@ type Input = {
   overlays: { url: string; opacity: number }[];
 };
 function inputs(work: string, stack: PaintStack, stacks: Map<string, ImageLayer[]>, scale: number) {
-  return stack.units
-    .filter((u) => !u.base.hidden)
-    .flatMap(({ base, clips }) =>
-      [base, ...clips]
-        .filter((t) => !t.hidden)
-        .map((t): Input => {
-          const psd = tileMedia(t) === 'psd';
-          const sha = t.current_version?.poster_sha ?? (!psd && t.current_version?.blob_sha);
-          const quality = resolution(Math.max(t.w, t.h), scale, 1, false);
-          return {
-            key: t.id,
-            version: psd ? t.current_version_id! : undefined,
-            url: sha ? imageUrl(work, sha, quality) : undefined,
-            overlays: visibleLayers(stacks.get(t.id) ?? []).map((l) => ({
-              url: imageUrl(work, l.blob_sha, quality),
-              opacity: l.opacity,
-            })),
-            color: t === base && !!clips.length,
-          };
-        }),
-    );
+  const describe = (t: Tile, color: boolean): Input => {
+    const psd = tileMedia(t) === 'psd';
+    const sha = t.current_version?.poster_sha ?? (!psd && t.current_version?.blob_sha);
+    const quality = resolution(Math.max(t.w, t.h), scale, 1, false);
+    return {
+      key: t.id,
+      version: psd ? t.current_version_id! : undefined,
+      url: sha ? imageUrl(work, sha, quality) : undefined,
+      overlays: visibleLayers(stacks.get(t.id) ?? []).map((l) => ({
+        url: imageUrl(work, l.blob_sha, quality),
+        opacity: l.opacity,
+      })),
+      color,
+    };
+  };
+  const visibleUnits = stack.units.filter((u) => !u.base.hidden);
+  return [
+    ...visibleUnits.flatMap(({ base, clips }) =>
+      [base, ...clips].filter((t) => !t.hidden).map((t) => describe(t, t === base && !!clips.length)),
+    ),
+    ...(visibleUnits.length ? (stack.clips ?? []).filter((t) => !t.hidden).map((t) => describe(t, false)) : []),
+  ];
 }
 async function textures(work: string, list: Input[]) {
   const map = new Map<string, Texture>();
@@ -103,21 +104,56 @@ function maskedTextures(
   drafts?: ReturnType<typeof useMaskDrafts.getState>,
 ) {
   const out = new Map(images);
-  for (const u of stack.units)
-    for (const t of [u.base, ...u.clips]) {
-      const tex = images.get(t.id),
-        strokes = previewStrokes(t, drafts?.get(t.id));
-      if (tex && strokes.length)
-        out.set(t.id, { ...tex, pixels: maskTexture(tex.pixels, strokes, maskSourceSize(t, tex.pixels)) });
-    }
+  const apply = (t: Tile) => {
+    const tex = images.get(t.id),
+      strokes = previewStrokes(t, drafts?.get(t.id));
+    if (tex && strokes.length)
+      out.set(t.id, { ...tex, pixels: maskTexture(tex.pixels, strokes, maskSourceSize(t, tex.pixels)) });
+  };
+  for (const u of stack.units) {
+    apply(u.base);
+    for (const t of u.clips) apply(t);
+  }
+  for (const t of stack.clips ?? []) apply(t);
   return out;
+}
+function extractForeground(
+  after: CanvasRenderingContext2D,
+  before: CanvasRenderingContext2D | null,
+  shape: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+) {
+  const out = after.getImageData(0, 0, w, h);
+  const sh = shape.getImageData(0, 0, w, h).data;
+  const bg = before?.getImageData(0, 0, w, h).data;
+  const d = out.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const sa = sh[i + 3] / 255;
+    if (sa <= 0) {
+      d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
+      continue;
+    }
+    if (bg) {
+      const aa = d[i + 3] / 255,
+        ba = (bg[i + 3] / 255) * (1 - sa);
+      for (let c = 0; c < 3; c++) {
+        const v = (d[i + c] * aa - bg[i + c] * ba) / sa;
+        d[i + c] = v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+      }
+    }
+    d[i + 3] = 255;
+  }
+  after.putImageData(out, 0, 0);
 }
 function stackPainter(stack: PaintStack, images: Map<string, Texture>, positions: Positions, scale: number) {
   const pos = (t: Tile) => positions.get(t.id) ?? t;
   const scratch = canvas(),
     folder = canvas(),
-    before = canvas();
+    before = canvas(),
+    shape = canvas();
   const units = stack.units.filter((u) => !u.base.hidden && images.has(u.base.id));
+  const folderClips = (stack.clips ?? []).filter((t) => !t.hidden && images.has(t.id));
   const boxes = units.map((u) => bounds(pos(u.base)));
   const x = Math.min(...boxes.map((b) => b.x)),
     y = Math.min(...boxes.map((b) => b.y));
@@ -175,22 +211,46 @@ function stackPainter(stack: PaintStack, images: Map<string, Texture>, positions
       alpha = g.opacity ?? 1;
     const mode = g.blend_mode;
     const pass = mode === 'pass through';
+    let beforeCtx: CanvasRenderingContext2D | null = null;
     if (pass) {
-      allocated(before, width, height).drawImage(ctx.canvas, left, top, width, height, 0, 0, width, height);
+      beforeCtx = allocated(before, width, height);
+      beforeCtx.drawImage(ctx.canvas, left, top, width, height, 0, 0, width, height);
       c.drawImage(before, 0, 0);
     }
     c.setTransform(m.a, m.b, m.c, m.d, m.e - left, m.f - top);
     paint(c);
+    if (folderClips.length) {
+      const shapeCtx = allocated(shape, width, height);
+      if (pass) {
+        shapeCtx.setTransform(m.a, m.b, m.c, m.d, m.e - left, m.f - top);
+        paint(shapeCtx);
+        shapeCtx.resetTransform();
+      } else shapeCtx.drawImage(folder, 0, 0);
+      c.resetTransform();
+      extractForeground(c, beforeCtx, shapeCtx, width, height);
+      c.save();
+      c.setTransform(m.a, m.b, m.c, m.d, m.e - left, m.f - top);
+      for (const t of folderClips) {
+        c.globalAlpha = opacityOf(t);
+        c.globalCompositeOperation = compositeOp(t);
+        drawTile(c, pos(t), images.get(t.id)!.pixels);
+      }
+      c.restore();
+      c.resetTransform();
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(shape, 0, 0);
+    }
     ctx.save();
     ctx.resetTransform();
-    if (pass) {
+    if (pass && !folderClips.length) {
       // Reduce the original backdrop first, then add the weighted result (source-over
       // would multiply the old alpha a second time for partially transparent artwork).
       ctx.clearRect(left, top, width, height);
       ctx.globalAlpha = 1 - alpha;
       ctx.drawImage(before, left, top);
       ctx.globalCompositeOperation = 'lighter';
-    } else ctx.globalCompositeOperation = !mode || mode === 'normal' ? 'source-over' : mode;
+    } else ctx.globalCompositeOperation = pass || !mode || mode === 'normal' ? 'source-over' : mode;
     ctx.globalAlpha = alpha;
     ctx.drawImage(folder, left, top);
     ctx.restore();
@@ -261,7 +321,10 @@ export function StackPicture({
     };
   }, [work, list, revision]);
   const drafts = useMaskDrafts((m) =>
-    stack.units.some((u) => m.has(u.base.id) || u.clips.some((t) => m.has(t.id))) ? m : undefined,
+    stack.units.some((u) => m.has(u.base.id) || u.clips.some((t) => m.has(t.id))) ||
+    stack.clips?.some((t) => m.has(t.id))
+      ? m
+      : undefined,
   );
   const sceneFunc = useMemo(
     () =>

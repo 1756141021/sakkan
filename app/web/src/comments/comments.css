@@ -225,6 +225,13 @@
   font-size: 12px;
   color: var(--text-faint);
 }
+.agent-hint {
+  margin-left: 6px;
+  font-size: var(--size-xs);
+  font-weight: normal;
+  color: var(--text-faint);
+  opacity: 0.85;
+}
 .branch-row > button > svg:last-child {
   margin-left: auto;
 }
@@ -257,6 +264,16 @@
   font-size: 13px;
   margin: 8px 0;
 }
+.external-prompt .external-prompt-note {
+  margin: -4px 0 10px;
+  font-size: var(--size-xs);
+  color: var(--text-faint);
+}
+.external-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .agent-menu .external-prompt button {
   width: auto;
   background: rgba(255, 255, 255, 0.1);
@@ -264,6 +281,16 @@
   height: 32px;
   border-radius: 8px;
   padding: 0 10px;
+}
+.agent-menu .external-prompt button.secondary {
+  background: transparent;
+  border: 1px solid var(--line-bright);
+  color: var(--text-soft);
+}
+.agent-menu .external-prompt button.secondary:hover,
+.agent-menu .external-prompt button.secondary:focus-visible {
+  background: var(--hover-strong);
+  color: var(--text);
 }
 .external-prompt pre {
   margin: 8px 0 0;

@@ -35,6 +35,8 @@ import { textBox } from './pen/textStyle';
 import { naturalSize, screenPoint } from './pen/geometry';
 import { useCanvasPointer, bindCanvasWheel } from './pointer';
 import { isPanHeld } from './shortcuts';
+import type { InputBinding } from '@sakkan/shared';
+import { platformOf, type Platform } from '../input/actions';
 import { label } from '../input/match';
 import { useInputs } from '../input/store';
 import { useSurface } from './useSurface';
@@ -371,15 +373,39 @@ function Surface({ scene }: { scene: Scene }) {
             </>
           )}
         </AtView>
-        <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>
-          把圖片、PSD、網頁或文件拖進來{commentBinding && `，或${label(commentBinding)}跟 agent 說話`}
-        </span>
+        <EmptyHint hidden={scene.items.length > 0} commentBinding={commentBinding} />
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}
       {!editing && <CanvasLayers {...{ scene, size, selected, tile, drawing, setPreview, overlap }} />}
       {!editing && <Overlays scene={scene} drawing={rendered} pen={pen} t={tile} size={size} />}
       <ArtistOverlays {...{ scene, stage, size }} />
     </MediaContext.Provider>
+  );
+}
+export function EmptyHint({
+  hidden,
+  commentBinding,
+  platform = platformOf(),
+}: {
+  hidden: boolean;
+  commentBinding?: InputBinding;
+  platform?: Platform;
+}) {
+  const isMac = platform === 'mac';
+  return (
+    <div
+      className={'empty-hint' + (hidden ? ' invisible' : '')}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center' }}
+    >
+      <span>
+        {`把圖片、PSD、網頁或文件拖進來（或 ${isMac ? '⌘V' : 'Ctrl+V'} 貼上）${
+          commentBinding ? `，或${label(commentBinding, platform)}跟 agent 說話` : ''
+        }`}
+      </span>
+      <span className="empty-hint-sub" style={{ fontSize: 'var(--size-xs)', opacity: 0.72 }}>
+        {`兩張圖疊在一起就是活圖層 · 空白處點兩下看對話清單 · ${isMac ? '⌘K' : 'Ctrl+K'} 搜尋畫布 · 按 ? 看快捷鍵`}
+      </span>
+    </div>
   );
 }
 export function Canvas({ scene }: { scene: Scene }) {

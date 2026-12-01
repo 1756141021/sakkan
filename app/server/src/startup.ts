@@ -201,6 +201,7 @@ class Service {
             keys,
             transition,
             port: this.apiPort,
+            htmlPort: () => this.htmlPort,
             folders: this.control(),
             debug: log,
             adapters: this.options.adapters,
@@ -208,7 +209,14 @@ class Service {
         : undefined;
       const { app, loginPath } =
         normal ?? (await setupServer(selection, keys, this.control(), this.dev, this.apiPort, log));
-      const sandbox = normal && createSandbox(normal.works, { dev: this.dev, port: this.htmlPort, log });
+      const sandbox =
+        normal &&
+        createSandbox(normal.works, {
+          dev: this.dev,
+          port: this.htmlPort,
+          apiPort: () => this.apiPort || API_PORT,
+          log,
+        });
       let snapshots: SnapshotQueue | undefined;
       const close = async () => {
         try {

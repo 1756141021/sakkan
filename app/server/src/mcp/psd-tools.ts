@@ -11,6 +11,7 @@ import {
 } from '@sakkan/shared';
 import { allLayers, effectiveLayers } from '../blobs/psd-composite.js';
 import type { Thumbnails } from '../blobs/store.js';
+import { canvasBlendMode } from '../db/canvas.js';
 import { liveItem } from '../db/item-writes.js';
 import { authorize } from '../db/permissions.js';
 import { createCompareCard } from '../http/compare-card.js';
@@ -49,12 +50,25 @@ const action = z.discriminatedUnion('op', [
   organize[1].omit({ state: true }),
   organize[2].omit({ state: true }),
   organize[3].omit({ state: true }),
-  z.strictObject({
-    op: z.literal('merge'),
-    mode: z.enum(['merge-up', 'merge-down', 'merge-group', 'merge-selected', 'merge-visible']),
-    layer_id: key.optional(),
-    layer_ids: key.array().optional(),
-  }),
+  z
+    .strictObject({
+      op: z.literal('merge'),
+      mode: z
+        .enum(['merge-up', 'merge-down', 'merge-group', 'merge-selected', 'merge-visible'])
+        .describe(
+          'merge-up / merge-down / merge-group require layer_id (omit layer_ids); merge-selected requires layer_ids with >=2 distinct IDs (omit layer_id); merge-visible omits both.',
+        ),
+      layer_id: key
+        .optional()
+        .describe('Required for mode="merge-up", "merge-down", or "merge-group"; omit for other merge modes.'),
+      layer_ids: key
+        .array()
+        .optional()
+        .describe('Required for mode="merge-selected" (>=2 distinct layer IDs); omit for other merge modes.'),
+    })
+    .describe(
+      'Merge PSD layers: pass layer_id for merge-up/merge-down/merge-group, layer_ids (>=2 distinct IDs) for merge-selected, or neither for merge-visible.',
+    ),
   z.strictObject({ op: z.literal('reset') }),
   z.strictObject({
     op: z.literal('materialize'),
@@ -195,6 +209,18 @@ async function edit(
   return { ...psdSummary(updated), state: updated.state };
 }
 const stack = rest.stackCanvasImages.request.shape.body;
+const stackGroupBlend = z.enum(['pass through', ...canvasBlendMode.options]);
+const stackOverride = z.strictObject({
+  hidden: z.boolean().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  blend_mode: canvasBlendMode.optional().describe('Layer blend mode override for this item.'),
+  clipping: z.boolean().optional(),
+  group_hidden: z.boolean().optional(),
+  group_opacity: z.number().min(0).max(1).optional(),
+  group_blend_mode: stackGroupBlend
+    .optional()
+    .describe('Folder blend mode override ("pass through" or any canvas layer blend mode).'),
+});
 export function psdTools(tool: Tool, h: WorkHandle, thumbs?: Thumbnails) {
   tool(
     'inspect_psd',
@@ -210,8 +236,15 @@ export function psdTools(tool: Tool, h: WorkHandle, thumbs?: Thumbnails) {
   );
   tool(
     'stack_canvas_images',
-    'Composite canvas images in stacking order. Flatten to PNG or pack layers, folders and comps into a native PSD. Bounds use the base image or their union. Replacing sources requires full permission and is one undo step.',
-    { ...stack.shape, mode: stack.shape.mode.default('flatten') },
+    'Composite canvas images in stacking order. Flatten to PNG or pack layers, folders and comps into a native PSD. Bounds use the base image or their union. Optional overrides map item IDs to per-layer/folder visibility, opacity, clipping, and blend_mode/group_blend_mode. Replacing sources requires full permission and is one undo step.',
+    {
+      ...stack.shape,
+      overrides: z
+        .record(id, stackOverride)
+        .optional()
+        .describe('Optional per-item temporary layer/folder style overrides keyed by item_id.'),
+      mode: stack.shape.mode.default('flatten'),
+    },
     async (body, actor, signal) => result(await stackCanvasImages(h, body, thumbs, actor, signal)),
   );
   tool(

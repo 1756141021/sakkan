@@ -7,9 +7,20 @@ const titles = { agent: 'agent 的環境資料夾', works: '作品資料夾' };
 const descriptions = {
   agent:
     'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的設定與技能（例如 CLAUDE.md、AGENTS.md）。變更後，新的對話使用新的資料夾，既有的對話仍使用原本的資料夾。',
-  agentSetup: 'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的設定與技能（例如 CLAUDE.md、AGENTS.md）。',
+  agentSetup:
+    'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的設定與技能（例如 CLAUDE.md、AGENTS.md）。還沒有設定檔時，先選任一個現有資料夾即可，隨時可改。',
   works: '所有作品的存放位置。',
+  worksSetup: '所有作品的存放位置（輸入新資料夾名稱會自動建立）。',
 };
+export function suggestWorksDir(agentDir: string): string {
+  const trimmed = agentDir.trim();
+  if (!trimmed) return '';
+  const sep = trimmed.includes('\\') ? '\\' : trimmed.includes('/') ? '/' : /^[A-Za-z]:/.test(trimmed) ? '\\' : '/';
+  const base = trimmed.replace(/[\\/]+$/, '');
+  if (!base) return `${sep}SakkanWorks`;
+  if (/^[A-Za-z]:$/.test(base)) return `${base}\\SakkanWorks`;
+  return `${base}${sep}SakkanWorks`;
+}
 export function useFolderPath(initial: string) {
   const [value, setValue] = useState(initial);
   const [checked, setChecked] = useState<string | null>(null);
@@ -27,10 +38,20 @@ export type FolderFieldProps = {
   canPick: boolean;
   disabled?: boolean;
   isSetup?: boolean;
+  suggestedPath?: string;
   onChange: (value: string) => void;
   onCheck?: (path: string, check: FolderCheck) => void;
 };
-export function FolderField({ which, value, canPick, disabled, isSetup, onChange, onCheck }: FolderFieldProps) {
+export function FolderField({
+  which,
+  value,
+  canPick,
+  disabled,
+  isSetup,
+  suggestedPath,
+  onChange,
+  onCheck,
+}: FolderFieldProps) {
   const id = useId();
   const [error, setError] = useState('');
   const [picking, setPicking] = useState(false);
@@ -66,10 +87,11 @@ export function FolderField({ which, value, canPick, disabled, isSetup, onChange
       setPicking(false);
     }
   }
+  const help = isSetup ? (which === 'agent' ? descriptions.agentSetup : descriptions.worksSetup) : descriptions[which];
   return (
     <div className="folder-field">
       <label htmlFor={id}>{titles[which]}</label>
-      <p id={id + '-help'}>{which === 'agent' && isSetup ? descriptions.agentSetup : descriptions[which]}</p>
+      <p id={id + '-help'}>{help}</p>
       <div className="folder-input">
         <div className="folder-input-box">
           <Folder size={14} aria-hidden="true" />
@@ -94,6 +116,17 @@ export function FolderField({ which, value, canPick, disabled, isSetup, onChange
           </button>
         )}
       </div>
+      {suggestedPath && !value && (
+        <button
+          type="button"
+          className="folder-suggestion"
+          title={suggestedPath}
+          disabled={disabled}
+          onClick={() => onChange(suggestedPath)}
+        >
+          直接設為 {suggestedPath}
+        </button>
+      )}
       <span id={id + '-error'} role="status">
         {error}
       </span>

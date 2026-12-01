@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Plus, RotateCcw, X } from 'lucide-react';
 import type { InputBinding, InputOverrides } from '@sakkan/shared';
 import { saveInputOverrides } from '../api/client';
-import { actionIds, actions, actionName, platformOf, type ActionId, type Group } from '../input/actions';
+import { actionIds, actions, actionName, platformOf, type ActionId, type Group, type Platform } from '../input/actions';
 import { label } from '../input/match';
 import { useInputs, type Bindings } from '../input/store';
 import { knownOverrides, planInputEdit, type Transfer } from './inputEdits';
@@ -192,6 +192,45 @@ function useInputRecording(
   return { box, recording, start, stop, review };
 }
 
+export function artistShortcuts(platform: Platform = platformOf()) {
+  const key = (code: string, mods?: Partial<Pick<InputBinding, 'ctrl' | 'shift' | 'alt' | 'meta'>>): InputBinding => ({
+    type: 'key',
+    key: code,
+    ctrl: false,
+    shift: false,
+    alt: false,
+    meta: false,
+    ...mods,
+  });
+  return [
+    { id: 'artistGrayscale', name: '黑白明度檢查', chip: label(key('KeyG', { alt: true }), platform) },
+    { id: 'artistFlipX', name: '水平鏡像翻轉', chip: label(key('KeyH', { alt: true }), platform) },
+    { id: 'artistEyedropper', name: '吸色滴管', chip: label(key('KeyI'), platform) },
+    {
+      id: 'artistSearch',
+      name: '搜尋畫布',
+      chip: label(key('KeyK', platform === 'mac' ? { meta: true } : { ctrl: true }), platform),
+    },
+  ] as const;
+}
+
+function ArtistShortcutsGroup() {
+  const items = artistShortcuts(platformOf());
+  return (
+    <section className="input-group" aria-label="畫師工具與搜尋">
+      <h2>畫師工具與搜尋</h2>
+      {items.map((item) => (
+        <div key={item.id} className="input-row" data-action={item.id}>
+          <div className="input-name">{item.name}</div>
+          <div className="input-bindings">
+            <span className="input-chip">{item.chip}</span>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function InputPanel({ area, close }: { area: RefObject<HTMLDivElement | null>; close: () => void }) {
   const inputs = useInputs((s) => s.inputs),
     bindings = useInputs((s) => s.bindings);
@@ -242,7 +281,14 @@ export function InputPanel({ area, close }: { area: RefObject<HTMLDivElement | n
   }
   return (
     <div className="input-menu">
-      <div className="input-groups">{Array.from(groups, ([name, ids]) => group(name, ids))}</div>
+      <div className="input-groups">
+        {Array.from(groups, ([name, ids]) => (
+          <Fragment key={name}>
+            {name === '固定的操作' && <ArtistShortcutsGroup />}
+            {group(name, ids)}
+          </Fragment>
+        ))}
+      </div>
       <footer>
         {error && (
           <div className="input-error" role="alert" title={error}>

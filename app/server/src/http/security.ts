@@ -3,7 +3,7 @@ import { closeSync, fsyncSync, linkSync, openSync, readFileSync, unlinkSync, wri
 import { basename } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
-import { sandboxOrigin, HOST, API_PORT, type rest, type Endpoint } from '@sakkan/shared';
+import { sandboxOrigin, HOST, API_PORT, HTML_PORT, type rest, type Endpoint } from '@sakkan/shared';
 import { directPath, fail } from '../works/paths.js';
 import { canvasOrigins, loopbackHosts } from './origins.js';
 import type { DebugLog } from '../debug-log.js';
@@ -18,6 +18,27 @@ declare module 'fastify' {
 const cookieName = 'sakkan';
 const tokenFile = 'token';
 export const loginTicketEndpoint = '/api/login-ticket';
+const loginRequiredHtml = `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sakkan</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1222;color:#e9eaee;font:15px/1.7 system-ui,-apple-system,"Noto Sans TC",sans-serif}
+main{max-width:520px;padding:28px 32px;text-align:center}
+h1{margin:0 0 8px;font-size:18px;font-weight:600;color:#f1f2f5}
+p{margin:0;color:#a3a6ae}
+code{padding:1px 6px;border-radius:6px;background:rgba(255,255,255,.08);color:#e9eaee;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>請透過一次性登入網址開啟 Sakkan</h1>
+<p>請雙擊 <code>sakkan.cmd</code>、執行 <code>./sakkan --open</code>，或貼上終端機顯示的一次性登入網址。</p>
+</main>
+</body>
+</html>`;
 const match = (a: string, b: string) =>
   a.length === b.length && /^[a-f0-9]+$/.test(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -80,7 +101,12 @@ export async function secure(
   platform: string | Keys,
   dev: boolean,
   log?: DebugLog,
-  { setup = false, transition, port = API_PORT }: { setup?: boolean; transition?: string; port?: number } = {},
+  {
+    setup = false,
+    transition,
+    port = API_PORT,
+    htmlPort,
+  }: { setup?: boolean; transition?: string; port?: number; htmlPort?: number | (() => number | undefined) } = {},
 ) {
   const { token, browser } = typeof platform === 'string' ? loadKeys(platform) : platform;
   const transitionDeadline = Date.now() + 120_000;
@@ -97,8 +123,9 @@ export async function secure(
     const bound = app.server.address();
     // Port 0 is an explicit request for an ephemeral listener. Inject-only servers retain the production allowlist.
     const apiPort = port || (bound && typeof bound !== 'string' ? bound.port : API_PORT);
+    const sandboxPort = (typeof htmlPort === 'function' ? htmlPort() : htmlPort) || HTML_PORT;
     if (!loopbackHosts(apiPort).includes(req.headers.host ?? '')) fail(403, '不允許此 Host');
-    if ([sandboxOrigin(HOST), sandboxOrigin('localhost')].includes(req.headers.origin ?? ''))
+    if ([sandboxOrigin(HOST, sandboxPort), sandboxOrigin('localhost', sandboxPort)].includes(req.headers.origin ?? ''))
       fail(403, '不允許此 Origin');
     const path = req.url.split('?')[0];
     if (
@@ -118,8 +145,15 @@ export async function secure(
       !(req.method === 'POST' && path === environmentProofEndpoint) &&
       !match(browser, req.cookies[cookieName] ?? '')
     ) {
-      if (!transition || Date.now() > transitionDeadline || !match(transition, req.cookies['sakkan-change'] ?? ''))
+      if (!transition || Date.now() > transitionDeadline || !match(transition, req.cookies['sakkan-change'] ?? '')) {
+        if (req.method === 'GET' && path === '/' && /\btext\/html\b/i.test(req.headers.accept ?? ''))
+          return reply
+            .code(401)
+            .header('Cache-Control', 'no-store')
+            .type('text/html; charset=utf-8')
+            .send(loginRequiredHtml);
         fail(401, '請使用啟動時提供的一次性登入網址');
+      }
       setBrowserCookie(reply, browser).clearCookie('sakkan-change', { path: '/' });
       transition = undefined;
     }

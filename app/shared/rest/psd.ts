@@ -14,11 +14,23 @@ const target = psdKeySchema;
 const stackOverride = z.strictObject({
   hidden: z.boolean().optional(),
   opacity: z.number().min(0).max(1).optional(),
-  blend_mode: z.string().min(1).max(64).optional(),
+  blend_mode: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      'Layer blend mode (normal, multiply, screen, overlay, darken, lighten, color dodge, color burn, hard light, soft light, difference, exclusion, hue, saturation, color, luminosity).',
+    ),
   clipping: z.boolean().optional(),
   group_hidden: z.boolean().optional(),
   group_opacity: z.number().min(0).max(1).optional(),
-  group_blend_mode: z.string().min(1).max(64).optional(),
+  group_blend_mode: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('Folder blend mode (pass through or any canvas layer blend mode).'),
 });
 const merge = z.discriminatedUnion('op', [
   z.strictObject({ op: z.enum(['merge-up', 'merge-down', 'merge-group']), layer_id: target, ...state }),

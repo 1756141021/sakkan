@@ -5,6 +5,7 @@ import { sandboxOrigin } from '@sakkan/shared';
 import { useStore } from 'zustand';
 import { observeInput, traceKey } from '../../input/trace';
 import { run, select } from '../../api/workspace';
+import { getSandboxPort } from '../../api/sandbox';
 import { IconButton } from '../../ui/components';
 import { bounds, screenRect } from '../../comments/model';
 import { titleOf, type Tile, type View } from '../geometry';
@@ -85,7 +86,7 @@ function LivePage({
     let pending: Promise<Frame | undefined> | undefined;
     let closing: Promise<void> | undefined;
     const bridge = new PageBridge(
-      sandboxOrigin(location.hostname),
+      sandboxOrigin(location.hostname, getSandboxPort()),
       () => iframe.current?.contentWindow ?? null,
       () => void close(),
     );
@@ -146,7 +147,7 @@ function LivePage({
       <iframe
         ref={iframe}
         title={titleOf(t)}
-        src={createPageUrl(location.hostname, id, t.current_version_id!)}
+        src={createPageUrl(location.hostname, id, t.current_version_id!, getSandboxPort())}
         sandbox="allow-scripts allow-same-origin"
         referrerPolicy="origin"
       />

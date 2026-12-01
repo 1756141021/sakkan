@@ -68,5 +68,5 @@ export async function finishPage(
   const bytes = Uint8Array.from(atob(png.split(',')[1]), (character) => character.charCodeAt(0));
   await put(bytes);
 }
-export const createPageUrl = (hostname: string, workId: string, versionId: string) =>
-  pageUrl(sandboxOrigin(hostname), workId, versionId);
+export const createPageUrl = (hostname: string, workId: string, versionId: string, port?: number) =>
+  pageUrl(sandboxOrigin(hostname, port), workId, versionId);

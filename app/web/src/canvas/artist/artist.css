@@ -268,12 +268,16 @@
   padding: 3px 5px 7px;
   border-bottom: 1px solid var(--line);
 }
-.artist-tray header svg {
+.artist-tray header > svg {
   color: var(--accent);
 }
 .artist-tray header small,
 .artist-tray footer .artist-primary {
   margin-left: auto;
+}
+.artist-tray header button,
+.swatch-row button:last-child {
+  padding: 3px;
 }
 .artist-tray p,
 .artist-search p {
@@ -294,9 +298,6 @@
   height: 21px;
   border: 1px solid var(--line);
   border-radius: 5px;
-}
-.swatch-row button:last-child {
-  padding: 3px;
 }
 .artist-tray footer {
   padding-top: 4px;

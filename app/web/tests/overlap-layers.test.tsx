@@ -115,6 +115,7 @@ const panel = () => page.getByRole('region', { name: '重疊圖層面板' }),
   btn = (name: string) => panel().getByRole('button', { name, exact: true }),
   eye = (name: string) => btn(name + '可見度');
 async function drop(name: string, png: Buffer, x: number, y: number) {
+  const { width = 0, height = 0 } = await sharp(png).metadata();
   const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST');
   await page.evaluate(
     ({ name, png, x, y }) => {
@@ -126,7 +127,7 @@ async function drop(name: string, png: Buffer, x: number, y: number) {
           new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }),
         );
     },
-    { name, png: png.toString('base64'), x, y },
+    { name, png: png.toString('base64'), x: x + width / 2, y: y + height / 2 },
   );
   const response = await done;
   expect(response.status(), await response.text()).toBe(200);
@@ -379,10 +380,22 @@ it('keeps canvas multi-selection in the overlap panel, creates a folder directly
   await expect.poll(() => selected(folder)).toBe('true');
 }, 60_000);
 
-it('anchors the PSD-style panel to the whole cluster, measures blend and cutout pixels, sweeps, solos, scrubs and drags apart live', async () => {
+function overlapArea(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) {
+  return (
+    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+  );
+}
+it('anchors the PSD-style panel to the whole cluster without covering .editor, measures blend and cutout pixels, sweeps, solos, scrubs and drags apart live', async () => {
   const { u } = await prepare();
-  expect((await fit(panel())).x).toBeCloseTo(404, 0);
-  expect((await panel().boundingBox())!.y).toBeCloseTo(180, 0);
+  const box = await fit(panel()),
+    editor = (await page.locator('.editor').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(404);
+  expect(box.y).toBeGreaterThanOrEqual(60);
+  expect(overlapArea(box, editor)).toBe(0);
   expect(await panel().locator('header svg').count()).toBe(3);
   expect(await panel().getByRole('combobox').locator('option').count()).toBe(16);
   await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
@@ -807,10 +820,19 @@ it.each([50, 150])(
     await page.request.patch(origin + '/api/settings', { data: { ui_scale: scale } });
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.locator('.surface canvas').first().waitFor();
-    await prepare(994, 555);
-    const box = await fit(panel());
+    const { b, u } = await prepare(994, 555);
+    const box = await fit(panel()),
+      editor = (await page.locator('.editor').boundingBox())!;
+    const cluster = {
+      x: Math.min(b.x, u.x),
+      y: Math.min(b.y, u.y),
+      width: Math.max(b.x + b.w, u.x + u.w) - Math.min(b.x, u.x),
+      height: Math.max(b.y + b.h, u.y + u.h) - Math.min(b.y, u.y),
+    };
     expect(box.width).toBeCloseTo((288 * scale) / 100, 0);
-    expect(box.x + box.width).toBeCloseTo(980, 0);
+    expect(overlapArea(box, cluster)).toBe(0);
+    expect(overlapArea(box, editor)).toBe(0);
+    expect(box.y).toBeGreaterThanOrEqual(60 * (scale / 100) - 1);
     await fit(btn('匯出原解析度 PNG'));
     await shot(`06-scale-${scale}`);
     await row(upper).click({ button: 'right' });
@@ -820,3 +842,32 @@ it.each([50, 150])(
   },
   35_000,
 );
+
+it('composites a clipping mask layer directly above a pass-through exclusive radio folder', async () => {
+  const baseA = await art(180, 150, '<rect width="90" height="150" fill="#204080"/>');
+  const baseB = await art(180, 150, '<rect width="120" height="150" fill="#6090c0"/>');
+  const fx = await art(180, 150, '<rect width="180" height="150" fill="#e0a060"/>');
+  const a = await drop('底圖A.png', baseA, 160, 220);
+  const b = await drop('底圖B.png', baseB, 160, 220);
+  const c = await drop('光效.png', fx, 160, 220);
+  await waitArtwork([a.id, b.id, c.id], { id: c.id, x: 200, y: 260 });
+  await page.mouse.click(200, 260);
+  await panel().waitFor();
+  await row('底圖A.png').click();
+  await row('底圖B.png').click({ modifiers: [mod] });
+  await menu('底圖B.png', '建立單選差分組');
+  await row('群組 1').waitFor();
+  await row('光效.png').click();
+  await panel().getByRole('combobox').selectOption('multiply');
+  await menu('光效.png', '建立剪裁遮色片');
+  await row('光效.png').locator('.psd-clip-arrow').waitFor();
+  expect(await row('群組 1').locator('.psd-clip-base').count()).toBe(1);
+  // Inside visible radio member B (x: 160..280): multiply(#6090c0, #e0a060) = [84, 90, 72, 255]
+  await near(220, 280, [84, 90, 72, 255]).toBeLessThanOrEqual(4);
+  // Outside visible radio member B (x: 280..340): clipped away -> transparent [0, 0, 0, 0]
+  await near(310, 280, [0, 0, 0, 0]).toBeLessThanOrEqual(2);
+  // Switching radio folder to A (x: 160..250): multiply(#204080, #e0a060) = [28, 40, 48, 255], and x=265 is now clipped out
+  await eye('底圖A.png').click();
+  await near(200, 280, [28, 40, 48, 255]).toBeLessThanOrEqual(4);
+  await near(265, 280, [0, 0, 0, 0]).toBeLessThanOrEqual(2);
+}, 45_000);

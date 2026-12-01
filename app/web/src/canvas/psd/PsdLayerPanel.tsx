@@ -34,12 +34,11 @@ import {
   type PsdLayerNode,
 } from '@sakkan/shared';
 import { asset } from '../../api/client';
-import { run, useSpace } from '../../api/workspace';
+import { run } from '../../api/workspace';
 import type { Size } from '../../comments/model';
 import { clampEdge, useUiScale, viewportLayoutSize } from '../../ui/scale';
 import type { Point, Tile } from '../geometry';
-import { useCanvasInspect } from '../artist/useCanvasInspect';
-import { layerPosition } from '../layerPosition';
+import { usePanelPlacement } from '../layerPosition';
 import { tileMedia, useTilePosition } from '../media/session';
 import {
   applyLayerComp,
@@ -70,35 +69,7 @@ const special = new Set<string>(PSD_SPECIAL_8_MODES);
 const percent = (v: number) => Math.round(v * 100);
 const act = (fn: () => unknown) => run(async () => fn());
 function usePlacement(t: Tile, size: Size) {
-  const ref = useRef<HTMLElement>(null),
-    zoom = useUiScale(),
-    flip = useCanvasInspect((s) => s.flipX),
-    view = useSpace((s) => s.view);
-  const box = bounds(useTilePosition(t) ?? t);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const rect = new DOMRect(
-      flip ? size.width - (box.x + box.w) * view.scale - view.x : box.x * view.scale + view.x,
-      box.y * view.scale + view.y,
-      box.w * view.scale,
-      box.h * view.scale,
-    );
-    const blockers = Array.from(
-      document.querySelectorAll('.editor,.composer,.thread-card,.work-switch,.context-agent-menu'),
-    );
-    const place = () => {
-      const panel = { width: el.offsetWidth * zoom, height: el.offsetHeight * zoom };
-      const at = { x: rect.right + 4, y: Math.max(0, Math.min(rect.top - 12, size.height - panel.height - 24)) };
-      const p = layerPosition(at, size, panel, [rect, ...blockers.map((n) => n.getBoundingClientRect())], 8 * zoom);
-      el.style.left = `${p.x / zoom}px`;
-      el.style.top = `${p.y / zoom}px`;
-    };
-    const ro = new ResizeObserver(place);
-    [el, ...blockers].forEach((n) => ro.observe(n));
-    place();
-    return () => ro.disconnect();
-  }, [view, box.x, box.y, box.w, box.h, size.width, size.height, zoom, t.id, flip]);
-  return ref;
+  return usePanelPlacement(bounds(useTilePosition(t) ?? t), size, t.id);
 }
 
 // Input and scrubbing are mutually exclusive: never commit the click value at the end of a drag.

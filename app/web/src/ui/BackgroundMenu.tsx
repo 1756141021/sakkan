@@ -7,7 +7,7 @@ import { Image, ImagePlus } from 'lucide-react';
 import { gridStyle, patternNames } from './gridStyle';
 import { BACKGROUND_PATTERNS, DEFAULT_BACKGROUND, IMAGE_BACKGROUND, type Background } from '@sakkan/shared';
 import { asset } from '../api/client';
-import { run, useSpace } from '../api/workspace';
+import { run, useSpace, viewport } from '../api/workspace';
 import {
   flushBackground,
   lastImage,
@@ -16,7 +16,30 @@ import {
   rememberImage,
   uploadBackground,
 } from '../api/background';
-import { Panel, Pill } from './components';
+import { isShown, keyboardZoom, type Tile, type View } from '../canvas/geometry';
+import { outerFrame } from '../canvas/groupGeometry';
+import { Panel } from './components';
+
+export function fitAllView(items: readonly Tile[], view: View, size: { width: number; height: number }): View {
+  const index = new Map(items.map((t) => [t.id, t]));
+  const live = items.filter((t) => isShown(t, index));
+  const frame = outerFrame(live);
+  if (!frame || frame.w <= 0 || frame.h <= 0) return keyboardZoom('zoomReset', view, size);
+  const pad = Math.min(64, Math.floor(Math.min(size.width, size.height) * 0.1));
+  const availW = Math.max(1, size.width - pad * 2);
+  const availH = Math.max(1, size.height - pad * 2);
+  const scale = Math.min(2, Math.max(0.1, Math.min(availW / frame.w, availH / frame.h)));
+  const cx = frame.x + frame.w / 2;
+  const cy = frame.y + frame.h / 2;
+  return { scale, x: size.width / 2 - cx * scale, y: size.height / 2 - cy * scale };
+}
+export function resetZoomTo100(size = { width: innerWidth, height: innerHeight }) {
+  viewport(keyboardZoom('zoomReset', useSpace.getState().view, size));
+}
+export function fitAllItems(size = { width: innerWidth, height: innerHeight }) {
+  const { scene, view } = useSpace.getState();
+  viewport(fitAllView(scene?.items ?? [], view, size));
+}
 
 type ImageSetting = Extract<Background, { kind: 'image' }>;
 function Slider({
@@ -205,7 +228,19 @@ function WorkViewControls({ id, setting }: { id: string; setting: Background }) 
           }}
         />
       </div>
-      <Pill className="zoom">{zoom}%</Pill>
+      <button
+        type="button"
+        className="glass pill zoom"
+        title="點一下重設 100%，點兩下適配全部物件"
+        aria-label={`目前縮放 ${zoom}%，點一下重設 100%，點兩下適配全部物件`}
+        onClick={(e) => {
+          if (e.detail > 1) return;
+          resetZoomTo100();
+        }}
+        onDoubleClick={() => fitAllItems()}
+      >
+        {zoom}%
+      </button>
     </>
   );
 }

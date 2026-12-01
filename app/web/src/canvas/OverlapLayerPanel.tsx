@@ -55,7 +55,7 @@ import {
 import './psd/psd-panel.css';
 import { MaskBadge, editMask } from './artist/MaskBadge';
 import { maskOf } from './artist/softMask';
-import { useCanvasInspect } from './artist/useCanvasInspect';
+import { usePanelPlacement } from './layerPosition';
 import './overlap-panel.css';
 
 type Props = {
@@ -72,30 +72,6 @@ type Menu = { id: string; at: Point };
 type Action = { label: string; perform: () => unknown; disabled?: boolean };
 const transfer = 'application/x-sakkan-overlap-layer';
 const nameOf = (r: Entry) => ('members' in r ? r.group.name : titleOf(r));
-function usePlacement(box: Cluster['box'], size: Size) {
-  const ref = useRef<HTMLElement>(null),
-    zoom = useUiScale(),
-    flip = useCanvasInspect((s) => s.flipX),
-    view = useSpace((s) => s.view);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    const place = () => {
-      const width = el.offsetWidth,
-        height = el.offsetHeight,
-        origin = view.x + box.x * view.scale,
-        left = flip ? size.width - origin - box.w * view.scale : origin,
-        right = left + box.w * view.scale + 14;
-      const x = right + width * zoom <= size.width ? right : left - 14 - width * zoom;
-      el.style.left = `${clampEdge(x / zoom, width, size.width / zoom)}px`;
-      el.style.top = `${clampEdge((view.y + box.y * view.scale) / zoom, height, size.height / zoom)}px`;
-    };
-    const ro = new ResizeObserver(place);
-    ro.observe(el);
-    place();
-    return () => ro.disconnect();
-  }, [box.x, box.y, box.w, box.h, size.width, size.height, view, zoom, flip]);
-  return ref;
-}
 function Rename({ value, label, finish }: { value: string; label: string; finish: (s?: string) => void }) {
   const cancel = useRef(false),
     done = useRef(false);
@@ -404,7 +380,7 @@ function LayerList({ work, rows, a, selection, solo, setSolo, closed, fold, menu
                   />
                 ) : (
                   <span
-                    className={'psd-name' + (t && a.tree.clips.has(t.id) ? ' clip-base psd-clip-base' : '')}
+                    className={'psd-name' + (a.tree.clips.has(key) ? ' clip-base psd-clip-base' : '')}
                     title={name}
                     onDoubleClick={() => {
                       if (f && !locked) edit(key);
@@ -656,7 +632,7 @@ export function OverlapLayerPanel({ workId, cluster, selectedIds, pinned, pin, s
   const a = useLayerActions(workId, cluster, bounds, () => setPreview((p) => ({ ...p, solo: null }))),
     layers = cluster.layers,
     base = layers[0],
-    ref = usePlacement(cluster.box, size);
+    ref = usePanelPlacement(cluster.box, size);
   const rows = [...a.tree.roots]
     .reverse()
     .flatMap((n): Entry[] => ('members' in n ? [n, ...(closed.has(n.key) ? [] : [...n.members].reverse())] : [n]));

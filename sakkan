@@ -1,2 +1,28 @@
 #!/bin/sh
-exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/app/server/dist/index.js" "$@"
+set -eu
+
+DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+ENTRY="$DIR/app/server/dist/index.js"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "找不到 Node.js，Sakkan 需要 Node.js 22 以上版本。" >&2
+  exit 1
+fi
+
+NODE_VER="$(node -p 'process.versions.node' 2>/dev/null || true)"
+NODE_MAJOR="${NODE_VER%%.*}"
+case "$NODE_MAJOR" in
+  ''|*[!0-9]*) NODE_MAJOR=0 ;;
+esac
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "目前的 Node.js 版本（${NODE_VER:-未知}）過舊，Sakkan 需要 Node.js 22 以上版本。" >&2
+  exit 1
+fi
+
+if [ ! -f "$ENTRY" ]; then
+  echo "找不到編譯後的伺服器檔案（app/server/dist/index.js）。" >&2
+  echo "請先在 app/ 目錄執行 pnpm install && pnpm build" >&2
+  exit 1
+fi
+
+exec node --disable-warning=ExperimentalWarning "$ENTRY" "$@"

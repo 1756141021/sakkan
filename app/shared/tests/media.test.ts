@@ -46,6 +46,8 @@ describe('canvas media contracts', () => {
     expect(mediaKind({ kind: 'video' }, { mime: 'video/mp4' })).toBe('video');
     expect(mediaKind({ kind: 'html' }, { mime: 'text/html' })).toBe('html');
     expect(sandboxOrigin('127.0.0.1')).toBe('http://localhost:8801');
+    expect(sandboxOrigin('127.0.0.1', 18821)).toBe('http://localhost:18821');
+    expect(sandboxOrigin('localhost', 18821)).toBe('http://127.0.0.1:18821');
     expect(pageUrl('http://localhost:8801', id, id)).toBe(`http://localhost:8801/p/${id}/${id}/index.html`);
   });
   it('publishes upload source context and poster endpoint', () => {

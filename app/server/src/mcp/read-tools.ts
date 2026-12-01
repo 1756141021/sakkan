@@ -156,8 +156,16 @@ export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
   );
   tool(
     'reply',
-    'Post text to thread_id and mark the thread unread. To answer claimed inputs, include their message_ids from the prompt; only those inputs count as answered. Empty replies and foreign threads or inputs are rejected.',
-    { thread_id: id, text: messageTextSchema, message_ids: z.array(id).min(1).optional() },
+    'Post text to thread_id and mark the thread unread. Optionally pass claimed message_ids (from the turn prompt or get_feedback) when answering specific inputs; when provided, only those inputs count as answered. Empty replies and foreign threads or inputs are rejected.',
+    {
+      thread_id: id,
+      text: messageTextSchema,
+      message_ids: z
+        .array(id)
+        .min(1)
+        .optional()
+        .describe('Optional claimed user message_ids being answered; omit for a general reply.'),
+    },
     ({ thread_id, text, message_ids }, actor) =>
       result(agentReply(h, actor, thread_id, text, { answers: message_ids })),
   );

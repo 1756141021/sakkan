@@ -195,6 +195,8 @@ afterAll(async () => {
   await browser?.close();
 });
 async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source) {
+  const height = bytes.readUInt32BE(14),
+    width = bytes.readUInt32BE(18);
   const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST');
   await page.evaluate(
     ({ b64, name, x, y }) => {
@@ -208,7 +210,7 @@ async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source)
           new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }),
         );
     },
-    { b64: bytes.toString('base64'), name: psb ? '色票.PSB' : '暮光研究.PSD', x, y },
+    { b64: bytes.toString('base64'), name: psb ? '色票.PSB' : '暮光研究.PSD', x: x + width / 2, y: y + height / 2 },
   );
   const res = await done;
   expect(res.status(), await res.text()).toBe(200);
@@ -229,8 +231,8 @@ async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source)
   return {
     base: `${origin}/api/works/${d.item.work_id}/items/${d.item.id}/psd`,
     work: `${origin}/api/works/${d.item.work_id}`,
-    x,
-    y,
+    x: d.item.x,
+    y: d.item.y,
     item: d.item,
   };
 }
@@ -659,13 +661,14 @@ it.each([50, 150])(
         timeout: 10_000,
       })
       .toBe(String(scale / 100));
-    const { x, y } = await drop(false, 960, 530);
+    const { x, y } = await drop(false, 960, 470);
     await selectAt(x, y);
     await visibleInViewport(panel());
     await visibleInViewport(btn('匯出原解析度 PNG'));
     const r = (await panel().boundingBox())!;
     expect(r.x + r.width).toBeLessThanOrEqual(x);
     expect(r.width).toBeCloseTo((288 * scale) / 100, 0);
+    expect(r.y).toBeGreaterThanOrEqual(60 * (scale / 100) - 1);
     await shot(`07-scale-${scale}`);
     await row('天體色票').click({ button: 'right' });
     await visibleInViewport(page.getByRole('menu'));
@@ -697,3 +700,28 @@ it('drops an octet-stream PSB, windows over 200 layers, and folds nested folders
   expect(await pressed('色票 0')).toBe('false');
   await shot('08-214-layers');
 }, 90_000);
+
+it('keeps PsdLayerPanel below the top-right HUD at 200% canvas zoom', async () => {
+  await drop(false, 420, 120);
+  await selectAt(420, 120);
+  // Zoom canvas in to ~200% around the PSD center via Ctrl+wheel
+  await page.mouse.move(550, 270);
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Control');
+  }
+  await expect
+    .poll(async () => Number((await page.locator('.view-controls .zoom').textContent())?.replace('%', '') ?? 0))
+    .toBeGreaterThanOrEqual(180);
+  await visibleInViewport(panel());
+  const box = (await panel().boundingBox())!;
+  const hud = (await page.locator('.view-controls').boundingBox())!;
+  const editor = (await page.locator('.editor').boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(60);
+  expect(box.y).toBeGreaterThanOrEqual(hud.y + hud.height);
+  const editorOverlap =
+    Math.max(0, Math.min(box.x + box.width, editor.x + editor.width) - Math.max(box.x, editor.x)) *
+    Math.max(0, Math.min(box.y + box.height, editor.y + editor.height) - Math.max(box.y, editor.y));
+  expect(editorOverlap).toBe(0);
+}, 45_000);

@@ -240,7 +240,12 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint,
       w: w.min(noteLimits.minWidth).optional(),
       font_size: noteFontSizeSchema.optional(),
       item_id: id.optional(),
-      marks: z.array(mark).optional(),
+      marks: z
+        .array(mark)
+        .optional()
+        .describe(
+          'Optional annotations on item_id using flat normalized 0–1 image coordinates (top-left origin): pen=[x1,y1,x2,y2,...] (min 1 pair), ellipse=[x1,y1,x2,y2] bounding-box corners, arrow=[x1,y1,x2,y2] tail→arrowhead, text=[x,y] top-left anchor with text.',
+        ),
     },
     (input, actor) =>
       result(

@@ -15,6 +15,14 @@ import { agentSessions, type Target } from './model';
 import { useAgentMenu } from './useAgentMenu';
 import { ExternalPrompt } from './ExternalPrompt';
 import type { MenuAgent } from './menuAgents';
+const AGENT_HINTS: Partial<Record<Agent['kind'], string>> = {
+  pi: '終端 agent',
+  agy: 'Antigravity',
+};
+export function agentMenuHint(row: Pick<MenuAgent, 'kind' | 'name'>): string | undefined {
+  const hint = AGENT_HINTS[row.kind];
+  return hint && row.name === AGENT_INFO[row.kind].name ? hint : undefined;
+}
 function AvatarImage({ src, fallback }: { src: string; fallback: string }) {
   const [failed, setFailed] = useState(false);
   return failed ? (
@@ -179,20 +187,26 @@ export function AgentMenu({ scene, target, context = false }: { scene: Scene; ta
         >
           {context && rows.length > 0 && <small>交給誰？</small>}
           <div className="agent-rows" onScroll={position}>
-            {rows.map((a) =>
-              row(
+            {rows.map((a) => {
+              const hint = agentMenuHint(a);
+              return row(
                 a.key,
                 <>
                   <Avatar kind={a.kind} agent={a.saved} />
                   <span>
                     {a.name}
+                    {hint && (
+                      <span className="agent-hint" aria-hidden="true">
+                        {hint}
+                      </span>
+                    )}
                     {!context && agent && agent.id === a.saved?.id && (
                       <small>{session?.title ?? DEFAULT_SESSION_TITLE}</small>
                     )}
                   </span>
                 </>,
-              ),
-            )}
+              );
+            })}
           </div>
           {row(
             'connect',

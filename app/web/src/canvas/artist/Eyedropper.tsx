@@ -5,7 +5,7 @@ import { run, toast } from '../../api/workspace';
 import { useUiScale } from '../../ui/scale';
 import type { Point } from '../geometry';
 import { rgbOf, pastePalette } from './paletteCard';
-import { finishTool, keepColor, useArtistTools } from './useArtistTools';
+import { closeSwatchTray, keepColor, useArtistTools } from './useArtistTools';
 import { useCanvasInspect } from './useCanvasInspect';
 
 async function copy(hex: string) {
@@ -36,7 +36,8 @@ async function copy(hex: string) {
 type Sample = Point & { hex: string | null };
 export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | null>; work: string }) {
   const colors = useArtistTools((s) => s.colors),
-    active = useArtistTools((s) => s.tool?.kind === 'eye');
+    active = useArtistTools((s) => s.tool?.kind === 'eye'),
+    showTray = useArtistTools((s) => s.trayOpen && (s.tool?.kind === 'eye' || s.colors.length > 0));
   const [sample, set] = useState<Sample | null>(null),
     [busy, saving] = useState(false);
   const zoom = useUiScale(),
@@ -139,12 +140,15 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
           </div>
         </div>
       )}
-      {(active || colors.length > 0) && (
+      {showTray && (
         <aside className="artist-tray artist-float glass" aria-label="吸色色票暫存">
           <header>
             <Pipette size={15} />
             <b>吸色色票暫存</b>
             <small>{colors.length} / 8</small>
+            <button type="button" title="關閉色票暫存" aria-label="關閉色票暫存" onClick={closeSwatchTray}>
+              <X size={13} />
+            </button>
           </header>
           {colors.length ? (
             <>
@@ -158,14 +162,31 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
                   <button
                     title="移除色票"
                     aria-label={`移除 ${v}`}
-                    onClick={() => useArtistTools.setState({ colors: colors.filter((_, j) => j !== i) })}
+                    onClick={() =>
+                      useArtistTools.setState((s) => {
+                        const next = s.colors.filter((_, j) => j !== i);
+                        return {
+                          colors: next,
+                          trayOpen: s.tool?.kind === 'eye' || next.length > 0 ? s.trayOpen : false,
+                        };
+                      })
+                    }
                   >
                     <X size={13} />
                   </button>
                 </div>
               ))}
               <footer>
-                <button onClick={() => useArtistTools.setState({ colors: [] })}>清空</button>
+                <button
+                  onClick={() =>
+                    useArtistTools.setState((s) => ({
+                      colors: [],
+                      trayOpen: s.tool?.kind === 'eye' ? s.trayOpen : false,
+                    }))
+                  }
+                >
+                  清空
+                </button>
                 <button
                   className="artist-primary"
                   disabled={busy}
@@ -178,7 +199,7 @@ export function Eyedropper({ stage, work }: { stage: RefObject<Konva.Stage | nul
                           x: Math.max(12, Math.min(p.x + 38, innerWidth * 0.55)),
                           y: Math.max(72 * zoom, Math.min(p.y + 38, innerHeight * 0.56)),
                         });
-                        finishTool();
+                        closeSwatchTray();
                       } finally {
                         saving(false);
                       }

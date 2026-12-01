@@ -1,23 +1,38 @@
 import { z } from 'zod';
 import { label } from './common.js';
 
-const fields = {
+const coordinatePairs = () =>
+  z.array(z.number().min(0).max(1)).refine((points) => points.length % 2 === 0, 'Expected coordinate pairs');
+const baseFields = {
   color: label,
   width: z.number().positive(),
-  points: z.array(z.number().min(0).max(1)).refine((points) => points.length % 2 === 0, 'Expected coordinate pairs'),
 };
 const storedStrokeSchema = z.discriminatedUnion('tool', [
-  z.strictObject({ tool: z.enum(['pen', 'ellipse', 'arrow']), ...fields }),
+  z.strictObject({
+    tool: z.enum(['pen', 'ellipse', 'arrow']),
+    ...baseFields,
+    points: coordinatePairs().describe(
+      'Flat normalized 0–1 image coordinates [x, y, ...] (top-left origin): pen=[x1,y1,x2,y2,...] (min 1 pair; 1 pair draws a dot, 2+ draws a polyline), ellipse=[x1,y1,x2,y2] bounding-box opposite corners, arrow=[x1,y1,x2,y2] from tail (x1,y1) to arrowhead (x2,y2).',
+    ),
+  }),
   z.strictObject({
     tool: z.literal('text'),
-    ...fields,
+    ...baseFields,
+    points: coordinatePairs().describe(
+      'Flat normalized 0–1 [x, y] top-left anchor coordinate on the image (origin top-left).',
+    ),
     text: z.string().min(1),
-    font_size: z.number().positive().optional(),
+    font_size: z
+      .number()
+      .positive()
+      .optional()
+      .describe('Optional font size as a fraction of image height (e.g. 0.03).'),
     background: z
       .string()
       .regex(/^#[\da-f]{6}$/i)
       .nullable()
-      .optional(),
+      .optional()
+      .describe('Optional #rrggbb label background fill, or null for transparent.'),
   }),
 ]);
 export const strokeDataSchema = storedStrokeSchema.refine(

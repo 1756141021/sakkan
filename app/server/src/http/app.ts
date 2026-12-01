@@ -50,6 +50,7 @@ export async function createServer(
     keys?: Keys;
     transition?: string;
     port?: number;
+    htmlPort?: number | (() => number | undefined);
     dev?: boolean;
     debug?: boolean | DebugLog;
     adapters?: typeof adapters | false;
@@ -69,11 +70,18 @@ export async function createServer(
         .type('application/json')
         .send(error.publicBody ?? { reason: code === 500 ? '伺服器處理失敗' : error.message });
     });
+    const htmlPort =
+      options.htmlPort === undefined
+        ? undefined
+        : typeof options.htmlPort === 'function'
+          ? options.htmlPort
+          : () => options.htmlPort as number;
     const { loginPath, agentToken } = await secure(app, options.keys ?? env.platform, !!options.dev, log, {
       transition: options.transition,
       port: options.port,
+      htmlPort,
     });
-    folderRoutes(app, env, options.folders);
+    folderRoutes(app, env, { ...options.folders, ...(htmlPort && { htmlPort }) });
     await app.register(multipart, { limits: { fileSize: maxBytes, files: 1, fields: 2, parts: 3 } });
     app.addContentTypeParser(
       /^(?:image\/[\w.+-]+|application\/octet-stream)(?:;|$)/i,

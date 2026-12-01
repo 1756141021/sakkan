@@ -11,6 +11,7 @@ export type FolderControl = {
   select?: ReturnType<typeof folderPicker>;
   error?: () => string | undefined;
   change?: (next: FolderSelection, move: boolean, reply: FastifyReply) => Promise<void>;
+  htmlPort?: () => number | undefined;
 };
 export function folderRoutes(app: FastifyInstance, selection: FolderSelection, control: FolderControl = {}) {
   const generation = randomUUID();
@@ -21,11 +22,13 @@ export function folderRoutes(app: FastifyInstance, selection: FolderSelection, c
   register(app, 'getFolders', (_req, reply) => {
     reply.header('Cache-Control', 'no-store');
     const error = control.error?.();
+    const htmlPort = control.htmlPort?.();
     return {
       agent_dir: selection.agentDir,
       works_dir: selection.worksDir,
       source: selection.source,
       can_pick: !!pick,
+      ...(htmlPort && htmlPort > 0 && { html_port: htmlPort }),
       ...(error && { restart_error: error }),
     };
   });

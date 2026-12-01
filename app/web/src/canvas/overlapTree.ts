@@ -113,7 +113,7 @@ export function layerTree(layers: Tile[]) {
   const roots: (Tile | Folder)[] = [],
     folders: Folder[] = [],
     parent = new Map<string, Folder>(),
-    lower = new Map<string, Tile>(),
+    lower = new Map<string, Entry>(),
     clips = new Map<string, Tile[]>();
   let last: Folder | undefined;
   for (const t of layers) {
@@ -132,18 +132,19 @@ export function layerTree(layers: Tile[]) {
     parent.set(t.id, last);
   }
   function siblings(nodes: (Tile | Folder)[]) {
-    let base: Tile | undefined, prev: Tile | undefined;
+    let base: Entry | undefined, prev: Entry | undefined;
     for (const n of nodes) {
       if ('members' in n) {
         siblings(n.members);
-        base = prev = undefined;
+        base = prev = n;
         continue;
       }
       if (prev) lower.set(n.id, prev);
       if (n.data_json.clipping === true && base) {
-        const list = clips.get(base.id) ?? [];
+        const key = keyOf(base);
+        const list = clips.get(key) ?? [];
         list.push(n);
-        clips.set(base.id, list);
+        clips.set(key, list);
       } else base = n.data_json.clipping === true ? undefined : n;
       prev = n;
     }

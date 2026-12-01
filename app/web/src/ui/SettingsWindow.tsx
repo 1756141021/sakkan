@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings, X } from 'lucide-react';
 import { useStore } from 'zustand';
 import { restarting } from '../api/connection';
+import { editable } from '../input/match';
 import { FolderSettings } from './FolderSettings';
 import { ProfileSettings } from './ProfileSettings';
 import { CanvasSettings, MarkSetting, ScaleSetting } from './DisplaySettings';
@@ -10,10 +11,43 @@ import { InputPanel } from './InputMenu';
 import './settings.css';
 
 const categories = ['資料夾', '名稱與頭像', '畫布', '介面大小', '「新」字', '快捷鍵和滑鼠'] as const;
-function SettingsWindow({ dismiss }: { dismiss: () => void }) {
+export type SettingsCategory = (typeof categories)[number];
+
+export function shouldOpenShortcutsKey(
+  e: Pick<
+    KeyboardEvent,
+    | 'key'
+    | 'code'
+    | 'shiftKey'
+    | 'ctrlKey'
+    | 'metaKey'
+    | 'altKey'
+    | 'defaultPrevented'
+    | 'isComposing'
+    | 'repeat'
+    | 'target'
+  >,
+): boolean {
+  if (e.defaultPrevented || e.isComposing || e.repeat) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key !== '?' && !(e.shiftKey && e.code === 'Slash')) return false;
+  if (editable(e.target)) return false;
+  if (typeof document !== 'undefined' && document.querySelector?.('dialog:modal, [role="dialog"][aria-modal="true"]'))
+    return false;
+  if (restarting.getState()) return false;
+  return true;
+}
+
+export function SettingsWindow({
+  dismiss,
+  initialCategory = '資料夾',
+}: {
+  dismiss: () => void;
+  initialCategory?: SettingsCategory;
+}) {
   const dialog = useRef<HTMLDialogElement>(null),
     area = useRef<HTMLDivElement>(null);
-  const [category, select] = useState<(typeof categories)[number]>('資料夾');
+  const [category, select] = useState<SettingsCategory>(initialCategory);
   const restart = useStore(restarting);
   const close = () => {
     if (!restarting.getState()) dismiss();
@@ -87,21 +121,32 @@ function SettingsWindow({ dismiss }: { dismiss: () => void }) {
   );
 }
 export function SettingsButton() {
-  const [open, setOpen] = useState(false);
+  const [initialCategory, setInitialCategory] = useState<SettingsCategory | null>(null);
+  const open = initialCategory !== null;
+  useEffect(() => {
+    if (open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!shouldOpenShortcutsKey(e)) return;
+      e.preventDefault();
+      setInitialCategory('快捷鍵和滑鼠');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
   return (
     <>
       <button
         type="button"
-        title="設定"
+        title="設定（按 ? 查看快捷鍵）"
         aria-haspopup="dialog"
         aria-expanded={open}
         className="glass settings-button"
-        onClick={() => setOpen(true)}
+        onClick={() => setInitialCategory('資料夾')}
       >
         <Settings size={14} />
         設定
       </button>
-      {open && <SettingsWindow dismiss={() => setOpen(false)} />}
+      {open && <SettingsWindow initialCategory={initialCategory} dismiss={() => setInitialCategory(null)} />}
     </>
   );
 }

@@ -147,7 +147,9 @@ small {
   font-size: var(--size-xs);
   padding: 2px 10px;
   color: var(--text-soft);
-  pointer-events: none;
+}
+.zoom:hover {
+  color: var(--text);
 }
 .toast-wrap {
   position: absolute;
