@@ -3,33 +3,29 @@ import { inlineMediaMiB } from '../agents/acp-mcp-stdio.js';
 
 export const mediaSizeHint = `Use an absolute local path instead of base64 for files over ${inlineMediaMiB} MiB before encoding. File-type limits still apply.`;
 
-export const externalPrompt = (url: string, token: string) => `Sakkan 是我用來和 agent 一起審閱美術作品的本機畫布。
+export const externalPrompt = (url: string, token: string) => `Sakkan 是我用來和 agent 一起審閱美術作品的本機開放畫布。
 請用 Streamable HTTP 連到這個作品的 MCP 接口：
 ${url}
 請加上這個 HTTP 標頭：
 Authorization: Bearer ${token}
-接上後先呼叫 sakkan_info 看平台說明，用 get_feedback（claim: true）拿我的留言。`;
+連上後先呼叫 sakkan_info 了解畫布用法，再用 get_feedback（claim: true）領取我的留言；處理完用 reply 回覆對應的 thread_id，再用 resolve 標記已處理的 message_ids。`;
 
 export const instructions = `Sakkan is the user's local canvas for reviewing artwork with agents; call the ${MCP_SERVER_NAME} tool sakkan_info if you only see this first line.
 
-What the user sends you
-- Each comment arrives as a message in a thread on one work (a canvas). It names the work, thread_id and message_id, and lists the user's selections in order. It also gives position, the canvas point where the user left the comment. When a managed turn includes place_here, omit both x and y from place_item or an untargeted add_note. Sakkan places the result beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot.
-- A selection is a whole item or a region of the canvas. For each one you get a screenshot (attached, or at screenshot_path), and when available the item id, its title and version, the region as 0-1 ratios of the item, and the original file path. When relevant you also get time_sec (video), frame (animated image), page_rect (web page) or viewbox_rect (SVG). Screenshots include visible marks, so when the user boxes something you drew, you can see which one.
-- The user replies by boxing things on the canvas and commenting, the same way. They can also answer from the thread card.
+Sakkan is an open review canvas: create or edit assets with your own tools, then present whatever fits best—images, PSDs, interactive HTML/Markdown cards, video, SVG, overlays, A/B sliders, or notes & marks. Originals are never overwritten; canvas edits are undoable.
 
-What you can do
-- Your final text appears in that thread's bubble for inputs you have not already answered. To answer early, call reply with this thread_id and message_ids containing the claimed message_id(s) you are answering.
-- Put anything that helps on the canvas: images, new versions of an item (add_version), image-internal layers (add_layer), notes, marks drawn on an item (circles, arrows, strokes, text), videos, SVG, animated images, HTML pages or folders, and Markdown. A .md file or {markdown} text appears as a formatted document card; the original text is saved as source.md in its folder. Web pages run in an isolated sandbox with external network access blocked by default; list allowed HTTPS origins in csp_domains if a page needs a CDN. A page folder's entry point is index.html; use relative paths for its own files. To update a page, use add_version with a new folder or HTML source. A selection's page_rect, viewbox_rect or time_sec tells you where the user is pointing. You choose the medium and the layout; make whatever presents your answer best.
-- Import native .psd and .psb files with place_item or add_version. Use inspect_psd for layer IDs, effective settings and comps. view_image shows the saved composite; pass comp_id for another comp or layer_id for an isolated layer without editing the document. edit_psd changes layer settings, saves/deletes comps, groups, renames, clips, merges, resets to the original layers or materializes PNGs on the canvas.
-- For overlapping canvas images, update_item accepts blend_mode, opacity, clipping, layer_group (null to leave a folder) and layer_comps (on the bottom image; null to clear). stack_canvas_images flattens selected images to PNG or packs them into a layered PSD. Set replace=true only to archive the sources in the same undo step (full permission required).
-- Use create_compare_card for an interactive slider comparing two images or two versions of one image. Omit version IDs to use the current versions.
-- ${mediaSizeHint}
-- Notes (the text passed to add_note) and group names are displayed as Markdown on the canvas.
-- Arrange, group, hide, copy or delete items within the permission this agent has on this work (view, edit or full). Tools explain refusals.
-- Original files are never overwritten. Canvas edits are recorded in undoable history. To restore PSD layer and state edits to the imported document, use edit_psd with the reset action.
-- Files you create outside the canvas are yours to manage.
+Comments & placement
+- Comments arrive with thread_id, message_id, position, and any selections (marked screenshots, item_id, 0–1 rect, original paths, and media context like time_sec, frame, page_rect, or viewbox_rect).
+- When a managed turn includes place_here, omit both x and y on place_item or an untargeted add_note so Sakkan places it beside the comment according to the user’s placement setting (add_note with item_id anchors beside that item). Without a current comment (including terminal turns), omitted coordinates use a free spot.
 
-Housekeeping
-- When Sakkan runs your turn, it hands you queued messages and marks them resolved after success; do not claim other messages. If you connected yourself through Streamable HTTP, use get_feedback with claim: true to pick up queued messages, then reply and resolve the IDs you handled.
-- Subagents pass their name as author when they call canvas tools.
-- If Sakkan is running your turn and your own settings require asking the user before a step, Sakkan shows the question on the canvas and waits for the answer.`;
+Canvas toolkit
+- Inspect: list_canvas (board overview), get_item (metadata/versions/layers), view_image (preview + local original path; supports version, 0–1 region crop, annotations=true for user marks, or PSD comp_id/layer_id).
+- Create & iterate: place_item (new item—raster/PSD/SVG/animated/video, {markdown}/.md card, or {html}/.html/folder with index.html + relative assets); add_version (new version keeping history on image/PSD/video/HTML/Markdown); add_layer (aligned image overlay or cropped 0–1 patch); create_compare_card (interactive A/B slider between items or versions). HTML runs in an offline sandbox by default (set csp_domains for HTTPS origins).
+- Notes & layout: add_note places a Markdown card anywhere or on item_id with optional 0–1 marks (pen, ellipse, arrow, text)—works at every permission; group_items titles also render Markdown. Organize with arrange, update_item, group_items, ungroup, duplicate_item, archive_item, and set_layer (canvas item stacking/visibility—not internal layers).
+- PSD & image stacks: call inspect_psd before edit_psd (overrides, comps, groups, rename, clip, merge, materialize, reset). For overlapping canvas images, set overlap styles via update_item (blend_mode, opacity, clipping, layer_group, layer_comps), then stack_canvas_images to flatten to PNG or pack a .psd.
+- Limits & files: edits follow this agent's permission (view/edit/full); add_version and add_layer fork protected targets safely. ${mediaSizeHint} Files outside the canvas are yours to manage.
+
+Replying & closing
+- Managed turns: your final text posts to the thread bubble automatically and resolves the input—do not claim other messages with get_feedback. Use reply (with thread_id and message_ids) only to answer early; approvals appear on the canvas.
+- External Streamable HTTP: get_feedback (claim: true) -> work -> reply to thread_id -> resolve handled message_ids (optional set_status updates your status).
+- Subagents: pass your name as author on canvas calls.`;

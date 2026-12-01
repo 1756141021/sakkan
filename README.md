@@ -95,6 +95,21 @@ pnpm build
 | 吸色滴管 | `I` | `I` |
 | 操作網頁或 Markdown 卡 | 雙擊物件原地互動，`Esc` 退出 | 同左 |
 
+## 給 AI Agent 的 MCP 接口
+
+內建 agent 會自動接上目前作品的 MCP；外部 agent 可從畫布右鍵選單點「**接上其他 agent**」複製連線提示詞（含 Streamable HTTP 網址與 `Authorization: Bearer <token>`）。連上後呼叫 `sakkan_info` 即可取得精簡版完整操作指南。
+
+畫布本身是開放的——agent 可用自己的工具生圖、修圖或寫網頁，再依情境自由選擇最適合的呈現方式：
+
+| 想做什麼 | 可用工具 |
+| --- | --- |
+| 了解畫布與看圖 | `sakkan_info`、`list_canvas`、`get_item`、`view_image`（裁切、含標註、PSD 圖層／組合，並回傳原檔路徑） |
+| 放素材、出新版與對比 | `place_item`（圖／PSD／影片／SVG／動圖／HTML 網頁或資料夾／Markdown）、`add_version`（保留歷史出新版）、`add_layer`（對齊疊圖／局部測試）、`create_compare_card`（互動 A/B 拉桿對比卡） |
+| 寫備註與畫標記 | `add_note`（Markdown 備註，可附於物件旁並加上筆畫、橢圓、箭頭或文字標記，任何權限皆可用） |
+| 操作 PSD 與重疊圖層 | `inspect_psd` → `edit_psd`（原生 PSD 圖層／組合／合併／重置）；`update_item`（設定畫布重疊混合模式／不透明度／剪裁／資料夾／組合）＋ `stack_canvas_images`（展平 PNG 或打包 `.psd`） |
+| 整理畫布物件 | `arrange`、`update_item`、`group_items`、`ungroup`、`set_layer`（調整畫布物件前後層與顯示／隱藏）、`duplicate_item`、`archive_item` |
+| 收發留言與狀態 | `get_feedback`（外部接線用 `claim: true`）、`reply`、`resolve`、`set_status`（內建託管回合結束時會自動回覆並結案） |
+
 ## 作品怎麼存
 
 一張畫布就是一個作品，所有改動自動存檔。每個作品在作品資料夾內各自獨立（如 `2026-12-01_1430_k3f9q2/`），內含 SQLite 資料庫 `work.db`、縮圖 `cover.webp`、原檔 `images/` 與留言截圖 `selections/`。資料夾與內部檔名僅使用英數字，作品名稱與中文原檔名記於資料庫中；備份或搬家直接複製作品資料夾即可，手動複製出的副本會自動從複製時刻分岔 agent 記憶。封存的項目不會自動刪除。
