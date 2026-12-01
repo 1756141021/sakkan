@@ -9,7 +9,7 @@ Sakkan is a local-first infinite canvas for visual review and co-creation where 
 
 Sakkan focuses purely on viewing, comparing, annotating, and communicating—generation, retouching, compositing, and web prototyping stay in each agent's own toolset, while all 23 built-in MCP tools let agents place and organize results straight onto your canvas.
 
-![Sakkan infinite canvas: right-click region #1 selection with AI comment bubble and side-by-side result](docs/images/hero-review.webp)
+![Sakkan infinite canvas: right-click region #1 selection on the sunset conservatory artwork with AI comment bubble and moonlit starry sea result](docs/images/hero-review.webp)
 *Right-drag region `#1` to talk directly on the artwork—crops, coordinates, and file paths are attached automatically right beside the new render.*
 
 ---
@@ -35,12 +35,13 @@ You only need three moves:
 
 ### Visual Highlights
 
-![Sakkan interactive A/B slider compare card on canvas: golden sunset vs pixel-aligned moonlight](docs/images/hero-compare.webp)
-*Interactive A/B compare card: drag the split bar, follow cursor, zoom into details, or press `S` to swap right on the canvas.*
-
-| Live Overlap Layers & One-Click `.psd` Pack | Artist Toolkit: 11×11 Eyedropper Loupe & Swatch Card |
+| Interactive A/B Slider Compare Card | Live Overlap Layers, Radio Variants & `.psd` Pack |
 | --- | --- |
-| ![Sakkan live overlap layer panel with Screen sakura lighting effect and layer controls](docs/images/hero-layers.webp) | ![Sakkan 11×11 pixel eyedropper loupe, swatch tray, and mini canvas swatch card](docs/images/hero-tools.webp) |
+| ![Sakkan interactive A/B slider compare card on canvas: golden sunset vs pixel-aligned moonlight](docs/images/hero-compare.webp)<br>*Drag the split bar, follow cursor, zoom into details, or press `S` to swap right on the canvas.* | ![Sakkan live overlap layer panel with Multiply lineart, exclusive radio folder, layer comps, and one-click PSD pack](docs/images/hero-layers.webp)<br>*Multiply lineart, exclusive radio folder, and layer comps—switch variants live and pack to `.psd` in one click.* |
+
+| 11×11 Eyedropper Loupe & Swatch Card | `Alt+G` Grayscale Value Check × Markdown Notes |
+| --- | --- |
+| ![Sakkan 11×11 pixel eyedropper loupe, swatch tray, and mini canvas swatch card](docs/images/hero-tools.webp)<br>*Press `I` for an 11×11 pixel loupe, copy HEX/RGB, and pin mini swatch cards onto the canvas.* | ![Sakkan Alt+G grayscale value check across multiple illustrations side by side with a live Markdown review note card](docs/images/hero-inspect.webp)<br>*Toggle `Alt+G` to inspect tonal values across multiple artworks alongside live Markdown review notes.* |
 
 ---
 
