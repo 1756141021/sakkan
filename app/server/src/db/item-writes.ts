@@ -80,6 +80,16 @@ export function change(s: Step, item: Item, changes: Changes) {
   const mark = ['x', 'y', 'w', 'h'].some((k) => k in changes);
   return s.write(item, changes, mark ? newMark(actor) : {});
 }
+function nextZ(top: string) {
+  if (top < 'a0000000000') return 'a0000000000';
+  const increment = (prefix: string, digits: string) =>
+    prefix + (parseInt(digits, 36) + 1).toString(36).padStart(10, '0');
+  const standard = /^a([0-9a-z]{10})/.exec(top);
+  if (standard && standard[1] !== 'zzzzzzzzzz') return increment('a', standard[1]);
+  const suffix = /^([\s\S]*~)([0-9a-z]{10})/.exec(top);
+  if (suffix && suffix[2] !== 'zzzzzzzzzz') return increment(suffix[1], suffix[2]);
+  return `${top}~0000000000`;
+}
 export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
   const { h, actor } = s;
   const input = rest.createItem.request.safeParse({ params: { id: h.id }, body: fields });
@@ -87,8 +97,6 @@ export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
   if (fields.locked !== undefined && actor !== 'user') authorize(h, actor, 'lock');
   const time = now();
   const top = String(h.db.prepare('SELECT MAX(z) z FROM items WHERE archived_at IS NULL').get()?.z ?? '');
-  const counter = /^a[0-9a-z]{10}$/.test(top) ? parseInt(top.slice(1), 36) + 1 : 0;
-  const index = `a${counter.toString(36).padStart(10, '0')}`;
   const item = itemSchema.parse({
     parent_id: null,
     x: 0,
@@ -96,11 +104,11 @@ export function create(s: Step, fields: RequestOf<'createItem'>['body']) {
     w: 200,
     h: 150,
     rotation: 0,
-    z: index > top ? index : top + 'V',
     hidden: false,
     locked: false,
     data_json: {},
     ...input.data.body,
+    z: input.data.body.z ?? nextZ(top),
     id: ulid(),
     work_id: h.id,
     owner: actor,

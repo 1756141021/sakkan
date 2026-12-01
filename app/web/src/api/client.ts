@@ -178,6 +178,16 @@ export async function send<K extends Endpoint>(key: K, url: string, init: Reques
     throw error;
   }
 }
+const binaryEndpoints: ReadonlySet<Endpoint> = new Set<Endpoint>([
+  'downloadItem',
+  'getCover',
+  'getBlob',
+  'getThumb',
+  'avatarFile',
+  'exportPsdPng',
+  'exportCanvasStack',
+  'psdAsset',
+]);
 async function parseResponse<K extends Endpoint>(key: K, response: Response): Promise<ResponseOf<K>> {
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
@@ -201,10 +211,7 @@ async function parseResponse<K extends Endpoint>(key: K, response: Response): Pr
       detail.conflict_id,
     );
   }
-  const value =
-    key === 'exportPsdPng' || key === 'exportCanvasStack' || key === 'psdAsset'
-      ? new Uint8Array(await response.arrayBuffer())
-      : await response.json();
+  const value = binaryEndpoints.has(key) ? new Uint8Array(await response.arrayBuffer()) : await response.json();
   return rest[key].response.parse(value) as ResponseOf<K>;
 }
 // While offline, the shared health check owns retries for all streams. Otherwise preserve the SSE retry delay.

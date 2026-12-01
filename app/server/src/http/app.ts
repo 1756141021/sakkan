@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
-import { DEV_PORT, HOST } from '@sakkan/shared';
+import { DEV_PORT } from '@sakkan/shared';
 import { Catalog } from '../works/catalog.js';
 import type { FolderSelection, environment } from '../works/environment.js';
 import { folderRoutes, type FolderControl } from './folders.js';
@@ -22,7 +22,7 @@ import { debugHttp } from './debug-http.js';
 import { register } from './register.js';
 
 export async function webRoutes(app: FastifyInstance, dev?: boolean) {
-  if (dev) app.get('/', (_req, reply) => reply.redirect(`http://${HOST}:${DEV_PORT}/`));
+  if (dev) app.get('/', (req, reply) => reply.redirect(`http://${req.headers.host!.split(':')[0]}:${DEV_PORT}/`));
   else await app.register(fastifyStatic, { root: join(programRoot, 'app', 'web', 'dist') });
 }
 export async function setupServer(

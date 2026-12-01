@@ -47,7 +47,14 @@ export function snapshotBrowser(browser: Browser, settle = () => delay(1000)): S
             Math.min(4000, await page.evaluate(() => document.documentElement.scrollHeight)),
           );
           onMeasure(height);
-          await page.setViewportSize({ ...viewport, height });
+          const scale = viewport.width > 2048 ? 2048 / Math.max(viewport.width, height) : 1;
+          if (scale < 1) {
+            // Preserve the measured line breaks when the thumbnail viewport shrinks.
+            await page.evaluate((zoom) => {
+              document.documentElement.style.zoom = String(zoom);
+            }, scale);
+          }
+          await page.setViewportSize({ width: Math.round(viewport.width * scale), height: Math.round(height * scale) });
         }
         const png = await page.screenshot({ type: 'png', timeout: readyTimeout });
         if (pageError) throw pageError;

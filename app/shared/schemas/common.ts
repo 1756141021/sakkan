@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const id = z.ulid();
+export const id = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/, 'Invalid uppercase ULID');
 export const timestamp = z.iso.datetime({ offset: true });
 export const rev = z.int().nonnegative();
 export const sha = z.hash('sha256');

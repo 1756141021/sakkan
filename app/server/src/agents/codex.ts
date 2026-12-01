@@ -285,7 +285,7 @@ class CodexProcess {
           return null;
         this.rpc.trace(`權限詢問 ${method} ${request.kind}`);
         const answer = await this.ctx?.ask({ ...request, signal });
-        return !signal.aborted && answer ? answer : null;
+        return !signal.aborted && answer != null ? answer : null;
       });
     } finally {
       this.questions.delete(id);

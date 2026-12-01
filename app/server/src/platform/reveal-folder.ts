@@ -30,10 +30,26 @@ function openFolder(command: string, args: string[], windowsHide: boolean) {
   return new Promise<void>((resolve, reject) => {
     // Explorer honors the startup show flag; hiding it also hides the folder window it opens.
     const child = launchLogged(command, args, () => spawn(command, args, { stdio: 'ignore', windowsHide }));
-    child.once('error', reject);
-    child.once('spawn', () => {
+    let timer: NodeJS.Timeout | undefined;
+    const success = () => {
+      clearTimeout(timer);
+      child.off('exit', exited);
       child.unref();
       resolve();
+    };
+    const exited = (code: number | null, signal: string | null) => {
+      clearTimeout(timer);
+      if (code === 0) success();
+      else reject(Error(`${command} 開啟資料夾失敗（${signal ?? code}）`));
+    };
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('spawn', () => {
+      if (!windowsHide) return success();
+      child.once('exit', exited);
+      timer = setTimeout(success, 1500);
     });
   });
 }

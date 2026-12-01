@@ -12,8 +12,11 @@ export class ModelCache {
 
   get(h: WorkHandle, agentId: Agent['id'], adapter: AgentAdapter, live?: () => Promise<ModelCatalog | undefined>) {
     const key = `${h.id}:${agentId}`;
+    const now = Date.now();
+    for (const [id, entry] of this.entries) if (entry.expires <= now) this.entries.delete(id);
     const existing = this.entries.get(key);
-    if (existing && Date.now() < existing.expires) return existing.pending;
+    if (existing) return existing.pending;
+    if (this.entries.size >= 128) this.entries.delete(this.entries.keys().next().value!);
     const entry: Entry = {
       expires: Infinity,
       pending: Promise.resolve()
@@ -30,7 +33,7 @@ export class ModelCache {
           return catalog;
         })
         .catch((error: unknown) => {
-          this.entries.delete(key);
+          if (this.entries.get(key) === entry) this.entries.delete(key);
           return fail(503, publicError(error));
         }),
     };

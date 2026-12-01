@@ -1,5 +1,5 @@
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { AgentFailure } from '../agents/adapter.js';
 
@@ -33,13 +33,17 @@ const npmPackages = new Map([
   ['codex', '@openai/codex'],
 ]);
 function npmBin(shim: string, name: string, pkg: string) {
-  const root = join(dirname(shim), 'node_modules', pkg);
-  try {
-    const { bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    const entry = resolve(root, typeof bin === 'string' ? bin : bin[name]);
-    if (executable(entry)) return entry;
-  } catch {
-    /* Non-npm shims are not executed. */
+  const dir = dirname(shim);
+  const roots = [join(dir, 'node_modules', pkg)];
+  if (basename(dir) === '.bin') roots.push(join(dirname(dir), pkg));
+  for (const root of roots) {
+    try {
+      const { bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+      const entry = resolve(root, typeof bin === 'string' ? bin : bin[name]);
+      if (executable(entry)) return entry;
+    } catch {
+      /* Non-npm shims are not executed. */
+    }
   }
 }
 export function agentCommand(name: string, searchPath = process.env.PATH ?? ''): Command {

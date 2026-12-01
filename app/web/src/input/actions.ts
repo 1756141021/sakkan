@@ -13,6 +13,7 @@ export type Platform = 'mac' | 'other';
 type Action = {
   group: Group;
   name: string;
+  label?: (p: Platform) => string;
   kinds: readonly Kind[];
   place: Place;
   fixed?: true;
@@ -55,6 +56,8 @@ function context(gesture: 'click' | 'drag', platform: Platform, add = false) {
     ...(platform === 'mac' ? [mouse('left', gesture, { ...mods, ...control })] : []),
   ];
 }
+
+const pauseSnapLabel = (p: Platform) => `拖的時候按住 ${p === 'mac' ? '⌘' : 'Ctrl'} 暫時不吸附`;
 
 export const actions = {
   panBlank: view('平移畫面（空白處）', ['drag'], 'blank', () => [mouse('left', 'drag')]),
@@ -104,7 +107,8 @@ export const actions = {
   moveItem: fixed('拖物件移動', 'drag', 'item', mouse('left', 'drag')),
   resizeItem: fixed('拉四角縮放', 'drag', 'item', mouse('left', 'drag')),
   pauseSnap: {
-    ...fixed('拖的時候按住 Ctrl 暫時不吸附', 'drag', 'item', mouse('left', 'drag', control)),
+    ...fixed(pauseSnapLabel('other'), 'drag', 'item', mouse('left', 'drag', control)),
+    label: pauseSnapLabel,
     defaults: (p) => [mouse('left', 'drag', primary(p))],
   } satisfies Action,
   escape: fixed('關閉或取消', 'key', 'any', key('Escape')),
@@ -115,6 +119,10 @@ export const actions = {
 } as const;
 
 export type ActionId = keyof typeof actions;
+export function actionName(id: ActionId, platform = platformOf()): string {
+  const action = actions[id];
+  return action.label?.(platform) ?? action.name;
+}
 export function snapPaused(event: { ctrlKey?: boolean; metaKey?: boolean }, platform = platformOf()) {
   const binding = actions.pauseSnap.defaults(platform)[0];
   return !!((binding.ctrl && event.ctrlKey) || (binding.meta && event.metaKey));

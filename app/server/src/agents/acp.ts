@@ -116,10 +116,13 @@ class AcpProcess {
   private readonly commandUpdates = new EventTarget();
   // session/new and session/fork may deliver notifications before the response names the new session.
   private earlyCommands = new Map<string, SlashCommand[]>();
+  private earlyCursors = new Map<string, Map<string, boolean>>();
   private capabilities?: Capabilities;
   private turn?: { chunks: string[]; signal: AbortController; interrupted: boolean; tools: Map<string, ToolSummary> };
   private closing?: Promise<void>;
   private position: string | null = null;
+  private cursors = new Map<string, boolean>();
+  private replayUntil?: string;
   private provisional = false;
   nativeSessionId: string | null = null;
   modelWarning?: AgentFailure;
@@ -192,9 +195,9 @@ class AcpProcess {
     if (error instanceof AgentFailure) return error;
     return new AgentFailure(`${publicError(error)}（ACP ${method}）`);
   }
-  private async setup<T>(method: string, action: (rpc: ClientContext) => Promise<T>) {
+  private async setup<T>(method: string, action: (rpc: ClientContext) => Promise<T>, timeoutMs?: number) {
     try {
-      return await modelRequest(action(this.connection.agent));
+      return await modelRequest(action(this.connection.agent), undefined, timeoutMs);
     } catch (error) {
       throw this.failure(error, method);
     }
@@ -247,7 +250,16 @@ class AcpProcess {
       this.nativeSessionId = native;
       this.position = session.nativePosition ?? null;
       const method = caps?.sessionCapabilities?.resume ? 'session/resume' : 'session/load';
-      const response = await this.setup(method, (rpc) => rpc.request(method, { ...params, sessionId: native }));
+      this.replayUntil = this.position ?? undefined;
+      const response = await this.setup(
+        method,
+        (rpc) => rpc.request(method, { ...params, sessionId: native }),
+        method === 'session/load' ? 60_000 : undefined,
+      );
+      if (this.replayUntil) {
+        this.cursors.set(this.replayUntil, true);
+        this.replayUntil = undefined;
+      }
       this.model.update(response);
     }
   }
@@ -258,6 +270,12 @@ class AcpProcess {
     this.nativeSessionId = id;
     this.commands = this.earlyCommands.get(id);
     this.earlyCommands.clear();
+    const cursors = this.earlyCursors.get(id);
+    if (cursors) {
+      this.cursors = cursors;
+      for (const [cursorId, forkable] of cursors) if (forkable) this.position = cursorId;
+    }
+    this.earlyCursors.clear();
     this.provisional = true;
     this.model.update(state, fresh);
   }
@@ -289,7 +307,15 @@ class AcpProcess {
       } else this.earlyCommands.set(sessionId, commands);
       return;
     }
-    if (sessionId !== this.nativeSessionId) return;
+    if (sessionId !== this.nativeSessionId) {
+      if (!this.nativeSessionId && update.sessionUpdate === 'cursor_update') {
+        const cursors = this.earlyCursors.get(sessionId) ?? new Map<string, boolean>();
+        this.earlyCursors.set(sessionId, cursors);
+        const { cursorId, capabilities } = update;
+        cursors.set(cursorId, capabilities === undefined ? !!cursors.get(cursorId) : !!capabilities?.fork);
+      }
+      return;
+    }
     if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
       this.turn?.chunks.push(update.content.text);
       if (this.turn && !this.turn.interrupted) this.ctx.onProgress?.({ type: 'text', delta: update.content.text });
@@ -308,11 +334,24 @@ class AcpProcess {
       }
     }
     if (update.sessionUpdate === 'config_option_update') this.model.update(update);
-    if (update.sessionUpdate === 'cursor_update' && update.capabilities !== undefined) {
-      if (update.capabilities?.fork) this.position = update.cursorId;
-      else if (this.position === update.cursorId) this.position = null;
-      else return;
-      if (!this.provisional) this.managed?.onNativePosition?.(sessionId, this.position);
+    if (update.sessionUpdate === 'cursor_update') {
+      const { cursorId, capabilities } = update;
+      const previous = this.cursors.get(cursorId);
+      const forkable = capabilities === undefined ? (previous ?? this.position === cursorId) : !!capabilities?.fork;
+      this.cursors.set(cursorId, forkable);
+      // The prefix of a load replay predates the persisted checkpoint.
+      if (this.replayUntil && cursorId !== this.replayUntil) return;
+      this.replayUntil = undefined;
+      if (previous === forkable) return;
+      let next = this.position;
+      if (previous === undefined && forkable) next = cursorId;
+      else if (forkable || cursorId === this.position) {
+        next = null;
+        for (const [id, available] of this.cursors) if (available) next = id;
+      }
+      if (next === this.position) return;
+      this.position = next;
+      if (!this.provisional) this.managed?.onNativePosition?.(sessionId, next);
     }
   }
   private async permission(
@@ -342,6 +381,9 @@ class AcpProcess {
   }
   get canCloseSession() {
     return !!this.capabilities?.sessionCapabilities?.close;
+  }
+  get canDeleteSession() {
+    return !!this.capabilities?.sessionCapabilities?.delete;
   }
   async listCommands() {
     if (!this.commands) {
@@ -430,10 +472,12 @@ class AcpProcess {
   }
   private async closeSession() {
     await this.interrupt();
-    if (this.canCloseSession && this.nativeSessionId && !this.connection.signal.aborted) {
-      const sessionId = this.nativeSessionId;
+    const sessionId = this.nativeSessionId;
+    if (!sessionId || this.connection.signal.aborted) return;
+    if (!this.managed && this.canDeleteSession)
+      await this.setup('session/delete', (rpc) => rpc.request('session/delete', { sessionId }));
+    else if (this.canCloseSession)
       await this.setup('session/close', (rpc) => rpc.request('session/close', { sessionId }));
-    }
   }
 }
 
@@ -454,7 +498,8 @@ export function acpAdapter(config: AcpConfig, locate: (command: string) => Comma
     try {
       await proc.initialize();
       // agy discards an unprompted session on close; never probe in a user's conversation.
-      if (!proc.canCloseSession) throw new AgentFailure(`${name} 不支援關閉暫時對話，無法在獨立對話中確認模型選項`);
+      if (!proc.canCloseSession && !proc.canDeleteSession)
+        throw new AgentFailure(`${name} 不支援關閉暫時對話，無法在獨立對話中確認模型選項`);
       await proc.openSession();
       return await proc.listModels();
     } finally {
@@ -482,7 +527,7 @@ export function acpAdapter(config: AcpConfig, locate: (command: string) => Comma
       const proc = start({ cwd, ask: async () => null, onExit() {} });
       try {
         await proc.initialize();
-        if (!proc.canCloseSession) return { commands: [] };
+        if (!proc.canCloseSession && !proc.canDeleteSession) return { commands: [] };
         await proc.openSession();
         return await proc.listCommands();
       } finally {

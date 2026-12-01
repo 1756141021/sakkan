@@ -1,5 +1,5 @@
 import type { InputBinding, InputOverrides } from '@sakkan/shared';
-import { actionIds, actions, bindingKind, platformOf, type ActionId, type Kind } from '../input/actions';
+import { actionIds, actions, actionName, bindingKind, platformOf, type ActionId, type Kind } from '../input/actions';
 import { findConflicts, isRecordableKey } from '../input/conflicts';
 import { label, sameBinding } from '../input/match';
 import { useInputs, type Bindings } from '../input/store';
@@ -14,7 +14,8 @@ export function propose(id: ActionId, binding: InputBinding, bindings: Bindings,
     return { hint: `這個操作只能用 ${actions[id].kinds.map((kind) => kindLabels[kind]).join('、')}` };
   const conflicts = findConflicts(id, binding, bindings, platform);
   const fixed = conflicts.find((other) => actions[other].fixed);
-  if (fixed) return { hint: `「${label(binding, platform)}」是固定的「${actions[fixed].name}」用的，不能用在這裡` };
+  if (fixed)
+    return { hint: `「${label(binding, platform)}」是固定的「${actionName(fixed, platform)}」用的，不能用在這裡` };
   return { binding, conflicts };
 }
 

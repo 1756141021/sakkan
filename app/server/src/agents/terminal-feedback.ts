@@ -73,12 +73,49 @@ function combine(batch_id: string, parts: Part[], pi: boolean) {
     .join('\n\n');
   return { batch_id, images, text };
 }
-async function prepare(h: WorkHandle, target: Target, ids: string[], pi: boolean) {
+const maxParts = 20;
+const maxBytes = 16 * 1024 * 1024;
+function* queuedIds(h: WorkHandle, thread: string) {
+  let after = 0;
+  for (;;) {
+    const rows = h.db
+      .prepare(
+        "SELECT rowid,id FROM messages WHERE thread_id=? AND role='user' AND status='queued' AND rowid>? ORDER BY rowid LIMIT ?",
+      )
+      .all(thread, after, maxParts);
+    for (const row of rows) {
+      after = Number(row.rowid);
+      yield String(row.id);
+    }
+    if (rows.length < maxParts) return;
+  }
+}
+async function prepare(h: WorkHandle, target: Target, ids: Iterable<string>, pi: boolean, replay: boolean) {
   const parts: Part[] = [],
     failed: string[] = [];
+  let bytes = 0;
   for (const id of ids) {
     try {
-      parts.push({ id, input: await turnInput(h, target.thread, id, pi, false) });
+      const shots = replay
+        ? 0
+        : Number(
+            h.db
+              .prepare(
+                `SELECT SUM(f.bytes) AS bytes FROM selections s JOIN files f ON f.sha=s.screenshot_blob WHERE s.message_id=?`,
+              )
+              .get(id)?.bytes ?? 0,
+          );
+      if (!replay && parts.length && bytes + shots > maxBytes) break;
+      const input = await turnInput(h, target.thread, id, pi, false);
+      if (!replay) {
+        const payload =
+          Buffer.byteLength(input.text) +
+          (pi ? input.images.reduce((sum, image) => sum + image.base64.length, 0) : shots);
+        if (parts.length && bytes + payload > maxBytes) break;
+        bytes += payload;
+      }
+      parts.push({ id, input });
+      if (!replay && (parts.length >= maxParts || bytes >= maxBytes)) break;
     } catch {
       failed.push(id);
     }
@@ -105,13 +142,8 @@ async function offer(
 ) {
   const before = readState(h, id);
   if (!before) return;
-  const rows = replay
-    ? readBatch(before)!.message_ids
-    : h.db
-        .prepare("SELECT id FROM messages WHERE thread_id=? AND role='user' AND status='queued' ORDER BY rowid")
-        .all(target.thread)
-        .map((row) => String(row.id));
-  const { parts, failed } = await prepare(h, target, rows, pi);
+  const rows = replay ? readBatch(before)!.message_ids : queuedIds(h, target.thread);
+  const { parts, failed } = await prepare(h, target, rows, pi, !!replay);
   // Reading files yields to the runner, reclaim, and work archival. Do not touch another owner's claims.
   const current = readState(h, id);
   if (

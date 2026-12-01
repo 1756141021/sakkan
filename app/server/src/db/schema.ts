@@ -204,6 +204,16 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT NOT NULL,pay
     version_id TEXT PRIMARY KEY REFERENCES versions(id), item_id TEXT NOT NULL REFERENCES items(id),
     initial_manifest_json TEXT NOT NULL, manifest_json TEXT NOT NULL, state_json TEXT NOT NULL, updated_at TEXT NOT NULL
   );`,
+  (db: DatabaseSync) => {
+    if (
+      !db
+        .prepare('PRAGMA table_info(permission_requests)')
+        .all()
+        .some((row) => row.name === 'input_json')
+    )
+      db.exec('ALTER TABLE permission_requests ADD COLUMN input_json TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS versions_by_blob ON versions(blob_sha)');
+  },
 ];
 
 const rollbackActions = new WeakMap<DatabaseSync, (() => void)[]>();

@@ -3,7 +3,7 @@ import { AVATAR_TARGETS, DEFAULT_DISPLAY_SETTINGS, DEFAULT_USER_NAME, MAX_AVATAR
 import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
-import { inputOverridesSchema } from '../schemas/inputs.js';
+import { inputOverridesPatchSchema, inputOverridesSchema } from '../schemas/inputs.js';
 import { id, label } from '../schemas/common.js';
 import { imageLayerSchema, itemSchema, versionSchema } from '../schemas/item.js';
 import { validateStrokeData } from '../schemas/stroke.js';
@@ -93,7 +93,7 @@ const settingsPatch = settingFields
       .refine((part) => part.guides !== undefined || part.grid !== undefined)
       .optional(),
     // An empty array unbinds an action; null restores its defaults. Omitted IDs are untouched.
-    inputs: z.record(z.string(), inputOverridesSchema.valueType.nullable()).optional(),
+    inputs: inputOverridesPatchSchema.optional(),
   })
   .refine(hasChanges);
 export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {

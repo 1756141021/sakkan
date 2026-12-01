@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Plus, RotateCcw, X } from 'lucide-react';
 import type { InputBinding, InputOverrides } from '@sakkan/shared';
 import { saveInputOverrides } from '../api/client';
-import { actionIds, actions, type ActionId, type Group } from '../input/actions';
+import { actionIds, actions, actionName, platformOf, type ActionId, type Group } from '../input/actions';
 import { label } from '../input/match';
 import { useInputs, type Bindings } from '../input/store';
 import { knownOverrides, planInputEdit, type Transfer } from './inputEdits';
@@ -34,7 +34,9 @@ type RowProps = {
   reset: (focus: HTMLButtonElement) => void;
 };
 function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowProps) {
-  const { name, fixed } = actions[id];
+  const { fixed } = actions[id];
+  const platform = platformOf();
+  const name = actionName(id, platform);
   return (
     <div className="input-row" data-action={id}>
       <div className="input-name">
@@ -55,7 +57,7 @@ function InputRow({ id, changed, bindings, busy, record, remove, reset }: RowPro
       <div className="input-bindings">
         {bindings.length ? (
           bindings.map((binding, index) => {
-            const text = label(binding);
+            const text = label(binding, platform);
             return (
               <span className="input-chip" key={`${text}:${index}`}>
                 {text}
@@ -102,10 +104,11 @@ function ConflictLine({
   accept: () => void;
   cancel: () => void;
 }) {
+  const platform = platformOf();
   const message = transfers
     .map(({ binding, conflicts }) => {
-      const names = conflicts.map((id) => `「${actions[id].name}」`).join('、');
-      return `「${label(binding)}」已經用在${names}`;
+      const names = conflicts.map((id) => `「${actionName(id, platform)}」`).join('、');
+      return `「${label(binding, platform)}」已經用在${names}`;
     })
     .join('；');
   return (

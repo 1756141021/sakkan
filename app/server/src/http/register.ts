@@ -13,6 +13,7 @@ export function register<K extends Endpoint>(
   app.route({
     method: contract.method,
     url: contract.path,
+    ...((name === 'events' || name === 'globalEvents') && { exposeHeadRoute: false }),
     config: { auth: contract.auth },
     handler: async (req, reply) => {
       const fields: Record<string, unknown> = {};
@@ -28,7 +29,7 @@ export function register<K extends Endpoint>(
       if (!input.success) fail(400, name === 'patchSettings' ? (input.error.issues[0]?.message ?? invalid) : invalid);
       const value = await handler(input.data as Input<K>, reply);
       if (reply.sent) return;
-      return contract.response.parse(value);
+      return req.method === 'HEAD' ? value : contract.response.parse(value);
     },
   });
 }

@@ -1,5 +1,5 @@
 import { replyKey, sendReply, setReplyText, useReplies } from './replyDraft';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { run } from '../api/workspace';
 import type { Agent, ResponseOf, Session, ThreadSummary } from '@sakkan/shared';
@@ -116,7 +116,8 @@ function ThreadTitle({
 function timeline(detail?: ResponseOf<'getThread'>) {
   if (!detail) return [];
   return [
-    ...detail.messages.map(({ message, selections, can_retry }) => ({
+    ...detail.messages.map(({ message, selections, can_retry }, index) => ({
+      index,
       can_retry,
       at: message.created_at,
       id: message.id,
@@ -125,17 +126,25 @@ function timeline(detail?: ResponseOf<'getThread'>) {
     })),
     ...detail.permissions
       .filter((request) => request.status !== 'pending' && request.answered_at)
-      .map((request) => ({ at: request.answered_at!, id: request.id, permission: request })),
-  ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+      .map((request) => ({
+        at: request.answered_at!,
+        index: detail.messages.length,
+        id: request.id,
+        permission: request,
+      })),
+  ].sort((a, b) => a.at.localeCompare(b.at) || a.index - b.index || a.id.localeCompare(b.id));
 }
 function TimelineRows({
-  detail,
+  rows,
+  selectionNumbers,
   t,
   scene,
   agent,
-}: Pick<ThreadCardProps, 't' | 'scene' | 'agent'> & { detail?: ResponseOf<'getThread'> }) {
-  let n = 0;
-  return timeline(detail).map((row) =>
+}: Pick<ThreadCardProps, 't' | 'scene' | 'agent'> & {
+  rows: ReturnType<typeof timeline>;
+  selectionNumbers: Map<string, number>;
+}) {
+  return rows.map((row) =>
     'permission' in row ? (
       <PermissionResult key={row.permission.id} request={row.permission} />
     ) : (
@@ -147,7 +156,12 @@ function TimelineRows({
               const tile = scene.items.find((t) => t.id === mark.item_id);
               return (
                 <span key={mark.id}>
-                  {selectionLabel(++n, mark.kind, mark.item_title ?? tile, mark.version_num ?? undefined)}
+                  {selectionLabel(
+                    selectionNumbers.get(mark.id)!,
+                    mark.kind,
+                    mark.item_title ?? tile,
+                    mark.version_num ?? undefined,
+                  )}
                 </span>
               );
             })}
@@ -173,20 +187,24 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
     if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [progress]);
   const session = scene.sessions?.find((s) => s.id === t.session_id);
+  const { rows, selections, selectionNumbers } = useMemo(() => {
+    const rows = timeline(detail);
+    const selections = rows.flatMap((row) => ('selections' in row ? row.selections : []));
+    const selectionNumbers = new Map(selections.map(({ id }, i) => [id, i + 1]));
+    return { rows, selections, selectionNumbers };
+  }, [detail]);
   return (
     <>
-      {detail?.messages
-        .flatMap((m) => m.selections)
-        .map((m, i) => (
-          <SelectionMark
-            key={m.id}
-            n={i + 1}
-            selection={m}
-            tile={m.item_id ? tiles?.get(m.item_id) : undefined}
-            archived={detail.archived_items.find((item) => item.id === m.item_id)}
-            view={view}
-          />
-        ))}
+      {selections.map((m) => (
+        <SelectionMark
+          key={m.id}
+          n={selectionNumbers.get(m.id)!}
+          selection={m}
+          tile={m.item_id ? tiles?.get(m.item_id) : undefined}
+          archived={detail?.archived_items.find((item) => item.id === m.item_id)}
+          view={view}
+        />
+      ))}
       <ThreadFrame
         session={t.session_id}
         bubble={bubble}
@@ -211,7 +229,7 @@ export function ThreadCard({ t, agent, scene, view, size, bubble, tiles }: Threa
           }}
         >
           {detail?.handoff && <HandoffBanner handoff={detail.handoff} scene={scene} />}
-          <TimelineRows {...{ detail, t, scene, agent }} />
+          <TimelineRows {...{ rows, selectionNumbers, t, scene, agent }} />
           {progress && <ThreadProgress progress={progress} agent={agent} />}
           {(!progress?.active || t.state !== 'working') && (
             <ThreadStatus state={t.state} working_since={t.working_since} />

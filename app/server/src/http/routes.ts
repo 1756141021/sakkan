@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { revealFolder } from '../platform/reveal-folder.js';
-import { readFileSync, existsSync, createReadStream } from 'node:fs';
-import { imageBackground, isMarkdown, MAX_AVATAR_BYTES, rest } from '@sakkan/shared';
+import { readFileSync, statSync, existsSync, createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
+import { imageBackground, isMarkdown, MAX_AVATAR_BYTES, psdMime, rest } from '@sakkan/shared';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
 import { directPath, fail, localClock } from '../works/paths.js';
 import { decode, getItem, now, update, versions } from '../db/records.js';
@@ -104,9 +105,10 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   );
   register(app, 'deleteAvatar', ({ params }) => removeAvatar(works.env.platform, params.target));
   register(app, 'avatarFile', ({ params }, reply) => {
-    const png = readFileSync(avatarFilePath(works.env.platform, params.file));
+    const path = avatarFilePath(works.env.platform, params.file);
     reply.type('image/png').header('Cache-Control', 'private, max-age=31536000, immutable');
-    return png;
+    if (reply.request.method === 'HEAD') return reply.header('Content-Length', statSync(path).size).send();
+    return readFileSync(path);
   });
   register(app, 'putPresence', ({ params, body }) =>
     putPresence(works.get(params.id), body.item_ids, body.visible_item_ids, body.viewport),
@@ -120,7 +122,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
   register(app, 'createWork', ({ body }) => works.create(body.title, body.copy_settings_from));
   register(app, 'getWork', ({ params }) => snapshot(works.get(params.id)));
   register(app, 'answerPermission', ({ params, body }) => {
-    return answerPermission(works.get(params.id), params.request_id, body.option_id);
+    return answerPermission(works.get(params.id), params.request_id, body.option_id, body.value);
   });
   register(app, 'patchWork', ({ params, body }) => {
     const h = works.get(params.id),
@@ -153,6 +155,7 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
     const path = directPath(works.get(params.id).dir, 'cover.webp');
     if (!existsSync(path)) fail(404, '找不到封面');
     reply.type('image/webp');
+    if (reply.request.method === 'HEAD') return reply.header('Content-Length', statSync(path).size).send();
     return readFileSync(path);
   });
   canvasRoutes(app, works, thumbs, reveal);
@@ -201,7 +204,7 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
       f = fileRecord(h, params.sha);
     if (f.mime === 'text/html') fail(404, '網頁資料夾不提供此接口');
     const path = filePath(h, f);
-    const range = /^bytes=(\d*)-(\d*)$/.exec(headers?.range ?? '');
+    const range = /^bytes=(\d*)-(\d*)$/i.exec(headers?.range ?? '');
     reply.type(f.mime).header('Accept-Ranges', 'bytes');
     if (f.mime === 'image/svg+xml')
       reply.header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:`);
@@ -216,22 +219,19 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
         .code(206)
         .header('Content-Range', `bytes ${start}-${end}/${size}`)
         .header('Content-Length', String(end - start + 1));
+      if (reply.request.method === 'HEAD') return reply.send(Readable.from([]));
       return reply.send(createReadStream(path, { start, end }));
     }
+    reply.header('Content-Length', size);
+    if (reply.request.method === 'HEAD') return reply.send(Readable.from([]));
     return reply.send(createReadStream(path));
   });
   register(app, 'getThumb', async ({ params }, reply) => {
     const h = works.get(params.id);
-    if (
-      h.db
-        .prepare(
-          "SELECT 1 FROM versions WHERE blob_sha=? AND mime IN ('video/mp4','video/webm','text/html','image/vnd.adobe.photoshop')",
-        )
-        .get(params.sha)
-    )
-      fail(404, '請讀取預覽圖');
+    const file = fileRecord(h, params.sha);
+    if (file.mime.startsWith('video/') || file.mime === 'text/html' || file.mime === psdMime) fail(404, '請讀取預覽圖');
     reply.type('image/webp');
-    return thumbs.get(h, fileRecord(h, params.sha), params.size);
+    return thumbs.get(h, file, params.size);
   });
   for (const name of ['undo', 'redo'] as const)
     register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'undo'));

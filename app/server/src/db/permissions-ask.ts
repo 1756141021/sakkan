@@ -1,5 +1,5 @@
 import { monotonicFactory } from 'ulid';
-import { permissionRequestSchema, type AskRequest, type PermissionRequest } from '@sakkan/shared';
+import { permissionRequestSchema, type AskRequest, type PermissionInput, type PermissionRequest } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import { mutation, type Notify } from './events.js';
@@ -126,6 +126,43 @@ function list(h: WorkHandle, clause: string, ...args: string[]) {
 export const pendingPermissions = (h: WorkHandle) => list(h, "WHERE status='pending'");
 export const sessionPermissions = (h: WorkHandle, session: string) => list(h, 'WHERE session_id=?', session);
 
+const ephemeralInputValues = new Map<string, string>();
+export function takePermissionInputValue(id: string): string | undefined {
+  const value = ephemeralInputValues.get(id);
+  ephemeralInputValues.delete(id);
+  return value;
+}
+function sanitizeInput(input: PermissionInput): PermissionInput {
+  return {
+    ...input,
+    ...(input.placeholder !== undefined ? { placeholder: redactPermissionText(input.placeholder) } : {}),
+    ...(input.default_value !== undefined
+      ? input.type === 'password'
+        ? { default_value: undefined }
+        : { default_value: redactPermissionText(input.default_value) }
+      : {}),
+  };
+}
+function validateInputValue(input: PermissionInput | null | undefined, value: string | undefined): string {
+  if (typeof value !== 'string') fail(400, '請輸入內容');
+  const spec = input ?? { type: 'text' as const };
+  const isNumeric = spec.type === 'number' || spec.type === 'integer';
+  const trimmed = value.trim();
+  if (spec.required && (isNumeric ? trimmed.length === 0 : value.length === 0)) fail(400, '請輸入內容');
+  if (isNumeric) {
+    if (trimmed.length === 0) return '';
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) fail(400, '請輸入有效數字');
+    if (spec.type === 'integer' && !Number.isInteger(parsed)) fail(400, '請輸入整數');
+    if (spec.minimum !== undefined && parsed < spec.minimum) fail(400, `數值不能小於 ${spec.minimum}`);
+    if (spec.maximum !== undefined && parsed > spec.maximum) fail(400, `數值不能大於 ${spec.maximum}`);
+    return trimmed;
+  }
+  if (spec.min_length !== undefined && value.length < spec.min_length) fail(400, `至少需要 ${spec.min_length} 個字`);
+  if (spec.max_length !== undefined && value.length > spec.max_length) fail(400, `最多只能 ${spec.max_length} 個字`);
+  return value;
+}
+
 export function createPermission(
   h: WorkHandle,
   sessionId: string,
@@ -143,6 +180,7 @@ export function createPermission(
     title: redactPermissionText(request.title),
     detail: redactPermissionText(request.detail),
     options_json: request.options.map(({ id, role, label }) => ({ id, role, label: redactPermissionText(label) })),
+    input_json: request.input ? sanitizeInput(request.input) : null,
     default_option: request.default_option ?? null,
     status: 'pending',
     choice: null,
@@ -163,25 +201,42 @@ function finish(
   h: WorkHandle,
   id: string,
   result: { status: 'answered'; choice: string } | { status: 'cancelled' | 'expired'; choice: null },
+  inputValue?: string,
 ) {
-  return mutation(h, (send) => {
-    const entry = h.db.prepare('SELECT * FROM permission_requests WHERE id=?').get(id) ?? fail(404, '找不到權限詢問');
-    const row = permissionRequestSchema.parse(decode(entry));
-    if (row.status !== 'pending') {
-      if (result.status === 'answered') fail(409, '這個詢問已經結束');
-      return row;
-    }
-    if (result.status === 'answered' && !row.options_json.some((option) => option.id === result.choice))
-      fail(400, '選項無效');
-    const changes = { ...result, answered_at: now() };
-    update(h.db, 'permission_requests', id, changes);
-    const updated = { ...row, ...changes };
-    publish(h, send, 'permission.updated', updated);
-    return updated;
-  });
+  let deliverValue: string | undefined;
+  try {
+    return mutation(
+      h,
+      (send) => {
+        const entry =
+          h.db.prepare('SELECT * FROM permission_requests WHERE id=?').get(id) ?? fail(404, '找不到權限詢問');
+        const row = permissionRequestSchema.parse(decode(entry));
+        if (row.status !== 'pending') {
+          if (result.status === 'answered') fail(409, '這個詢問已經結束');
+          return row;
+        }
+        const selected =
+          result.status === 'answered' ? row.options_json.find((option) => option.id === result.choice) : undefined;
+        if (result.status === 'answered' && !selected) fail(400, '選項無效');
+        if (result.status === 'answered' && row.kind === 'input' && selected?.role === 'allow') {
+          deliverValue = validateInputValue(row.input_json, inputValue);
+        }
+        const changes = { ...result, answered_at: now() };
+        update(h.db, 'permission_requests', id, changes);
+        const updated = { ...row, ...changes };
+        publish(h, send, 'permission.updated', updated);
+        return updated;
+      },
+      () => {
+        if (deliverValue !== undefined) ephemeralInputValues.set(id, deliverValue);
+      },
+    );
+  } finally {
+    ephemeralInputValues.delete(id);
+  }
 }
-export const answerPermission = (h: WorkHandle, id: string, choice: string) =>
-  finish(h, id, { status: 'answered', choice });
+export const answerPermission = (h: WorkHandle, id: string, choice: string, value?: string) =>
+  finish(h, id, { status: 'answered', choice }, value);
 export const cancelPermission = (h: WorkHandle, id: string, status: 'cancelled' | 'expired') =>
   finish(h, id, { status, choice: null });
 export function cancelOrphanPermissions(h: WorkHandle) {

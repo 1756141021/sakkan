@@ -15,7 +15,8 @@ export interface SnapshotBrowser {
 type Job = { work: string; version: string };
 
 export class SnapshotQueue {
-  private waiting: Job[] = [];
+  private readonly waiting = new Map<string, Job>();
+  private capturing?: string;
   private unsubscribe?: () => void;
   private active?: Promise<void>;
   private browser?: SnapshotBrowser;
@@ -68,21 +69,25 @@ export class SnapshotQueue {
     this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    this.waiting = [];
+    this.waiting.clear();
   }
 
   private enqueue(h: WorkHandle, version: string) {
     if (this.stopped) return;
     clearTimeout(this.idle);
-    this.waiting.push({ work: h.id, version });
+    const key = `${h.id}:${version}`;
+    if (key === this.capturing) return;
+    this.waiting.set(key, { work: h.id, version });
     this.active ??= Promise.resolve().then(() => this.run());
   }
 
   private async run() {
     await this.cooling;
     try {
-      for (const job of this.waiting) {
-        if (this.stopped) return;
+      while (this.waiting.size && !this.stopped) {
+        const [key, job] = this.waiting.entries().next().value!;
+        this.waiting.delete(key);
+        this.capturing = key;
         try {
           await this.capture(job);
         } catch (error) {
@@ -91,7 +96,7 @@ export class SnapshotQueue {
         }
       }
     } finally {
-      this.waiting = [];
+      this.capturing = undefined;
       this.active = undefined;
       if (this.browser && !this.stopped)
         this.idle = setTimeout(() => {
@@ -107,10 +112,6 @@ export class SnapshotQueue {
       .get(version);
     if (!row) return;
     const url = pageUrl(this.origin, work, version);
-    const viewport = {
-      width: Math.min(Number(row.width ?? 1280), 2048),
-      height: Math.min(Number(row.height ?? 800), 2048),
-    };
     const meta = row.media_json ? JSON.parse(String(row.media_json)) : null;
     const measure =
       isMarkdown(meta) && meta.auto_height
@@ -118,6 +119,10 @@ export class SnapshotQueue {
             if (!this.stopped) setMarkdownHeight(h, version, height);
           }
         : undefined;
+    const viewport = {
+      width: Math.min(Number(row.width ?? 1280), measure ? 8192 : 2048),
+      height: Math.min(Number(row.height ?? 800), 2048),
+    };
     const bytes = measure ? await this.shoot(url, viewport, measure) : await this.shoot(url, viewport);
     if (bytes && !this.stopped) await setPoster(h, version, bytes);
   }

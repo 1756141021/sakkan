@@ -1,5 +1,4 @@
-import { createReadStream, statSync } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { closeSync, createReadStream, fstatSync, openSync } from 'node:fs';
 import { importSessionToStore, type SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import { transcriptFile } from '../platform/terminal.js';
 
@@ -37,46 +36,75 @@ export async function claudeTranscriptPosition(cwd: string, session: string) {
   }
 }
 
-export async function transcriptTail(path: string, session: string) {
-  // A tool-only assistant message is a new Stop even when it has no text to paste.
-  // The fork checkpoint can advance further (e.g. a trailing tool result or attachment).
-  let end: { cursor: string; text: string } | undefined;
-  let position: string | undefined;
-  const file = transcriptFile(path, session);
-  const size = statSync(file).size;
-  if (!size) return { end, position };
-  // A queued Stop must not consume another turn appended while it waits for the previous request.
-  const stream = createReadStream(file, { encoding: 'utf8', end: size - 1 });
+type Tail = { end?: { cursor: string; text: string }; position?: string };
+const tails = new Map<string, Tail & { dev: number; ino: number; offset: number }>();
+
+function scanLine(line: string, session: string, tail: Tail) {
+  if (!line.trim()) return false;
+  let row;
   try {
-    for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-      if (!line.trim()) continue;
-      let row;
-      try {
-        row = JSON.parse(line);
-      } catch {
-        // Keep the last good checkpoint, but a partial row might begin a different turn.
-        end = undefined;
-        continue;
-      }
-      if (!row || row.isSidechain || row.sessionId !== session || typeof row.uuid !== 'string') continue;
-      position = chainId(row, session) ?? position;
-      const content = row.message?.content;
-      if (row.type === 'user' && !(Array.isArray(content) && content.some((b) => b?.type === 'tool_result')))
-        end = undefined;
-      if (row.type !== 'assistant') continue;
-      const text =
-        typeof content === 'string'
-          ? content
-          : Array.isArray(content)
-            ? content
-                .filter((b) => b?.type === 'text' && typeof b.text === 'string')
-                .map((b) => b.text)
-                .join('\n')
-            : '';
-      end = { cursor: row.uuid, text };
-    }
-  } finally {
-    stream.destroy();
+    row = JSON.parse(line);
+  } catch {
+    tail.end = undefined;
+    return false;
   }
-  return { end, position };
+  if (!row || row.isSidechain || row.sessionId !== session || typeof row.uuid !== 'string') return true;
+  tail.position = chainId(row, session) ?? tail.position;
+  const content = row.message?.content;
+  if (row.type === 'user' && !(Array.isArray(content) && content.some((b) => b?.type === 'tool_result')))
+    tail.end = undefined;
+  if (row.type === 'assistant') {
+    // A tool-only assistant turn has its own Stop, even without text to paste.
+    const text =
+      typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content
+              .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+              .map((b) => b.text)
+              .join('\n')
+          : '';
+    tail.end = { cursor: row.uuid, text };
+  }
+  return true;
+}
+
+export async function transcriptTail(path: string, session: string): Promise<Tail> {
+  const file = transcriptFile(path, session);
+  const key = JSON.stringify([file, session]);
+  // Pin the file and its length before yielding. Another Stop can already be appending the next turn.
+  const fd = openSync(file, 'r');
+  let stream: ReturnType<typeof createReadStream> | undefined;
+  try {
+    const { dev, ino, size } = fstatSync(fd);
+    const cached = tails.get(key);
+    const prior = cached && cached.dev === dev && cached.ino === ino && cached.offset <= size ? cached : undefined;
+    const start = prior?.offset ?? 0;
+    const tail = { end: prior?.end, position: prior?.position };
+    let complete = true;
+    if (size > start) {
+      stream = createReadStream(file, { fd, encoding: 'utf8', start, end: size - 1 });
+      let partial = '';
+      for await (const chunk of stream) {
+        const lines = (chunk as string).split('\n');
+        lines[0] = partial + lines[0];
+        partial = lines.pop()!;
+        for (const line of lines) complete = scanLine(line, session, tail);
+      }
+      if (partial || stream.bytesRead !== size - start) {
+        tail.end = undefined;
+        complete = false;
+      }
+    }
+    // Update insertion order on cache hits. An incomplete suffix forces a full scan next time.
+    tails.delete(key);
+    if (complete) {
+      tails.set(key, { dev, ino, offset: size, ...tail });
+      if (tails.size > 64) tails.delete(tails.keys().next().value!);
+    }
+    return tail;
+  } finally {
+    if (stream) stream.destroy();
+    else closeSync(fd);
+  }
 }

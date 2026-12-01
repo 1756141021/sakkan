@@ -3,7 +3,7 @@ import { CallToolRequestSchema, type CallToolResult, type RequestId } from '@mod
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { currentDebugLog, debugLog } from '../debug-log.js';
 import { z } from 'zod';
-import { itemSchema, labelSchema, type Actor } from '@sakkan/shared';
+import { itemSchema, labelSchema, SAKKAN_AUTHOR, type Actor } from '@sakkan/shared';
 
 export const id = itemSchema.shape.id;
 export const label = labelSchema;
@@ -12,7 +12,8 @@ export const text = (value: unknown) => ({
   text: typeof value === 'string' ? value : JSON.stringify(value),
 });
 export const result = (value: unknown): CallToolResult => ({ content: [text(value)] });
-const author = label.optional().describe('Optional subagent name; omit when acting as the main agent.');
+export const externalAuthor = label.refine((s) => s.toLowerCase() !== SAKKAN_AUTHOR.toLowerCase(), '系統署名不可使用');
+const author = externalAuthor.optional().describe('Optional subagent name; omit when acting as the main agent.');
 
 // Match SDK responses to tool calls, including validation failures before a tool handler is reached.
 function observeCalls(transport: Transport, subject: string) {

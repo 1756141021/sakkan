@@ -9,7 +9,12 @@ const screenshot = z
   .string()
   .startsWith(pngPrefix)
   .refine((s) => z.base64().min(1).safeParse(s.slice(pngPrefix.length)).success);
-const selectionFields = selectionSchema.pick({ world_rect_json: true }).extend({
+const positiveRect = selectionSchema.shape.world_rect_json.extend({
+  w: z.number().positive(),
+  h: z.number().positive(),
+});
+const selectionFields = z.strictObject({
+  world_rect_json: positiveRect,
   screenshot,
   context: selectionSchema.shape.context_json.unwrap().unwrap().optional(),
   images: z

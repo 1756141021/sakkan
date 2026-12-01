@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import type { TerminalRef } from '../agents/adapter.js';
 
 const config = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
@@ -40,6 +40,23 @@ export function hookCommand(argv: string[], os = process.platform) {
     command: (win ? '& ' : '') + argv.map((v) => quote(v, win)).join(' '),
   };
 }
+type SessionEntry = { mtimeMs: number; size: number; pid?: number; sessionId?: string };
+const sessionCache = new Map<string, SessionEntry>();
+function registryEntry(path: string) {
+  const { size, mtimeMs } = statSync(path);
+  const cached = sessionCache.get(path);
+  if (cached && size === cached.size && mtimeMs === cached.mtimeMs) return cached;
+  const entry: SessionEntry = { size, mtimeMs };
+  const json = readFileSync(path, 'utf8');
+  try {
+    const { pid, sessionId } = JSON.parse(json);
+    if (typeof sessionId === 'string' && Number.isInteger(pid) && pid > 0) Object.assign(entry, { pid, sessionId });
+  } catch {
+    /* Retry partial JSON when its size or timestamp changes. */
+  }
+  sessionCache.set(path, entry);
+  return entry;
+}
 export function claudeOccupied(session: string | null, own: ReadonlySet<number>) {
   if (!session) return false;
   const dir = join(config(), 'sessions');
@@ -47,14 +64,20 @@ export function claudeOccupied(session: string | null, own: ReadonlySet<number>)
   try {
     files = readdirSync(dir, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      sessionCache.clear();
+      return false;
+    }
     throw error;
   }
-  for (const file of files) {
-    if (!file.isFile() || !file.name.endsWith('.json')) continue;
+  const paths = new Set(
+    files.filter((file) => file.isFile() && file.name.endsWith('.json')).map((file) => join(dir, file.name)),
+  );
+  for (const key of sessionCache.keys()) if (!paths.has(key)) sessionCache.delete(key);
+  for (const path of paths) {
     try {
-      const { pid, sessionId } = JSON.parse(readFileSync(join(dir, file.name), 'utf8'));
-      if (sessionId !== session || !Number.isInteger(pid) || pid <= 0 || own.has(pid)) continue;
+      const { pid, sessionId } = registryEntry(path);
+      if (sessionId !== session || !pid || own.has(pid)) continue;
       try {
         process.kill(pid, 0);
         return true;
@@ -72,8 +95,23 @@ export function transcriptFile(path: string, session: string) {
   if (!/^[a-f\d-]{36}$/i.test(session)) throw Error('無效的 Claude session');
   const root = realpathSync(join(config(), 'projects'));
   const full = realpathSync(path);
-  const { relative, sep } = process.platform === 'win32' ? win32 : posix;
-  const parts = relative(root, full).split(sep);
-  if (parts.length !== 2 || parts[0] === '..' || parts[1] !== session + '.jsonl') throw Error('無效的 transcript 路徑');
+  if (!validTranscriptPath(root, full, session)) throw Error('無效的 transcript 路徑');
   return full;
+}
+export function validTranscriptPath(
+  root: string,
+  full: string,
+  session: string,
+  paths = process.platform === 'win32' ? win32 : posix,
+) {
+  const { relative, sep, isAbsolute } = paths;
+  const rel = relative(root, full);
+  const parts = rel.split(sep);
+  return (
+    !!rel &&
+    !isAbsolute(rel) &&
+    parts.length === 2 &&
+    !['', '.', '..'].includes(parts[0]) &&
+    parts[1] === session + '.jsonl'
+  );
 }

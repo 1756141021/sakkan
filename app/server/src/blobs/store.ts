@@ -11,11 +11,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { type Readable } from 'node:stream';
+import { Readable } from 'node:stream';
+import { maxBytes } from './download.js';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
 import { stagePsd, withReadyPsd } from './psd-parse.js';
 import { stageFile } from './stage.js';
-import { singlePage, stagePage } from './pages.js';
+import { maxPageBytes, singlePage, stagePage } from './pages.js';
 import { markdownMeta, markdownTooLarge, maxMarkdownBytes, stageMarkdown } from './markdown.js';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
@@ -74,15 +75,52 @@ type SourceDetails = { filename: string; mime?: string; sourcePath?: string };
 export type MediaSource =
   ({ stream: Readable } & SourceDetails) | { directory: string } | ({ staged: Staged } & SourceDetails);
 type Design = { w?: number; h?: number; csp_domains?: string[] };
-export async function stageUpload(h: WorkHandle, stream: Readable, markdown = false) {
+export function uploadLimit(head: Buffer, { filename, mime }: SourceDetails) {
+  if (isMarkdownFile(filename, mime)) return maxMarkdownBytes;
+  if (head.toString('latin1', 0, 4) === '8BPS') return 256 * 1024 ** 2;
+  if (
+    head.toString('hex', 0, 4) === '1a45dfa3' ||
+    (head.toString('latin1', 4, 8) === 'ftyp' &&
+      !['avif', 'avis', 'heic', 'heix', 'mif1', 'msf1'].includes(head.toString('latin1', 8, 12)))
+  )
+    return maxVideoBytes;
+  if (/\.html?$/i.test(filename) || mime?.split(';', 1)[0].trim().toLowerCase() === 'text/html') return maxPageBytes;
+  return maxBytes;
+}
+export async function stageUpload(h: WorkHandle, stream: Readable, details: SourceDetails) {
   const path = tempPath(join(h.dir, 'upload'));
+  const source = stream[Symbol.asyncIterator]();
   try {
-    return markdown
-      ? await stageFile(stream, path, maxMarkdownBytes, markdownTooLarge)
-      : await stageFile(stream, path, maxVideoBytes);
+    // Keep the original chunks for staging. Only copy the magic bytes for classification.
+    const first: Buffer[] = [];
+    const head = Buffer.alloc(26);
+    let length = 0;
+    while (length < head.length) {
+      const next = await source.next();
+      if (next.done) break;
+      const chunk = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value);
+      if (!chunk.length) continue;
+      first.push(chunk);
+      length += chunk.copy(head, length);
+    }
+    const limit = uploadLimit(head.subarray(0, length), details);
+    async function* chunks() {
+      yield* first;
+      first.length = 0;
+      yield* source;
+    }
+    return await stageFile(
+      Readable.from(chunks()),
+      path,
+      limit,
+      limit === maxMarkdownBytes ? markdownTooLarge : undefined,
+    );
   } catch (e) {
+    stream.destroy();
     rmSync(path, { force: true });
     throw e;
+  } finally {
+    await source.return?.();
   }
 }
 type StoredMedia = { file: FileRecord; meta: DetectedMedia };
@@ -97,7 +135,7 @@ async function storeMedia<T>(h: WorkHandle, input: MediaSource, name: ImageName,
       ? await stagePage(h.dir, input.directory)
       : 'staged' in input
         ? input.staged
-        : await stageUpload(h, input.stream, markdown);
+        : await stageUpload(h, input.stream, input);
   let stored = staged;
   try {
     let meta: DetectedMedia;

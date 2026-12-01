@@ -18,7 +18,7 @@ async function multipart(req: FastifyRequest, h: WorkHandle) {
       if (part.type === 'file') {
         if (staged || !['file', 'bytes'].includes(part.fieldname)) fail(400, '上傳欄位無效');
         const markdown = isMarkdownFile(part.filename ?? '', part.mimetype);
-        staged = await stageUpload(h, part.file, markdown);
+        staged = await stageUpload(h, part.file, { filename: part.filename ?? '', mime: part.mimetype });
         if (part.file.truncated) fail(413, '媒體太大');
         data.mime = markdown ? markdownMime : part.mimetype;
         data.name = part.filename;

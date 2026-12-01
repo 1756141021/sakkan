@@ -55,7 +55,10 @@ export const workEndpoints = {
     '/api/works/:id/permissions/:request_id',
     idRequest.extend({
       params: idRequest.shape.params.extend({ request_id: permissionRequestSchema.shape.id }),
-      body: z.strictObject({ option_id: permissionRequestSchema.shape.choice.unwrap() }),
+      body: z.strictObject({
+        option_id: permissionRequestSchema.shape.choice.unwrap(),
+        value: z.string().max(16384).optional(),
+      }),
     }),
     permissionRequestSchema,
   ),

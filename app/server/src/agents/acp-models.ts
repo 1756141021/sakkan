@@ -21,10 +21,7 @@ function values(option: ReturnType<typeof select>): SessionConfigSelectOption[] 
 }
 function current(state: ModelState): ModelChoice {
   return {
-    model:
-      select(state, 'model')?.currentValue ??
-      (state.configOptions == null ? state.models?.currentModelId : null) ??
-      null,
+    model: select(state, 'model')?.currentValue ?? state.models?.currentModelId ?? null,
     effort: select(state, 'thought_level')?.currentValue ?? null,
   };
 }
@@ -60,20 +57,20 @@ export class AcpModels {
   }
   catalog(): ModelCatalog {
     const { model, effort } = this.baseline ?? {};
-    const models =
-      this.state.configOptions != null
-        ? values(select(this.state, 'model')).map(({ value, name, description }) => ({
-            id: value,
-            name,
-            ...(description?.trim() && { detail: description }),
-            efforts: this.efforts.get(value) ?? [],
-          }))
-        : (this.state.models?.availableModels ?? []).map(({ modelId, name, description }) => ({
-            id: modelId,
-            name,
-            ...(description?.trim() && { detail: description }),
-            efforts: [],
-          }));
+    const modelOption = select(this.state, 'model');
+    const models = modelOption
+      ? values(modelOption).map(({ value, name, description }) => ({
+          id: value,
+          name,
+          ...(description?.trim() && { detail: description }),
+          efforts: this.efforts.get(value) ?? [],
+        }))
+      : (this.state.models?.availableModels ?? []).map(({ modelId, name, description }) => ({
+          id: modelId,
+          name,
+          ...(description?.trim() && { detail: description }),
+          efforts: this.efforts.get(modelId) ?? [],
+        }));
     return { models, ...(model && { current: { model, effort: effort ?? null } }) };
   }
   private async set(category: 'model' | 'thought_level', value: string) {
@@ -82,7 +79,7 @@ export class AcpModels {
       if (option.currentValue === value) return;
       if (!values(option).some((entry) => entry.value === value)) throw new AgentFailure('agent 沒有提供這個選項');
       this.update(await this.setConfig(option.id, value));
-    } else if (category === 'model' && this.state.configOptions == null && this.state.models) {
+    } else if (category === 'model' && this.state.models) {
       const models = this.state.models;
       if (models.currentModelId === value) return;
       if (!models.availableModels.some((entry) => entry.modelId === value))

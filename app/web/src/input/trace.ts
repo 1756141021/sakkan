@@ -1,10 +1,11 @@
 import type { InputBinding } from '@sakkan/shared';
 import { inputDebugEnabled, inputResult, type InputResult } from '../debugReport';
-import { actions, type ActionId, type Gesture } from './actions';
+import { actionName, platformOf, type ActionId, type Gesture } from './actions';
 import { keyBinding, label, readModifiers, mouseButton, type MouseInput } from './match';
 
 export type Match = { id: ActionId; binding: InputBinding };
-export const inputName = ({ id, binding }: Match) => `${label(binding)} ${actions[id].name}`;
+export const inputName = ({ id, binding }: Match, platform = platformOf()) =>
+  `${label(binding, platform)} ${actionName(id, platform)}`;
 export function traceInput(match: Match | null) {
   if (inputDebugEnabled && match) return inputResult(inputName(match));
 }

@@ -1,5 +1,5 @@
 import type { AskRequest } from '@sakkan/shared';
-import { cancelPermission, createPermission } from '../db/permissions-ask.js';
+import { cancelPermission, createPermission, takePermissionInputValue } from '../db/permissions-ask.js';
 import { debugError, debugLog } from '../debug-log.js';
 import { permissionDisplayText } from './permission-display.js';
 import type { WorkHandle } from '../works/catalog.js';
@@ -31,7 +31,12 @@ export class PermissionWait {
   }
 
   private watch(id: string, signal: AbortSignal, request: AskRequest, resolve: (choice: string | null) => void) {
-    const finish = (choice: string | null, status?: 'cancelled' | 'expired', label?: string) => {
+    const finish = (
+      result: string | null,
+      status?: 'cancelled' | 'expired',
+      loggedChoice?: string | null,
+      label?: string,
+    ) => {
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
       unsubscribe();
@@ -43,9 +48,9 @@ export class PermissionWait {
       } finally {
         debugLog(
           'agent',
-          `權限詢問結果 ${this.subject} request=${id} 選擇=${choice ?? status ?? '未選擇'}${label ? `（${label}）` : ''}`,
+          `權限詢問結果 ${this.subject} request=${id} 選擇=${loggedChoice ?? status ?? '未選擇'}${label ? `（${label}）` : ''}`,
         );
-        resolve(choice);
+        resolve(result);
       }
     };
     const abort = () => finish(null, 'cancelled');
@@ -53,8 +58,16 @@ export class PermissionWait {
     const timer = timeout === undefined ? undefined : setTimeout(() => finish(null, 'expired'), timeout).unref();
     const unsubscribe = this.h.observe((event) => {
       if (event.type === 'permission.updated' && event.payload.id === id) {
-        const { choice, options_json } = event.payload;
-        finish(choice, undefined, options_json.find((option) => option.id === choice)?.label);
+        const { status, choice, options_json } = event.payload;
+        const selected = options_json.find((option) => option.id === choice);
+        if (request.kind === 'input') {
+          const submitted = takePermissionInputValue(id);
+          const accepted = status === 'answered' && selected?.role === 'allow' && submitted !== undefined;
+          const note = accepted ? (request.input?.type === 'password' ? '已輸入密碼' : '已輸入') : selected?.label;
+          finish(accepted ? submitted : null, undefined, choice, note);
+          return;
+        }
+        finish(choice, undefined, choice, selected?.label);
       }
     });
     signal.addEventListener('abort', abort, { once: true });

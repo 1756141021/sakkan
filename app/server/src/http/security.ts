@@ -132,7 +132,7 @@ export async function secure(
   app.post(loginTicketEndpoint, { config: { auth: 'bearer' } }, (_req, reply) =>
     reply.header('Cache-Control', 'no-store').send({ path: issueTicket() }),
   );
-  app.get('/login', (req, reply) => {
+  app.get('/login', { exposeHeadRoute: false }, (req, reply) => {
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
     if (match(browser, req.cookies[cookieName] ?? '')) return reply.redirect('/');
     const code = (req.query as { code?: unknown }).code;

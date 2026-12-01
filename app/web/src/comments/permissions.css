@@ -85,6 +85,46 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
+.permission-card:has(.permission-input-wrap) {
+  grid-auto-rows: max-content;
+}
+.permission-input-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text-strong);
+}
+.permission-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+.permission-input-wrap input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.permission-input-wrap > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--text-soft);
+}
+.permission-input-wrap > button:hover,
+.permission-input-wrap > button:focus-visible {
+  color: var(--text-strong);
+}
 .permission-options {
   flex-wrap: wrap;
   gap: 8px;

@@ -6,11 +6,12 @@ export async function answerPermission(
   workId: string,
   requestId: string,
   optionId: string,
+  value?: string,
 ): Promise<'answered' | 'ended'> {
   try {
     await api('answerPermission', {
       params: { id: workId, request_id: requestId },
-      body: { option_id: optionId },
+      body: { option_id: optionId, ...(value !== undefined && { value }) },
     });
     dismissPermission(requestId);
     return 'answered';

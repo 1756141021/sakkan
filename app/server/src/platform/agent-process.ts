@@ -5,10 +5,37 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { currentDebugLog, debugLog } from '../debug-log.js';
 import { launchLogged } from './command-log.js';
+import { assignWindowsJob, type WindowsJobHandle } from './job-windows.js';
 
-type Lifetime = { start: number; exit?: number };
+type AgentExit = { pid: number; start: number; exit: number };
+type Lifetime = { start: number; exit?: number; agent?: AgentExit };
 const lifetimes = new WeakMap<ChildProcessWithoutNullStreams, Lifetime>();
+const windowsJobs = new WeakMap<ChildProcessWithoutNullStreams, WindowsJobHandle>();
 const closing = new WeakMap<ChildProcessWithoutNullStreams, Promise<void>>();
+
+// Job assignment after a normal spawn races the agent's very first CreateProcess.
+// This root waits on a private pipe; the agent inherits the original three stdio
+// handles and can only start after assignment (or the decision to fall back).
+const windowsLauncher = String.raw`
+const { spawn } = require('node:child_process');
+function finish(code, result) {
+  process.exitCode = code;
+  if (process.connected) process.send(result, () => { if (process.connected) process.disconnect(); });
+}
+process.once('message', ({ command, args, env }) => {
+  const start = Date.now();
+  function failed({ message, code, errno, syscall, path, spawnargs }) {
+    finish(1, { error: { message, code, errno, syscall, path, spawnargs } });
+  }
+  try {
+    const agent = spawn(command, args, { env, windowsHide: true, stdio: 'inherit' });
+    agent.once('error', failed);
+    agent.once('exit', (code) => finish(code ?? 1, { agent: { pid: agent.pid, start, exit: Date.now() } }));
+    // Let the agent deliver EOF as soon as it closes its own stdout or stderr.
+    for (const fd of [0, 1, 2]) require('node:fs').closeSync(fd);
+  } catch (error) { failed(error); }
+});
+`;
 
 export function startChild(command: string, args: string[], cwd?: string, env?: NodeJS.ProcessEnv, agent = 'agent') {
   const lifetime: Lifetime = { start: Date.now() };
@@ -19,18 +46,39 @@ export function startChild(command: string, args: string[], cwd?: string, env?: 
     command,
     args,
     () =>
-      spawn(command, args, {
-        cwd,
-        env,
-        windowsHide: true,
-        detached: process.platform !== 'win32',
-        stdio: 'pipe',
-      }),
+      process.platform === 'win32'
+        ? (spawn(process.execPath, ['--input-type=commonjs', '-e', windowsLauncher], {
+            cwd,
+            // NODE_OPTIONS preloads from the agent environment must only run inside the job.
+            env: { SystemRoot: process.env.SystemRoot },
+            windowsHide: true,
+            stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+          }) as ChildProcessWithoutNullStreams)
+        : spawn(command, args, { cwd, env, windowsHide: true, detached: true, stdio: 'pipe' }),
     agent,
   );
   lifetimes.set(child, lifetime);
+  if (process.platform === 'win32' && child.pid) {
+    const job = assignWindowsJob(child.pid);
+    if (job) windowsJobs.set(child, job);
+    child.once('message', (result: { agent?: AgentExit; error?: NodeJS.ErrnoException }) => {
+      lifetime.agent = result.agent;
+      if (result.error) child.emit('error', Object.assign(new Error(result.error.message), result.error));
+    });
+    const launch = { command, args: [...args], env: { ...(env ?? process.env) } };
+    void Promise.resolve(job?.ready).then(() => {
+      if (child.connected)
+        child.send(launch, (error) => {
+          if (error && child.connected) child.kill();
+        });
+    });
+  }
   child.once('exit', () => {
     lifetime.exit = Date.now();
+    // A caller may kill the launcher directly before it reports the agent's exit.
+    if (process.platform === 'win32' && !lifetime.agent) {
+      void windowsJobs.get(child)?.terminate();
+    }
   });
   if (log) {
     const label = `${agent} pid=${child.pid ?? '無'}`;
@@ -117,6 +165,7 @@ async function reapGroup(pid: number) {
 }
 async function closeTree(child: ChildProcessWithoutNullStreams, pid: number, lifetime: Lifetime) {
   let timer: NodeJS.Timeout | undefined;
+  const job = process.platform === 'win32' ? windowsJobs.get(child) : undefined;
   try {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, 'exit');
@@ -128,15 +177,22 @@ async function closeTree(child: ChildProcessWithoutNullStreams, pid: number, lif
         }),
       ]);
       if (child.exitCode === null && child.signalCode === null) {
-        if (process.platform === 'win32') await killTree(pid);
-        else await reapGroup(pid);
+        if (process.platform === 'win32') {
+          if (!(await job?.terminate()) && child.exitCode === null && child.signalCode === null) await killTree(pid);
+        } else await reapGroup(pid);
         await exited;
         if (process.platform !== 'win32') return;
       }
     }
-    // An exited root is not evidence that its descendants closed their handles.
-    if (process.platform === 'win32') await reapWindows(pid, lifetime);
-    else await reapGroup(pid); // detached process group, valid even without the group leader
+    if (process.platform === 'win32') {
+      if (job && (await job.ready)) await job.terminate();
+      else {
+        // If the agent exited, search its lifetime directly. If its launcher
+        // was killed first, the still-live agent is a child of the launcher.
+        const agent = lifetime.agent;
+        await reapWindows(agent?.pid ?? pid, agent ?? lifetime);
+      }
+    } else await reapGroup(pid); // detached process group, valid even without the group leader
   } finally {
     clearTimeout(timer);
   }

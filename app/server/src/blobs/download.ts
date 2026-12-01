@@ -29,6 +29,15 @@ global6.addSubnet('2000::', 3, 'ipv6');
 local.addSubnet('2002::', 16, 'ipv6');
 local.addSubnet('2001::', 32, 'ipv6');
 
+export function downloadName(url: URL) {
+  const base = posix.basename(url.pathname) || '圖片';
+  try {
+    return decodeURIComponent(base);
+  } catch {
+    return base;
+  }
+}
+
 // Pin the actual socket to a checked DNS result and recheck every redirect.
 export async function download(
   raw: string,
@@ -70,7 +79,7 @@ export async function download(
   }
   return {
     stream: response,
-    name: decodeURIComponent(posix.basename(url.pathname)) || '圖片',
+    name: downloadName(url),
     mime: String(response.headers['content-type'] || 'image/png'),
   };
 }

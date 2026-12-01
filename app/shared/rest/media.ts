@@ -28,8 +28,12 @@ export const multipartMediaFields = z.discriminatedUnion('kind', [
   file.omit({ bytes: true }),
   clipboard.omit({ bytes: true }),
 ]);
+const httpUrl = z.string().refine((value) => {
+  const parsed = URL.parse(value);
+  return parsed !== null && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0;
+}, '請提供有效的 http 或 https 網址');
 const upload = z
-  .discriminatedUnion('kind', [file, clipboard, z.strictObject({ kind: z.literal('url'), url: z.httpUrl() })])
+  .discriminatedUnion('kind', [file, clipboard, z.strictObject({ kind: z.literal('url'), url: httpUrl })])
   .refine(
     (body) =>
       body.kind === 'url' ||

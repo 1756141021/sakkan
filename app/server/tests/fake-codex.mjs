@@ -23,7 +23,7 @@ const permissions = { network: null, fileSystem: { read: null, write: ['art.png'
 function ask(which) {
   const itemId = `item-${which}`;
   const profile = { permissions, cwd: process.cwd(), reason: '存圖' };
-  const questions = [
+  const questions = cfg.questions ?? [
     {
       id: 'tone',
       header: '筆刷',
@@ -40,7 +40,11 @@ function ask(which) {
     serverName: 'sakkan',
     mode: 'form',
     message: '允許 add_note 加入備註？',
-    requestedSchema: { type: 'object', properties: cfg.formFields ?? {} },
+    requestedSchema: {
+      type: 'object',
+      properties: cfg.formFields ?? {},
+      ...(cfg.formRequired ? { required: cfg.formRequired } : {}),
+    },
   };
   const input = {
     command: { command: 'echo codex-check', cwd: process.cwd() },
@@ -138,7 +142,8 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
       const started = () => reply(id, { turn: { id: turnId, status: 'inProgress', items: [] } });
       if (cfg.die) return process.exit(2);
       if (!cfg.early) started();
-      if (text in methodFor) ask(text);
+      const action = cfg.forceAsk ?? text;
+      if (action in methodFor) ask(action);
       else if (text === 'audit') finish(JSON.stringify(audit));
       else if (text === 'fail')
         finish('', 'failed', { message: 'private provider detail', codexErrorInfo: cfg.turnError ?? 'unauthorized' });

@@ -124,6 +124,7 @@ const summaryEvents = new Set<CanvasEvent['type']>([
   'permission.updated',
 ]);
 export class WorkHandle {
+  private released = false;
   touched = Date.now();
   pending = 0;
   readonly listeners = new Set<(event: CanvasEvent) => void>();
@@ -156,8 +157,27 @@ export class WorkHandle {
     return directPath(this.root, this.folder);
   }
   get db() {
+    if (this.released) {
+      fileIdentity(this.path, this.identity);
+      throw new WorkChanged();
+    }
     this.touched = Date.now();
     return (this.connection ??= openExisting(this.path, this.identity, this.id));
+  }
+  readPassive<T>(read: (db: DatabaseSync) => T): T {
+    if (this.released) {
+      fileIdentity(this.path, this.identity);
+      throw new WorkChanged();
+    }
+    if (this.connection) return read(this.connection);
+    return readExisting(this.path, this.identity, (db) => {
+      checkId(db, this.id);
+      return read(db);
+    });
+  }
+  release() {
+    this.released = true;
+    this.close();
   }
   verified() {
     if (this.connection) {
@@ -217,7 +237,7 @@ export class Catalog {
     this.summaryListeners.clear();
     for (const timer of this.summaryTimers.values()) clearTimeout(timer);
     this.summaryTimers.clear();
-    for (const h of this.handles.values()) h.close();
+    for (const h of this.handles.values()) h.release();
   }
   subscribeOpened(listener: (h: WorkHandle) => void) {
     this.openListeners.add(listener);
@@ -268,7 +288,7 @@ export class Catalog {
     clearTimeout(this.summaryTimers.get(h.id));
     this.summaryTimers.delete(h.id);
     try {
-      h.close();
+      h.release();
     } catch (error) {
       warnFolder(h.folder, error);
     }

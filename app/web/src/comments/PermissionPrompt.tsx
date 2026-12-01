@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useUiScale, layoutSize, layoutRect } from '../ui/scale';
 import { answerPermission } from './permissionAnswer';
-import type { Agent, PermissionRequest } from '@sakkan/shared';
+import type { Agent, PermissionInput, PermissionRequest } from '@sakkan/shared';
 import type { Point } from '../canvas/geometry';
 import { Avatar } from './AgentMenu';
 import { panelPosition, type Rect, type Size } from './model';
@@ -31,7 +32,7 @@ export function permissionPosition(
   threadOpen: boolean,
 ): Point & { width: number } {
   const margin = 12;
-  const width = Math.min(340, Math.max(160, size.width - margin * 2));
+  const width = Math.min(340, Math.max(0, size.width - margin * 2));
   const thread = panelPosition(bubble, size, 0);
   const leftCandidate = bubble.x - width - 10;
   const rightCandidate = bubble.x + bubble.w + 10;
@@ -58,6 +59,115 @@ export function PermissionPrompt({ requests, ...props }: Props) {
   ) : null;
 }
 
+function inputError(input: PermissionInput, field: HTMLInputElement): string {
+  const numeric = field.type === 'number';
+  const value = field.value;
+  if (numeric && field.validity.badInput) return '請輸入有效的數字';
+  if (input.required && (numeric ? !value.trim() : !value)) return '請輸入內容';
+  if (!numeric) {
+    const length = Array.from(value).length;
+    if (input.min_length !== undefined && length < input.min_length) return `請至少輸入 ${input.min_length} 個字`;
+    if (input.max_length !== undefined && length > input.max_length) return `最多可輸入 ${input.max_length} 個字`;
+  } else if (value.trim()) {
+    const number = field.valueAsNumber;
+    if (!Number.isFinite(number)) return '請輸入有效的數字';
+    if (input.type === 'integer' && !Number.isInteger(number)) return '請輸入整數';
+    if (input.minimum !== undefined && number < input.minimum) return `數值不可小於 ${input.minimum}`;
+    if (input.maximum !== undefined && number > input.maximum) return `數值不可大於 ${input.maximum}`;
+  }
+  return '';
+}
+
+type Option = PermissionRequest['options_json'][number];
+
+function useAnswer(request: PermissionRequest, workId: string) {
+  const field = useRef<HTMLInputElement>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const input = request.kind === 'input' ? request.input_json : undefined;
+  async function answer(option: Option) {
+    if (sending !== null) return;
+    let value: string | undefined;
+    if (input && option.role === 'allow') {
+      if (!field.current) return;
+      const issue = inputError(input, field.current);
+      if (issue) {
+        setError(issue);
+        field.current.focus();
+        return;
+      }
+      value = field.current.value;
+    }
+    setSending(option.id);
+    setError('');
+    try {
+      await answerPermission(workId, request.id, option.id, value);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '送出失敗，請再試一次');
+      setSending(null);
+    }
+  }
+  return { input, field, sending, error, answer, clearError: () => setError('') };
+}
+
+function PermissionField({
+  input,
+  field,
+  title,
+  disabled,
+  submit,
+  clearError,
+}: {
+  input: PermissionInput;
+  field: RefObject<HTMLInputElement | null>;
+  title: string;
+  disabled: boolean;
+  submit: () => void;
+  clearError: () => void;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const numeric = input.type === 'number' || input.type === 'integer';
+  const password = input.type === 'password';
+  const VisibilityIcon = revealed ? EyeOff : Eye;
+  return (
+    <div className="permission-input-wrap" onKeyUp={keepPermissionOpen}>
+      <input
+        ref={field}
+        aria-label={title}
+        type={numeric ? 'number' : password && !revealed ? 'password' : 'text'}
+        defaultValue={input.default_value ?? ''}
+        placeholder={input.placeholder}
+        required={input.required}
+        step={numeric ? (input.type === 'integer' ? '1' : 'any') : undefined}
+        min={numeric ? input.minimum : undefined}
+        max={numeric ? input.maximum : undefined}
+        autoComplete={password ? 'off' : undefined}
+        spellCheck={password ? false : undefined}
+        disabled={disabled}
+        onChange={clearError}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          submit();
+        }}
+      />
+      {password && (
+        <button
+          type="button"
+          aria-label={revealed ? '隱藏密碼' : '顯示密碼'}
+          disabled={disabled}
+          onClick={() => {
+            setRevealed(!revealed);
+            field.current?.focus();
+          }}
+        >
+          <VisibilityIcon size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function PermissionCard({
   request,
   remaining,
@@ -70,10 +180,9 @@ function PermissionCard({
   size,
 }: Omit<Props, 'requests'> & { request: PermissionRequest; remaining: number }) {
   const [height, setHeight] = useState(0);
-  const [sending, setSending] = useState<string | null>(null);
-  const [error, setError] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const defaultButton = useRef<HTMLButtonElement>(null);
+  const { input, field, sending, error, answer, clearError } = useAnswer(request, workId);
   const options = request.options_json;
   const focused =
     options.find((option) => option.id === request.default_option && option.role === 'deny') ?? options[0];
@@ -88,23 +197,13 @@ function PermissionCard({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    defaultButton.current?.focus();
-  }, [focused?.id]);
+    (field.current ?? defaultButton.current)?.focus({ preventScroll: true });
+  }, [input?.type, focused?.id]);
   const zoom = useUiScale(),
     viewport = layoutSize(size, zoom);
   const position = permissionPosition(layoutRect(bubble, zoom), viewport, height, threadOpen);
   const detailLines = request.detail.split('\n').length;
-  const answer = async (optionId: string) => {
-    if (sending) return;
-    setSending(optionId);
-    setError('');
-    try {
-      await answerPermission(workId, request.id, optionId);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '送出失敗，請再試一次');
-      setSending(null);
-    }
-  };
+  const allow = options.find((option) => option.role === 'allow');
   return (
     <div
       ref={root}
@@ -136,6 +235,14 @@ function PermissionCard({
             {request.detail}
           </div>
         )}
+        {input && (
+          <PermissionField
+            {...{ input, field, clearError }}
+            title={request.title}
+            disabled={sending !== null}
+            submit={() => allow && void answer(allow)}
+          />
+        )}
         <div className={'permission-options' + (options.length > 4 ? ' vertical' : '')}>
           {options.map((option) => (
             <button
@@ -144,7 +251,7 @@ function PermissionCard({
               className={`permission-option ${option.role}`}
               data-default-option={focused?.id === option.id ? option.id : undefined}
               disabled={sending !== null}
-              onClick={() => void answer(option.id)}
+              onClick={() => void answer(option)}
             >
               {sending === option.id ? <span className="spinner" aria-label="送出中" /> : option.label}
             </button>

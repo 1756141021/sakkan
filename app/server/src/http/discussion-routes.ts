@@ -2,6 +2,7 @@ import { AGENT_INFO, HOST, API_PORT } from '@sakkan/shared';
 import { quoteTerminalArg } from '../platform/terminal.js';
 import { installedAgentDiscovery } from '../agents/installed.js';
 import { agentMcpPath } from '../mcp/route.js';
+import { externalAuthor } from '../mcp/tools.js';
 import { externalPrompt } from '../mcp/instructions.js';
 import type { FastifyInstance } from 'fastify';
 import type { Catalog } from '../works/catalog.js';
@@ -95,6 +96,7 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, token: st
   );
   register(app, 'createSession', ({ params, body }) => createSession(works.get(params.id), params.agent_id, body));
   register(app, 'agentReply', ({ params, body }) => {
+    if (body.author !== undefined && !externalAuthor.safeParse(body.author).success) fail(400, '系統署名不可使用');
     const h = works.get(params.id);
     return agentReply(h, replyActor(h, params.thread_id, body.author), params.thread_id, body.text);
   });

@@ -103,16 +103,21 @@ function vint(data: Buffer, p: number, id = false) {
   }
   if (!marker || p + len > data.length || (id && len > 4)) return;
   let n = id ? data[p] : data[p] & (marker - 1);
-  for (let i = 1; i < len; i++) n = n * 256 + data[p + i];
-  return { n, len };
+  let unknown = !id && n === marker - 1;
+  for (let i = 1; i < len; i++) {
+    n = n * 256 + data[p + i];
+    unknown &&= data[p + i] === 0xff;
+  }
+  return { n, len, unknown };
 }
 function* elements(data: Buffer, from: number, to: number) {
   for (let p = from; p < to;) {
     const id = vint(data, p, true),
       size = id && vint(data, p + id.len);
     if (!id || !size) return;
+    if (size.unknown && id.n !== 0x18538067) return;
     const start = p + id.len + size.len,
-      end = start + size.n;
+      end = size.unknown ? to : start + size.n;
     // Only the outer Segment may extend beyond the metadata prefix or have an unknown size.
     if (end > to && id.n !== 0x18538067) return;
     yield { id: id.n, start, end: Math.min(end, to) };

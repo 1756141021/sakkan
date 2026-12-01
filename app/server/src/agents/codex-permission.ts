@@ -1,4 +1,4 @@
-import { MCP_SERVER_NAME, type AskRequest } from '@sakkan/shared';
+import { MCP_SERVER_NAME, type AskRequest, type PermissionInput } from '@sakkan/shared';
 import type { AgentContext } from './adapter.js';
 import { isObject, UnsupportedRequest, type Params } from './codex-rpc.js';
 import { canvasIdField, displayToolValue, permissionDisplayText } from './permission-display.js';
@@ -23,10 +23,27 @@ type Field = {
   type: string;
   title?: string;
   description?: string;
+  format?: string;
+  writeOnly?: boolean;
   enum?: string[];
   enumNames?: string[];
   oneOf?: { const: string; title: string }[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  default?: string | number | boolean;
 };
+
+const inputOptions: AskRequest['options'] = [
+  { id: 'submit', label: '送出', role: 'allow' },
+  { id: 'cancel', label: '取消', role: 'deny' },
+];
+const secretFieldKey = /pass(?:word|wd)?|secret|token|api[-_]?key|credential/i;
+
+function promptInput(ask: Ask, title: string, detail: string, input: PermissionInput) {
+  return ask({ kind: 'input', title, detail, input, options: inputOptions, default_option: 'cancel' });
+}
 
 async function select(ask: Ask, title: string, detail: string, labels: string[]) {
   const choices = labels.map((label, i) => ({ id: String(i), label, role: 'choice' as const }));
@@ -36,7 +53,19 @@ async function select(ask: Ask, title: string, detail: string, labels: string[])
 async function userInput(questions: Question[], ask: Ask) {
   const answers: [string, { answers: string[] }][] = [];
   for (const q of questions) {
-    if (q.isSecret || !q.options?.length) return { answers: {} };
+    if (q.isSecret || !q.options?.length) {
+      const detail = describe(
+        q.question,
+        ...(q.options?.map((o) => (o.description ? `${o.label}：${o.description}` : o.label)) ?? []),
+      );
+      const value = await promptInput(ask, `Codex 想問你：${q.header}`, detail, {
+        type: q.isSecret ? 'password' : 'text',
+        required: true,
+      });
+      if (value === null) return { answers: {} };
+      answers.push([q.id, { answers: [value] }]);
+      continue;
+    }
     const i = await select(
       ask,
       `Codex 想問你：${q.header}`,
@@ -125,18 +154,66 @@ async function elicitation(p: Params, ask: Ask) {
   if (answer !== 'accept') return answer === 'decline' ? { ...cancelled, action: 'decline' } : cancelled;
   if (p.mode === 'url') return { ...cancelled, action: 'accept' };
   if (p.mode !== 'form') return cancelled;
-  const form = schema as { type?: string; properties?: Record<string, Field> } | undefined;
+  const form = schema as { type?: string; properties?: Record<string, Field>; required?: string[] } | undefined;
   if (form?.type !== 'object' || !form.properties) return cancelled;
-  const fields: [string, string | boolean][] = [];
+  const requiredFields = new Set(Array.isArray(form.required) ? form.required : []);
+  const fields: [string, string | number | boolean][] = [];
   for (const [key, f] of Object.entries(form.properties)) {
+    const fieldTitle = `${title}：${f.title ?? key}`;
+    const fieldDetail = describe(p.message, f.description);
     const values =
       f.type === 'boolean' ? [true, false] : f.type === 'string' && (f.enum ?? f.oneOf?.map((o) => o.const));
-    if (!values || !values.length) return cancelled; // No free text/password/numeric input UI.
-    const labels =
-      f.type === 'boolean' ? ['是', '否'] : (f.enumNames ?? f.oneOf?.map((o) => o.title) ?? values.map(String));
-    const i = await select(ask, `${title}：${f.title ?? key}`, describe(p.message, f.description), labels);
-    if (i < 0 || i >= values.length) return cancelled;
-    fields.push([key, values[i]]);
+    if (values && values.length) {
+      const labels =
+        f.type === 'boolean' ? ['是', '否'] : (f.enumNames ?? f.oneOf?.map((o) => o.title) ?? values.map(String));
+      const i = await select(ask, fieldTitle, fieldDetail, labels);
+      if (i < 0 || i >= values.length) return cancelled;
+      fields.push([key, values[i]]);
+      continue;
+    }
+    const isRequired = requiredFields.has(key);
+    const placeholder = typeof f.description === 'string' ? f.description.slice(0, 200) : undefined;
+    if (f.type === 'string') {
+      const isSecret = f.format === 'password' || f.writeOnly === true || secretFieldKey.test(key);
+      const value = await promptInput(ask, fieldTitle, fieldDetail, {
+        type: isSecret ? 'password' : 'text',
+        ...(placeholder ? { placeholder } : {}),
+        ...(isRequired ? { required: true } : {}),
+        ...(!isSecret && typeof f.default === 'string' ? { default_value: f.default } : {}),
+        ...(typeof f.minLength === 'number' && Number.isInteger(f.minLength) && f.minLength >= 0
+          ? { min_length: f.minLength }
+          : {}),
+        ...(typeof f.maxLength === 'number' && Number.isInteger(f.maxLength) && f.maxLength > 0
+          ? { max_length: f.maxLength }
+          : {}),
+      });
+      if (value === null) return cancelled;
+      if (value !== '' || isRequired) fields.push([key, value]);
+      continue;
+    }
+    if (f.type === 'number' || f.type === 'integer') {
+      const value = await promptInput(ask, fieldTitle, fieldDetail, {
+        type: f.type,
+        ...(placeholder ? { placeholder } : {}),
+        ...(isRequired ? { required: true } : {}),
+        ...(typeof f.default === 'number' && Number.isFinite(f.default) ? { default_value: String(f.default) } : {}),
+        ...(typeof f.minimum === 'number' && Number.isFinite(f.minimum) ? { minimum: f.minimum } : {}),
+        ...(typeof f.maximum === 'number' && Number.isFinite(f.maximum) ? { maximum: f.maximum } : {}),
+      });
+      if (value === null) return cancelled;
+      const trimmed = value.trim();
+      if (!trimmed) {
+        if (isRequired) return cancelled;
+        continue;
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isFinite(parsed) || (f.type === 'integer' && !Number.isInteger(parsed))) return cancelled;
+      if ((f.minimum !== undefined && parsed < f.minimum) || (f.maximum !== undefined && parsed > f.maximum))
+        return cancelled;
+      fields.push([key, parsed]);
+      continue;
+    }
+    return cancelled;
   }
   return { action: 'accept', content: Object.fromEntries(fields), _meta: null };
 }

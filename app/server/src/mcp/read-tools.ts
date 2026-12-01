@@ -44,6 +44,10 @@ async function feedback(
     )
     .all(agentId, status);
   const content: CallToolResult['content'] = [];
+  let inlineCount = 0,
+    inlineBytes = 0,
+    omitted = false;
+  const byteBudget = 16 * 1024 ** 2;
   signal.throwIfAborted();
   const claimed =
     claim && status === 'queued' && rows.length
@@ -88,8 +92,17 @@ async function feedback(
             paths: s.image_refs_json,
             screenshot_path: filePath(h, shot),
           }),
-          await imageContent(h, shot, maxSize),
         );
+        if (!omitted && inlineCount < 20 && inlineBytes < byteBudget) {
+          const image = await imageContent(h, shot, maxSize);
+          if (!inlineCount || inlineBytes + image.data.length <= byteBudget) {
+            content.push(image);
+            inlineCount++;
+            inlineBytes += image.data.length;
+            continue;
+          }
+        }
+        omitted = true;
       }
     }
     signal.throwIfAborted();
@@ -97,6 +110,7 @@ async function feedback(
     if (claimed?.size) releaseClaimedMessages(h, actor, [...claimed]);
     throw error;
   }
+  if (omitted) content.push(text('Additional screenshots omitted. Use screenshot_path or view_image to inspect them.'));
   if (claimed?.size) content.push(text({ claimed: [...claimed] }));
   return { content: content.length ? content : [text('No matching feedback.')] };
 }
