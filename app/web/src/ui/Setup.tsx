@@ -30,8 +30,8 @@ export function Setup({ info, onReady }: { info: FolderInfo; onReady: () => void
       >
         <h1>設定資料夾</h1>
         <p>開始使用 Sakkan 前，請先設定以下兩個資料夾。</p>
-        <FolderField which="agent" {...agent} canPick={info.can_pick} disabled={busy} />
-        <FolderField which="works" {...works} canPick={info.can_pick} disabled={busy} />
+        <FolderField which="agent" {...agent} canPick={info.can_pick} disabled={busy} isSetup />
+        <FolderField which="works" {...works} canPick={info.can_pick} disabled={busy} isSetup />
         {error && (
           <p className="setup-error" role="alert">
             {error}

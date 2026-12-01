@@ -37,7 +37,7 @@ export async function claudeTranscriptPosition(cwd: string, session: string) {
 }
 
 type Tail = { end?: { cursor: string; text: string }; position?: string };
-const tails = new Map<string, Tail & { dev: number; ino: number; offset: number }>();
+const tails = new Map<string, Tail & { dev: bigint; ino: bigint; birthtimeNs: bigint; offset: number }>();
 
 function scanLine(line: string, session: string, tail: Tail) {
   if (!line.trim()) return false;
@@ -76,9 +76,14 @@ export async function transcriptTail(path: string, session: string): Promise<Tai
   const fd = openSync(file, 'r');
   let stream: ReturnType<typeof createReadStream> | undefined;
   try {
-    const { dev, ino, size } = fstatSync(fd);
+    const stat = fstatSync(fd, { bigint: true });
+    const { dev, ino, birthtimeNs } = stat;
+    const size = Number(stat.size);
     const cached = tails.get(key);
-    const prior = cached && cached.dev === dev && cached.ino === ino && cached.offset <= size ? cached : undefined;
+    const prior =
+      cached && cached.dev === dev && cached.ino === ino && cached.birthtimeNs === birthtimeNs && cached.offset <= size
+        ? cached
+        : undefined;
     const start = prior?.offset ?? 0;
     const tail = { end: prior?.end, position: prior?.position };
     let complete = true;
@@ -99,7 +104,7 @@ export async function transcriptTail(path: string, session: string): Promise<Tai
     // Update insertion order on cache hits. An incomplete suffix forces a full scan next time.
     tails.delete(key);
     if (complete) {
-      tails.set(key, { dev, ino, offset: size, ...tail });
+      tails.set(key, { dev, ino, birthtimeNs, offset: size, ...tail });
       if (tails.size > 64) tails.delete(tails.keys().next().value!);
     }
     return tail;

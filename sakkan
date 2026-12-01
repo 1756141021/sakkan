@@ -1,2 +1,2 @@
 #!/bin/sh
-exec node "$(dirname "$0")/app/server/dist/index.js" --env "$PWD" "$@"
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/app/server/dist/index.js" "$@"

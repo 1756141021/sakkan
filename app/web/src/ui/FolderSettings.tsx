@@ -53,6 +53,11 @@ function Paths({ info }: { info: FolderInfo }) {
   }
   return (
     <div className="settings-paths">
+      {info.source === 'env' && (
+        <p className="folder-env-note" role="note">
+          目前以 --env 或 SAKKAN_ENV 啟動；這裡儲存的路徑會寫入 config.json，下次不帶 --env 啟動時會套用。
+        </p>
+      )}
       {(['agent', 'works'] as const).map((which) => {
         const path = which === 'agent' ? agent : works;
         return (

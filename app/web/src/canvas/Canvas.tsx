@@ -372,7 +372,7 @@ function Surface({ scene }: { scene: Scene }) {
           )}
         </AtView>
         <span className={'empty-hint ' + (scene.items.length ? 'invisible' : '')}>
-          把圖片拖進來{commentBinding && `，或${label(commentBinding)}跟 agent 說話`}
+          把圖片、PSD、網頁或文件拖進來{commentBinding && `，或${label(commentBinding)}跟 agent 說話`}
         </span>
       </div>
       {list.at && <ThreadList scene={scene} at={list.at} size={size} choose={list.choose} close={list.close} />}

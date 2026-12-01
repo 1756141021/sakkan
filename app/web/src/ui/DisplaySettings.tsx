@@ -170,6 +170,7 @@ export function CanvasSettings() {
             type="button"
             className="settings-switch"
             role="switch"
+            aria-label={label}
             aria-checked={snap[key]}
             onClick={() => run(() => toggleSnap(key))}
           >

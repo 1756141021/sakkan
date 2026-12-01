@@ -6,7 +6,8 @@ import './setup.css';
 const titles = { agent: 'agent 的環境資料夾', works: '作品資料夾' };
 const descriptions = {
   agent:
-    'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的 CLAUDE.md 與技能。變更後，新的對話使用新的資料夾，既有的對話仍使用原本的資料夾。',
+    'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的設定與技能（例如 CLAUDE.md、AGENTS.md）。變更後，新的對話使用新的資料夾，既有的對話仍使用原本的資料夾。',
+  agentSetup: 'Sakkan 啟動的 agent 在此資料夾中工作，並讀取其中的設定與技能（例如 CLAUDE.md、AGENTS.md）。',
   works: '所有作品的存放位置。',
 };
 export function useFolderPath(initial: string) {
@@ -25,10 +26,11 @@ export type FolderFieldProps = {
   value: string;
   canPick: boolean;
   disabled?: boolean;
+  isSetup?: boolean;
   onChange: (value: string) => void;
   onCheck?: (path: string, check: FolderCheck) => void;
 };
-export function FolderField({ which, value, canPick, disabled, onChange, onCheck }: FolderFieldProps) {
+export function FolderField({ which, value, canPick, disabled, isSetup, onChange, onCheck }: FolderFieldProps) {
   const id = useId();
   const [error, setError] = useState('');
   const [picking, setPicking] = useState(false);
@@ -67,7 +69,7 @@ export function FolderField({ which, value, canPick, disabled, onChange, onCheck
   return (
     <div className="folder-field">
       <label htmlFor={id}>{titles[which]}</label>
-      <p id={id + '-help'}>{descriptions[which]}</p>
+      <p id={id + '-help'}>{which === 'agent' && isSetup ? descriptions.agentSetup : descriptions[which]}</p>
       <div className="folder-input">
         <div className="folder-input-box">
           <Folder size={14} aria-hidden="true" />
