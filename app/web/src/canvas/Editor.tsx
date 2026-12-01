@@ -114,9 +114,9 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
       <TakeOut scene={scene} t={t} />
       {t.kind === 'note' && <NoteFontField scene={scene} t={t} />}
       <div className="editor-field-row opacity">
-        <span className="editor-field-label">透明度</span>
+        <span className="editor-field-label">不透明度</span>
         <input
-          aria-label="透明度"
+          aria-label="不透明度"
           type="range"
           min="0"
           max="1"
@@ -129,7 +129,7 @@ export function Editor({ scene, t }: { scene: Scene; t: Tile }) {
           onBlur={() => commitOpacity()}
         />
         <NumberField
-          label="透明度數值"
+          label="不透明度數值"
           value={percent}
           min={0}
           max={100}

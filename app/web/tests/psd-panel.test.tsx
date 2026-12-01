@@ -2,21 +2,19 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Locator } from 'playwright-core';
-import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { psdMime, rest, type PsdManifest } from '@sakkan/shared';
 import { createServer } from '../../server/src/http/app';
 import { newKeys } from '../../server/src/http/security';
 import { environment } from '../../server/src/works/environment';
+import { loadWebBundle, readCanvasPixel } from './web-bundle';
 
 // Use the exact writer and image decoder already installed by the server workspace.
 const serverRequire = createRequire(new URL('../../server/package.json', import.meta.url));
 const { writePsdBuffer } = serverRequire('ag-psd') as typeof import('../../server/node_modules/ag-psd');
 const sharp = serverRequire('sharp') as typeof import('../../server/node_modules/sharp');
 type Layer = import('../../server/node_modules/ag-psd').Layer;
-const root = fileURLToPath(new URL('..', import.meta.url));
 const multiMod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const evidence = process.env.SAKKAN_PSD_EVIDENCE;
 let server: Awaited<ReturnType<typeof createServer>>, origin: string, dir: string, browser: Browser, page: Page;
@@ -102,17 +100,7 @@ async function makeSource() {
   );
 }
 beforeAll(async () => {
-  const out = await build({
-    root,
-    configFile: false,
-    publicDir: false,
-    logLevel: 'error',
-    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-    esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', write: false },
-  });
-  if (!('output' in out)) throw Error('Missing web bundle');
-  files = new Map(out.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  files = await loadWebBundle();
   browser = await chromium.launch({
     ...(process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' }),
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
@@ -270,21 +258,7 @@ async function menu(layer: string, action: string) {
   await page.getByRole('menuitem', { name: action, exact: true }).click();
 }
 async function pixel(x: number, y: number) {
-  return page
-    .locator('.surface .konvajs-content canvas')
-    .first()
-    .evaluate(
-      (e, pt) => {
-        const c = e as HTMLCanvasElement,
-          r = c.getBoundingClientRect();
-        return [
-          ...c
-            .getContext('2d')!
-            .getImageData(((pt.x - r.x) * c.width) / r.width, ((pt.y - r.y) * c.height) / r.height, 1, 1).data,
-        ];
-      },
-      { x, y },
-    );
+  return readCanvasPixel(page, '.surface .konvajs-content canvas', x, y);
 }
 async function doc(base: string) {
   return rest.getPsdManifest.response.parse(await (await page.request.get(base)).json());

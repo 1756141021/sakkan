@@ -2,20 +2,18 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeAll, beforeEach, afterAll, afterEach, expect, it } from 'vitest';
 import { chromium, type Browser, type Page, type Locator } from 'playwright-core';
-import { build } from 'vite';
 import { psdMime, rest } from '@sakkan/shared';
 import { createServer } from '../../server/src/http/app';
 import { newKeys } from '../../server/src/http/security';
 import { environment } from '../../server/src/works/environment';
+import { loadWebBundle, readCanvasPixel } from './web-bundle';
 
 const sharp = createRequire(new URL('../../server/package.json', import.meta.url))(
   'sharp',
 ) as typeof import('../../server/node_modules/sharp');
-const root = fileURLToPath(new URL('..', import.meta.url)),
-  evidence = process.env.SAKKAN_OVERLAP_EVIDENCE;
+const evidence = process.env.SAKKAN_OVERLAP_EVIDENCE;
 let files: Map<string, string | Uint8Array>,
   browser: Browser,
   page: Page,
@@ -35,17 +33,7 @@ const base = '夜色底圖.png',
   upper = '金色月光.png';
 let sky: Buffer, moon: Buffer;
 beforeAll(async () => {
-  const out = await build({
-    root,
-    configFile: false,
-    publicDir: false,
-    logLevel: 'error',
-    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-    esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', write: false },
-  });
-  if (!('output' in out)) throw Error('Missing web bundle');
-  files = new Map(out.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  files = await loadWebBundle();
   browser = await chromium.launch({
     ...(process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' }),
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
@@ -167,24 +155,7 @@ async function prepare(x = 140, y = 240) {
 }
 const items = async () => rest.getWork.response.parse(await (await page.request.get(work)).json()).items;
 async function pixel(x: number, y: number) {
-  return page
-    .locator('.surface .konvajs-content canvas')
-    .first()
-    .evaluate(
-      (el, { x, y }) => {
-        const c = el as HTMLCanvasElement,
-          r = c.getBoundingClientRect();
-        const sx = Math.min(c.width - 1, Math.max(0, Math.floor(((x - r.x) * c.width) / r.width))),
-          sy = Math.min(c.height - 1, Math.max(0, Math.floor(((y - r.y) * c.height) / r.height)));
-        const out = document.createElement('canvas');
-        out.width = 1;
-        out.height = 1;
-        const ctx = out.getContext('2d', { willReadFrequently: true })!;
-        ctx.drawImage(c, sx, sy, 1, 1, 0, 0, 1, 1);
-        return [...ctx.getImageData(0, 0, 1, 1).data];
-      },
-      { x, y },
-    );
+  return readCanvasPixel(page, '.surface .konvajs-content canvas', x, y);
 }
 const near = (x: number, y: number, rgba: number[]) =>
   expect.poll(
@@ -719,6 +690,7 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   await near(295, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await Promise.all([settled(b.id), eye(base).click()]);
   await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
+  await frames();
   await near(250, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await Promise.all([settled(b.id), eye(base).click()]);
   await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('true');
@@ -820,15 +792,31 @@ it.each([50, 150])(
     await page.request.patch(origin + '/api/settings', { data: { ui_scale: scale } });
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 30_000 });
     await page.locator('.surface canvas').first().waitFor();
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')), {
+        timeout: 10_000,
+      })
+      .toBe(String(scale / 100));
     const { b, u } = await prepare(994, 555);
-    const box = await fit(panel()),
-      editor = (await page.locator('.editor').boundingBox())!;
     const cluster = {
       x: Math.min(b.x, u.x),
       y: Math.min(b.y, u.y),
       width: Math.max(b.x + b.w, u.x + u.w) - Math.min(b.x, u.x),
       height: Math.max(b.y + b.h, u.y + u.h) - Math.min(b.y, u.y),
     };
+    await expect
+      .poll(async () => {
+        const box = await panel().boundingBox(),
+          editor = await page.locator('.editor').boundingBox();
+        if (!box || !editor) return null;
+        return {
+          clusterOverlap: overlapArea(box, cluster),
+          editorOverlap: overlapArea(box, editor),
+        };
+      })
+      .toEqual({ clusterOverlap: 0, editorOverlap: 0 });
+    const box = await fit(panel()),
+      editor = (await page.locator('.editor').boundingBox())!;
     expect(box.width).toBeCloseTo((288 * scale) / 100, 0);
     expect(overlapArea(box, cluster)).toBe(0);
     expect(overlapArea(box, editor)).toBe(0);

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { FolderField } from '../src/ui/FolderField';
+import { FolderPaths } from '../src/ui/FolderSettings';
 import { Setup } from '../src/ui/Setup';
 
 it('uses the shared fields, no default paths and a disabled start button before validation', () => {
@@ -17,4 +18,11 @@ it('omits browsing on systems without a picker but keeps the editable, labelled 
   expect(html).not.toContain('瀏覽');
   expect(html).toContain('所有作品的存放位置。');
   expect(html).toContain('value="/works"');
+});
+it('mentions --env without stale SAKKAN_ENV when started with --env', () => {
+  const html = renderToStaticMarkup(
+    <FolderPaths info={{ agent_dir: '/agent', works_dir: '/works', source: 'env', can_pick: false }} />,
+  );
+  expect(html).toContain('目前以 --env 啟動');
+  expect(html).not.toContain('SAKKAN_ENV');
 });

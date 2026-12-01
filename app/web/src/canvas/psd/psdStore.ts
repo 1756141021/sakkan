@@ -103,6 +103,7 @@ class Entry {
   read?: Promise<void>;
   private eviction?: ReturnType<typeof setTimeout>;
   private raf?: number;
+  private microtask = false;
   private controller?: AbortController;
   private generation = 0;
   private rendered = -1;
@@ -236,7 +237,6 @@ class Entry {
         preservePreview && this.doc.maskPreviewLayerId && locate(doc.manifest.layers, this.doc.maskPreviewLayerId)
           ? this.doc.maskPreviewLayerId
           : null,
-      canvas: null,
     });
   }
   change(p: Partial<PsdDocument>) {
@@ -257,12 +257,29 @@ class Entry {
     if (
       this.structural ||
       this.raf !== undefined ||
+      this.microtask ||
       this.drawing ||
       !this.listeners.size ||
       !needsCanvas(this.doc) ||
       this.rendered === this.generation
     )
       return;
+    if (!this.doc.canvas) {
+      this.microtask = true;
+      queueMicrotask(() => {
+        this.microtask = false;
+        if (
+          this.structural ||
+          this.drawing ||
+          !this.listeners.size ||
+          !needsCanvas(this.doc) ||
+          this.rendered === this.generation
+        )
+          return;
+        void this.draw().catch(() => {});
+      });
+      return;
+    }
     this.raf = requestAnimationFrame(() => {
       this.raf = undefined;
       void this.draw().catch(() => {});

@@ -120,7 +120,12 @@ beforeAll(async () => {
       },
     ],
     esbuild: { jsx: 'automatic' },
-    build: { write: false, target: 'es2022', rollupOptions: { input: entry, output: { inlineDynamicImports: true } } },
+    build: {
+      write: false,
+      minify: false,
+      target: 'es2022',
+      rollupOptions: { input: entry, output: { inlineDynamicImports: true } },
+    },
   });
   if (!('output' in output)) throw Error('Missing browser bundle');
   const js = output.output.find((asset) => asset.type === 'chunk')!.code;

@@ -5,9 +5,9 @@
 [繁體中文](README.md) · [简体中文](README.zh-CN.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 **别再把图片丢进聊天窗口里盲改了。**  
-Sakkan 是一个运行在本地电脑上的无限画布审稿工作台，让你和多个 AI agent 站在同一块画布前，**直接指着画面说话**。
+Sakkan 是一个运行在本地电脑上的无限画布审稿工作台，让你和多个 AI Agent 站在同一块画布前，**直接指着画面说话**。
 
-它只专注把“看图、比对、标注、沟通”做到极致——生图、修图、拆层、写网页都交给各个 agent 用自己的工具完成，并统一通过内置的 23 个 MCP 工具把成果直接放回你的画布上。
+它只专注把“看图、比对、标注、沟通”做到极致——生图、修图、拆层、写网页都交给各个 Agent 用自己的工具完成，并统一通过内置的 23 个 MCP 工具把成果直接放回你的画布上。
 
 ![Sakkan 无限画布：在夕阳温室原稿上右键框选 #1，直接打开 AI 气泡留言并并排查看月夜星海成品](docs/images/hero-review.webp)
 *右键框选局部 `#1` 直接对着画面向 AI 留言，选区截图、坐标与原文件路径自动送达，新版本就摆在身旁。*
@@ -21,7 +21,7 @@ Sakkan 是一个运行在本地电脑上的无限画布审稿工作台，让你�
 1. **丢素材进来**  
    把图片、`.psd`/`.psb`、视频、SVG、HTML 网页或 Markdown 文档直接**拖进画布**（或 `Ctrl+V` / `⌘V` 粘贴）。
 2. **指着画面跟 AI 说话**  
-   在任意对象或局部区域上**右键点击**或**右键拖拽框选**，选一个 agent（或点“接上其他 agent”接入外部 MCP 工具），像改稿一样直接留言。Sakkan 会自动把选区截图、标注、坐标和原文件路径交给 AI，处理完直接在同一个气泡里回复。
+   在任意对象或局部区域上**右键点击**或**右键拖拽框选**，选一个 Agent（或点“接上其他 agent”接入外部 MCP 工具），像改稿一样直接留言。Sakkan 会自动把选区截图、标注、坐标和原文件路径交给 AI，处理完直接在同一个气泡里回复。
 3. **当场叠图、拉杆、定稿**  
    - 把**两张图叠在一起**，自动浮出**活图层面板**（混合模式、剪贴蒙版、互斥差分分组、软边蒙版橡皮擦，一键无损打包原生 `.psd`）。
    - 用版本切换或**交互式 A/B 拉杆对比卡**比对细节，随时按 `Alt+G` 查黑白明度、`Alt+H` 水平翻转、`I` 吸色贴色卡、`Ctrl+K` 搜索整张画布和 PSD 图层。
@@ -30,16 +30,22 @@ Sakkan 是一个运行在本地电脑上的无限画布审稿工作台，让你�
 
 Sakkan 是一块开放的工作桌面，怎么组合由你决定：
 
-- **视觉审稿与多版迭代**：圈出光影或五官问题，让不同 agent 同时改出多个版本，拉成对比卡挑出定稿。
+- **视觉审稿与多版迭代**：圈出光影或五官问题，让不同 Agent 同时改出多个版本，拉成对比卡挑出定稿。
 - **轻量合成与差分管理**：拖进原生 `.psd` 实时切换表情与差分组合，或把零散素材在画布上重叠合成、擦出软边蒙版再打包 `.psd` 带走。
 - **跨媒体原型共创**：插画、开发中的本地 HTML 网页、视频定格和 Markdown 笔记摆在同一视口，双击即可原地交互。
-- **多 Agent 无缝接力**：通过“换 Agent 交接摘要”0 秒整理进度与素材转交另一位 agent，Claude Code 和 pi 还支持“交给终端”继续对话。
+- **多 Agent 无缝接力**：通过“换 Agent 交接摘要”一键整理进度与素材转交另一位 Agent，Claude Code 和 pi 还支持“交给终端”继续对话。
+
+### 实战工作流示例（Recipes）
+
+- [Day-1 零插件工作流：HTML 视觉迭代与 AI 红笔批改](docs/recipes/01-day1-web-and-critique.md)
+- [接入 AI 生图／修图工具：复现首图“夕阳 → 月夜”工作流](docs/recipes/02-ai-image-workflow.md)
+- [混合绘画往返：活图层与原生 `.psd` ↔ Photoshop / CSP](docs/recipes/03-psd-hybrid-painting.md)
 
 ### 实机画面一览
 
 | 交互式 A/B 拉杆对比卡 | 重叠活图层 × 互斥差分与 `.psd` 打包 |
 | --- | --- |
-| ![Sakkan 画布内交互式 A/B 拉杆对比卡：夕阳与月夜两版光影实时切分比对](docs/images/hero-compare.webp)<br>*在画布内直接拉杆、跟随鼠标、局部放大或按 `S` 键交换比对夕阳与月夜两版。* | ![Sakkan 画布重叠活图层面板：正片叠底线稿、互斥单选差分文件夹、组合胶囊与一键打包 PSD](docs/images/hero-layers.webp)<br>*正片叠底线稿、互斥单选文件夹与组合胶囊实时切换，一键无损打包 `.psd`。* |
+| ![Sakkan 画布内交互式 A/B 拉杆对比卡：夕阳与月夜两版光影实时切分比对](docs/images/hero-compare.webp)<br>*在画布内直接拉杆、跟随鼠标、局部放大或按 `S` 键交换比对夕阳与月夜两版。* | ![Sakkan 画布重叠活图层面板：正片叠底线稿、互斥单选差分文件夹、图层复合预设与一键打包 PSD](docs/images/hero-layers.webp)<br>*正片叠底线稿、互斥单选文件夹与图层复合预设实时切换，一键无损打包 `.psd`。* |
 
 | 11×11 吸色放大镜与迷你色卡 | `Alt+G` 黑白明度检查 × Markdown 笔记 |
 | --- | --- |
@@ -54,7 +60,7 @@ Sakkan 是一块开放的工作桌面，怎么组合由你决定：
   - **Codex**（OpenAI CLI）
   - **pi**（开源终端 coding agent）
   - **agy**（Antigravity CLI）
-- **外部 Agent**：右键菜单“**接上其他 agent**”提供一键复制提示词（含 Streamable HTTP MCP 地址与验证码），可接入任意支持 MCP 的 AI 工具（如 Claude Desktop、Cursor 或自建 agent）。
+- **外部 Agent**：右键菜单“**接上其他 agent**”提供一键复制提示词（含 Streamable HTTP MCP 地址与 Token），可接入任意支持 MCP 的 AI 工具（如 Claude Desktop、Cursor 或自建 Agent）。
 
 ## 功能一览
 
@@ -63,7 +69,7 @@ Sakkan 是一块开放的工作桌面，怎么组合由你决定：
   - 版本切换、删除撤销、逐条历史面板、多选（`Ctrl`/`Shift` 点选与 `Shift` 框选）、分组与排整齐、吸附对齐参考线与点阵、自定义背景与底纹
   - 视频原地播放与抽帧成图；HTML 网页与 Markdown 文档卡在本地沙盒原地交互；支持画布内交互式拉杆**对比卡**
 - **PSD／PSB 分层引擎与画布重叠活图层**
-  - 原生解析 `.psd`/`.psb`（27 种 PS 混合模式、双蒙版、剪贴蒙版、图层文件夹、互斥单选差分分组、组合胶囊、五种图层合并与一键还原原文件），由 WebGL2 合成器实时渲染
+  - 原生解析 `.psd`/`.psb`（27 种 PS 混合模式、双蒙版、剪贴蒙版、图层文件夹、互斥单选差分分组、图层复合预设、五种图层合并与一键还原原文件），由 WebGL2 合成器实时渲染
   - 画布上任意两张及以上图片只要重叠就会自动浮出同款**重叠图层面板**，支持混合模式、剪贴蒙版、原地合并、另存组合以及无损打包为原生 `.psd`
 - **画师检视与精修工具**
   - **黑白明度检查**（`Alt+G`）与 **水平镜像翻转**（`Alt+H`），纯视图检查不改动原图与坐标
@@ -72,15 +78,16 @@ Sakkan 是一块开放的工作桌面，怎么组合由你决定：
   - **吸色滴管放大镜**（`I`，11×11 像素放大、HEX／RGB 复制、一键贴成迷你色卡）
   - **画布快速搜索定位**（`Ctrl+K` / `⌘K`，搜索图卡、备注、分组、对话与 PSD 图层）
 - **多 Agent 协作**
-  - 气泡实时显示 agent 思考与工具调用进度，支持 `/` 命令与技能菜单、每段对话独立选择模型与思考强度
+  - 气泡实时显示 Agent 思考与工具调用进度，支持 `/` 命令与技能菜单、每段对话独立选择模型与思考强度
   - 权限与输入询问卡（支持工具审批、单选、自由文本、密码与数值输入，敏感内容不落盘）
   - **换 Agent 交接摘要**；自定义用户名与圆形裁剪头像、界面缩放（50%～400%）、气泡大小、新产出方位与完整自定义快捷键／鼠标操作
 
 ## 安装
 
-需要 **Node.js 22 及以上** 与 **pnpm**（若尚未安装 pnpm，运行 `corepack enable` 即可自动启用项目指定版本）。
+需要 **Node.js 22.13 及以上** 与 **pnpm**（若尚未安装 pnpm，运行 `corepack enable` 即可自动启用项目指定版本）。
 
-> **提示**：HTML 网页和 Markdown 文档卡的静态缩略图快照会尝试调用本机已安装的 Chrome 或 Edge；如果未安装浏览器引擎，画布其余功能仍可正常使用，双击卡片依旧可以原地交互。
+> **提示**：HTML 网页和 Markdown 文档卡的静态缩略图快照会尝试调用本机已安装的 Chrome 或 Edge；如果未安装浏览器引擎，画布其余功能仍可正常使用，双击卡片依旧可以原地交互。  
+> **国内镜像加速**：若安装依赖缓慢，可先执行 `pnpm config set registry https://registry.npmmirror.com` 再运行 `pnpm install`。
 
 ```bash
 git clone https://github.com/1756141021/sakkan.git
@@ -104,8 +111,8 @@ pnpm build
   ./sakkan --open
   ```
 
-首次启动（尚无 `config.json`）时，页面会打开“**设置文件夹**”向导，让你指定：
-1. **agent 的环境文件夹**：agent 工作及读取配置／技能（如 `CLAUDE.md`、`AGENTS.md`）的目录（须为已存在的文件夹；若还没配置 AI 规则，先任选一个现有工作目录即可）
+首次启动（尚无 `config.json`）时，页面会打开“**设置文件夹**”（`設定資料夾`）向导，让你指定：
+1. **agent 的环境文件夹**：Agent 工作及读取配置／技能（如 `CLAUDE.md`、`AGENTS.md`）的目录（须为已存在的文件夹；若还没配置 AI 规则，先任选一个现有工作目录即可）
 2. **作品文件夹**：所有作品的存放位置（不存在时会自动创建）
 
 设置保存在项目根目录的 `config.json`，之后可在右上角“设置 → 文件夹”随时调整。
@@ -117,14 +124,14 @@ pnpm build
   ```bash
   ./sakkan --env /path/to/workspace --open
   ```
-- 调试模式（逐行打印请求、MCP 工具、agent 行为与按键判断，并写入 `<作品文件夹>/.sakkan/logs/debug-<yyyyMMdd-HHmmss>.log`）：
+- 调试模式（逐行打印请求、MCP 工具、Agent 行为与按键判断，并写入 `<作品文件夹>/.sakkan/logs/debug-<yyyyMMdd-HHmmss>.log`）：
   ```bash
   ./sakkan --debug --open
   ```
 
 ## 常用操作
 
-所有快捷键与鼠标手势都可在右上角“**设置 → 快捷键和鼠标**”自由修改。
+所有快捷键与鼠标手势都可在右上角“**设置 → 快捷键和鼠标**”自由修改（画布上按 `?` 可直接打开）。
 
 | 操作 | Windows / Linux | macOS |
 | --- | --- | --- |
@@ -132,7 +139,7 @@ pnpm build
 | 缩放画布 | 滚轮（`Ctrl` + `=` / `-` / `0`） | 滚轮或双指（`⌘` + `=` / `-` / `0`） |
 | 选中／移动／缩放对象 | 左键点击、拖拽、拉四角（`Shift` 自由缩放） | 同左 |
 | 多选对象 | `Ctrl` / `Shift` + 左键点选，或 `Shift` + 左键框选 | `⌘` / `Shift` + 左键点选，或 `Shift` + 左键框选 |
-| 选中并跟 agent 说话 | 右键点一下，或右键拖拽画选区（`Ctrl` + 右键加选） | 右键（双指轻点）点选或拖拽（`⌘` + 右键加选） |
+| 选中并跟 Agent 说话 | 右键点一下，或右键拖拽画选区（`Ctrl` + 右键加选） | 右键（双指轻点）点选或拖拽（`⌘` + 右键加选） |
 | 建组／解散 | `Ctrl+G` / `Ctrl+Shift+G` | `⌘G` / `⌘⇧G` |
 | 撤销／重做 | `Ctrl+Z` / `Ctrl+Shift+Z`（或 `Ctrl+Y`） | `⌘Z` / `⌘⇧Z` |
 | 删除 | 中键点一下，或选中后按 `Delete` | 选中后按 `Delete` |
@@ -143,7 +150,7 @@ pnpm build
 
 ## 给 AI Agent 的 MCP 接口
 
-内置 agent 会自动连上当前作品的 MCP；外部 agent 可从画布右键菜单点击“**接上其他 agent**”复制连接提示词（包含 Streamable HTTP 地址与 `Authorization: Bearer <token>`）。连上后调用 `sakkan_info` 即可获取精简版完整操作指南。
+内置 Agent 会自动连上当前作品的 MCP；外部 Agent 可从画布右键菜单点击“**接上其他 agent**”复制连接提示词（包含 Streamable HTTP 地址与 `Authorization: Bearer <token>`）。连上后调用 `sakkan_info` 即可获取精简版完整操作指南。
 
 > **注意**：**每个作品都有独立的 MCP URL**（`/mcp/works/<work_id>/agents/<agent_id>`）。如需手动配置到 Cursor、Claude Desktop 或其他支持 Streamable HTTP 的 MCP 客户端，将右键“接上其他 agent”生成的地址与 Token 填入以下配置即可：
 
@@ -161,7 +168,7 @@ pnpm build
 }
 ```
 
-画布本身是开放的——agent 可用自己的工具生图、修图或写网页，再按场景自由选择最合适的呈现方式（共 23 个 MCP 工具）：
+画布本身是开放的——Agent 可用自己的工具生图、修图或写网页，再按场景自由选择最合适的呈现方式（共 23 个 MCP 工具）：
 
 | 想做什么 | 可用工具 |
 | --- | --- |
@@ -170,11 +177,11 @@ pnpm build
 | 写备注与画标记 | `add_note`（Markdown 备注，可附在对象旁并加上笔画、椭圆、箭头或文字标记，任何权限皆可用） |
 | 操作 PSD 与重叠图层 | `inspect_psd` → `edit_psd`（原生 PSD 图层／组合／合并／重置）；`update_item`（设置画布重叠混合模式／不透明度／剪贴／文件夹／组合）＋ `stack_canvas_images`（拼合 PNG 或打包 `.psd`） |
 | 整理画布对象 | `arrange`、`update_item`、`group_items`、`ungroup`、`set_layer`（调整画布对象前后层级与显示／隐藏）、`duplicate_item`、`archive_item` |
-| 收发留言与状态 | `get_feedback`（外部接线用 `claim: true`）、`reply`、`resolve`、`set_status`（内置托管回合结束时会自动回复并结案） |
+| 收发留言与状态 | `get_feedback`（外部接入用 `claim: true`）、`reply`、`resolve`、`set_status`（内置托管回合结束时会自动回复并标记完成） |
 
 ## 作品如何存储
 
-一张画布就是一个作品，所有改动自动保存。每个作品在作品文件夹内各自独立（如 `2026-12-01_1430_k3f9q2/`），包含 SQLite 数据库 `work.db`、缩略图 `cover.webp`、原文件 `images/` 与留言截图 `selections/`。文件夹与内部文件名仅使用英文字母与数字，作品名称与中文原文件名记录在数据库中；备份或迁移直接复制作品文件夹即可，手动复制出的副本会自动从复制时刻分叉 agent 记忆。归档的项目不会自动删除。
+一张画布就是一个作品，所有改动自动保存。每个作品在作品文件夹内各自独立（如 `2026-12-01_1430_k3f9q2/`），包含 SQLite 数据库 `work.db`、缩略图 `cover.webp`、原文件 `images/` 与留言截图 `selections/`。文件夹与内部文件名仅使用英文字母与数字，作品名称与中文原文件名记录在数据库中；备份或迁移直接复制作品文件夹即可，手动复制出的副本会自动从复制时刻分叉 Agent 记忆。归档的项目不会自动删除。
 
 ## 开发
 
@@ -210,6 +217,6 @@ pnpm -r test          # 运行测试
 
 ## 技术栈与开源协议
 
-- **技术栈**：Node.js 22 + TypeScript；后端 Fastify、`node:sqlite`、sharp、ag-psd；前端 React、Vite、react-konva、WebGL2、Zustand。
-- **项目协议**：本项目采用 **GNU AGPL-3.0** 开源协议，详见 [LICENSE](LICENSE)。
+- **技术栈**：Node.js 22.13+ + TypeScript；后端 Fastify、`node:sqlite`、sharp、ag-psd；前端 React、Vite、react-konva、WebGL2、Zustand。
+- **项目协议**：本项目采用 **GNU AGPL-3.0-or-later** 开源协议，详见 [LICENSE](LICENSE)；依 AGPL-3.0 第 7 条附带对 `@anthropic-ai/claude-agent-sdk` 与本地 AI Agent CLI 的链接例外许可，详见 [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)。
 - **素材协议**：默认背景的花草插画由 [florilegium](https://github.com/kevinraymond/florilegium) 生成（MIT 协议），全文见 `app/web/public/backgrounds/LICENSE-florilegium.txt`。

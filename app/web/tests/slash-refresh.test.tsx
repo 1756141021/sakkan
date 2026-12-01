@@ -44,7 +44,7 @@ beforeAll(async () => {
         load: (id) => (id === entry ? fixture : null),
       },
     ],
-    build: { write: false, target: 'es2022', rollupOptions: { input: entry } },
+    build: { write: false, minify: false, target: 'es2022', rollupOptions: { input: entry } },
   });
   if (!('output' in output)) throw Error('Missing fixture bundle');
   script = output.output.find((f) => f.type === 'chunk')!.code;

@@ -3,8 +3,8 @@ import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Route } from 'playwright-core';
-import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { loadWebBundle } from './web-bundle';
 import { rest, type AvatarTarget, type ResponseOf } from '@sakkan/shared';
 import { agent, message, session, thread, threadSummary, work, workSummary } from '../../shared/tests/fixtures';
 import { uid } from '../src/api/fixtures';
@@ -58,16 +58,7 @@ let settings: ResponseOf<'getSettings'>, images: Map<string, Buffer>, errors: st
 
 // Real production UI, with isolated REST fixtures and open SSE streams. No user data or installed agent is used.
 beforeAll(async () => {
-  const bundle = await build({
-    root,
-    configFile: false,
-    logLevel: 'error',
-    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-    esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', write: false },
-  });
-  if (!('output' in bundle)) throw Error('Missing web bundle');
-  const files = new Map(bundle.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  const files = await loadWebBundle();
   server = createServer((req, res) => {
     const path = new URL(req.url!, 'http://localhost').pathname;
     if (path.endsWith('/events')) {

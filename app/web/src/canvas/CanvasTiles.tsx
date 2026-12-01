@@ -150,8 +150,14 @@ function Tiles({
   }
   previous.current = elements;
   useLayoutEffect(() => {
-    // Clearing an emptied layer immediately avoids stale backings when headless rAF throttles.
-    if (!children.length) group.current?.getLayer()?.draw();
+    if (children.length) return;
+    // Clearing an emptied layer immediately and re-drawing on the next frame flushes
+    // accelerated 2D backings that defer a standalone clearRect until compositor commit.
+    const layer = group.current?.getLayer();
+    if (!layer) return;
+    layer.draw();
+    const frame = requestAnimationFrame(() => layer.draw());
+    return () => cancelAnimationFrame(frame);
   }, [children.length]);
   return (
     <Group ref={group} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>

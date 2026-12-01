@@ -30,10 +30,10 @@ it('Proposal 1: renders setup eyebrow, plain-language hints, and one-click Sakka
   expect(html).toContain('所有作品的存放位置（輸入新資料夾名稱會自動建立）。');
   expect(html).not.toContain('folder-suggestion');
 
-  expect(suggestWorksDir('E:\\MAA\\agent')).toBe('E:\\MAA\\agent\\SakkanWorks');
-  expect(suggestWorksDir('E:\\MAA\\agent\\')).toBe('E:\\MAA\\agent\\SakkanWorks');
-  expect(suggestWorksDir('E:\\')).toBe('E:\\SakkanWorks');
-  expect(suggestWorksDir('E:/MAA/agent')).toBe('E:/MAA/agent/SakkanWorks');
+  expect(suggestWorksDir('C:\\workspace\\agent')).toBe('C:\\workspace\\agent\\SakkanWorks');
+  expect(suggestWorksDir('C:\\workspace\\agent\\')).toBe('C:\\workspace\\agent\\SakkanWorks');
+  expect(suggestWorksDir('C:\\')).toBe('C:\\SakkanWorks');
+  expect(suggestWorksDir('C:/workspace/agent')).toBe('C:/workspace/agent/SakkanWorks');
   expect(suggestWorksDir('/Users/alice/agent')).toBe('/Users/alice/agent/SakkanWorks');
   expect(suggestWorksDir('/Users/alice/agent/')).toBe('/Users/alice/agent/SakkanWorks');
   expect(suggestWorksDir('/')).toBe('/SakkanWorks');
@@ -45,20 +45,20 @@ it('Proposal 1: renders setup eyebrow, plain-language hints, and one-click Sakka
       value=""
       canPick={false}
       isSetup
-      suggestedPath="E:\MAA\agent\SakkanWorks"
+      suggestedPath="C:\workspace\agent\SakkanWorks"
       onChange={() => {}}
     />,
   );
   expect(withSuggestion).toContain('class="folder-suggestion"');
-  expect(withSuggestion).toContain('直接設為 E:\\MAA\\agent\\SakkanWorks');
+  expect(withSuggestion).toContain('直接設為 C:\\workspace\\agent\\SakkanWorks');
 
   const alreadyFilled = renderToStaticMarkup(
     <FolderField
       which="works"
-      value="E:\CustomWorks"
+      value="C:\CustomWorks"
       canPick={false}
       isSetup
-      suggestedPath="E:\MAA\agent\SakkanWorks"
+      suggestedPath="C:\workspace\agent\SakkanWorks"
       onChange={() => {}}
     />,
   );

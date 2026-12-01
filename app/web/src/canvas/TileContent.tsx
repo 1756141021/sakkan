@@ -13,6 +13,15 @@ function Overlay({ url, img, t, opacity }: { url: string; img?: HTMLImageElement
     <KImage listening={false} image={img ?? preview} width={t.w} height={t.h} cornerRadius={10} opacity={opacity} />
   );
 }
+const compareTitle = /^對比\s*·\s*.+\s+vs\s+.+·\s*v\d+\s*$/;
+export function tileCaptionText(t: Pick<Tile, 'kind' | 'data_json' | 'current_version'>) {
+  const title = titleOf(t),
+    v = t.current_version;
+  if (!v) return title;
+  if (new RegExp(`·\\s*v${v.num}\\s*$`).test(title) || (t.kind === 'html' && v.num === 1 && compareTitle.test(title)))
+    return title;
+  return `${title}  ·  v${v.num}`;
+}
 export function tileCaption(t: Tile, font: string, soft: string, flipCaption = false) {
   return {
     name: 'caption',
@@ -20,7 +29,7 @@ export function tileCaption(t: Tile, font: string, soft: string, flipCaption = f
     y: t.h + 8,
     x: flipCaption ? t.w : 0,
     scaleX: flipCaption ? -1 : 1,
-    text: titleOf(t) + (t.current_version ? `  ·  v${t.current_version.num}` : ''),
+    text: tileCaptionText(t),
     fontSize: 13,
     fontFamily: font,
     fill: soft,

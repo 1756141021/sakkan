@@ -5,17 +5,26 @@ DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 ENTRY="$DIR/app/server/dist/index.js"
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "找不到 Node.js，Sakkan 需要 Node.js 22 以上版本。" >&2
+  echo "找不到 Node.js，Sakkan 需要 Node.js 22.13 以上版本。" >&2
   exit 1
 fi
 
 NODE_VER="$(node -p 'process.versions.node' 2>/dev/null || true)"
 NODE_MAJOR="${NODE_VER%%.*}"
+NODE_REST="${NODE_VER#*.}"
+if [ "$NODE_REST" = "$NODE_VER" ]; then
+  NODE_MINOR=0
+else
+  NODE_MINOR="${NODE_REST%%.*}"
+fi
 case "$NODE_MAJOR" in
   ''|*[!0-9]*) NODE_MAJOR=0 ;;
 esac
-if [ "$NODE_MAJOR" -lt 22 ]; then
-  echo "目前的 Node.js 版本（${NODE_VER:-未知}）過舊，Sakkan 需要 Node.js 22 以上版本。" >&2
+case "$NODE_MINOR" in
+  ''|*[!0-9]*) NODE_MINOR=0 ;;
+esac
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 13 ]; }; then
+  echo "目前的 Node.js 版本（${NODE_VER:-未知}）過舊，Sakkan 需要 Node.js 22.13 以上版本。" >&2
   exit 1
 fi
 

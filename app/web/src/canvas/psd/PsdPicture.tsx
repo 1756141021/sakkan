@@ -11,7 +11,9 @@ import { capturePsdCanvas, usePsdDocument } from './psdStore';
 export function PsdPicture({ id, t, quality, scale, session, sampling }: PictureProps) {
   const doc = usePsdDocument(id, t.id, t.current_version_id!);
   const poster = useImage(
-      doc.manifest?.hasCompositePreview && doc.state?.useOriginalComposite ? posterUrl(id, t, quality) : '',
+      doc.manifest?.hasCompositePreview && (doc.state?.useOriginalComposite || !doc.canvas)
+        ? posterUrl(id, t, quality)
+        : '',
     ),
     image = doc.canvas ?? poster;
   const key = mediaKey(t);

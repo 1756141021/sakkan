@@ -3,8 +3,8 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Route } from 'playwright-core';
-import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { loadWebBundle } from './web-bundle';
 import type {
   Agent,
   BuiltinAgentKind,
@@ -88,20 +88,9 @@ let source: Agent, installed: BuiltinAgentKind[], scale: number, hidden: boolean
 let seq: number, previews: HandoffOptions[], sends: TransferSessionBody[], unexpected: string[], reveals: number;
 let result: TransferSessionResult | undefined, handoff: ThreadHandoff | null;
 
-// Build and serve the real production app in memory. Only REST data and SSE events are fixtures.
+// Serve the shared production web app bundle in memory. Only REST data and SSE events are fixtures.
 beforeAll(async () => {
-  const output = await build({
-    root,
-    configFile: false,
-    logLevel: 'error',
-    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-    esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', write: false },
-  });
-  if (!('output' in output)) throw Error('Missing web bundle');
-  const files = new Map(
-    output.output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]),
-  );
+  const files = await loadWebBundle();
   server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://localhost');
     if (url.pathname.endsWith('/events')) {

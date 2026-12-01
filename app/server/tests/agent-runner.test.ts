@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { expect, vi } from 'vitest';
+import { afterAll, beforeAll, expect, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { SAKKAN_AUTHOR, rest, type CanvasEvent, type RequestOf } from '@sakkan/shared';
 import { createServer } from '../src/http/app.js';
@@ -9,6 +9,7 @@ import { claudeAdapter } from '../src/agents/claude.js';
 import { adapters } from '../src/agents/registry.js';
 import { AgentFailure, type AgentAdapter, type AgentResult, type AgentInput } from '../src/agents/adapter.js';
 import { ModelDefaultUnavailable } from '../src/agents/model-control.js';
+import { shutdownWindowsJobManager, warmWindowsJobManager } from '../src/platform/job-windows.js';
 import { agentReply, patchThread, threadDetail, threadSummaries } from '../src/db/discussion.js';
 import { claimMessages, resolveMessages } from '../src/db/feedback.js';
 import { getSession, saveNativeSession, sessionWriter } from '../src/db/agents.js';
@@ -16,6 +17,12 @@ import { conversation, uploadImage, screenshot } from './discussion-fixture.js';
 import { dropThreadAnchors } from './migration-fixture.js';
 import { test, host, type TestEnv } from './fixture.js';
 import { nextWorkEvent } from './agent-fixture.js';
+beforeAll(async () => {
+  if (process.platform === 'win32') await warmWindowsJobManager();
+});
+afterAll(async () => {
+  if (process.platform === 'win32') await shutdownWindowsJobManager();
+});
 function fake(kind: AgentAdapter['kind'] = 'pi') {
   const finish: ((r: AgentResult) => void)[] = [];
   const run = vi.fn((_i: AgentInput) => new Promise<AgentResult>((r) => finish.push(r)));
@@ -348,10 +355,10 @@ test('idle Claude closes after ten minutes and shutdown closes active processes'
   }
   expect(a.close).toHaveBeenCalledTimes(2);
 });
-// This integration test also waits for the SDK subprocess and the Windows descendant check during shutdown.
+// This integration test also waits for the SDK subprocess and Windows job/descendant teardown during shutdown.
 test(
   'restart recovers queued only from active works and persists Claude system/init before result',
-  { timeout: 15_000 },
+  { timeout: 45_000 },
   async ({ f }) => {
     const { id, body, agent } = await conversation(f, 'claude-code');
     const old = await f.success('createMessage', { id }, body);

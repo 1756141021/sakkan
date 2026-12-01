@@ -10,14 +10,15 @@ if "%~1"=="" (
 
 where node >nul 2>&1
 if errorlevel 1 (
-  echo 找不到 Node.js，Sakkan 需要 Node.js 22 以上版本。>&2
+  echo 找不到 Node.js，Sakkan 需要 Node.js 22.13 以上版本。>&2
   goto :fail
 )
 
-node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)" >nul 2>&1
+node -e "const [maj, min] = process.versions.node.split('.').map(Number); process.exit(maj > 22 || (maj === 22 && min >= 13) ? 0 : 1)" >nul 2>&1
 if errorlevel 1 (
-  echo 目前的 Node.js 版本過舊，Sakkan 需要 Node.js 22 以上版本。>&2
-  goto :fail
+  set "NODE_VER="
+  for /f "usebackq delims=" %%v in (`node -p "process.versions.node" 2^>nul`) do set "NODE_VER=%%v"
+  goto :node_too_old
 )
 
 set "ENTRY=%~dp0app\server\dist\index.js"
@@ -34,6 +35,12 @@ set "EXIT_CODE=%errorlevel%"
 if not "%EXIT_CODE%"=="0" goto :fail_code
 exit /b 0
 
+:node_too_old
+if defined NODE_VER goto :node_too_old_ver
+echo 目前的 Node.js 版本過舊，Sakkan 需要 Node.js 22.13 以上版本。>&2
+goto :fail
+:node_too_old_ver
+echo 目前的 Node.js 版本（%NODE_VER%）過舊，Sakkan 需要 Node.js 22.13 以上版本。>&2
 :fail
 set "EXIT_CODE=1"
 :fail_code

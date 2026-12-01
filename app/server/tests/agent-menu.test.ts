@@ -13,7 +13,9 @@ import { connect, firstText } from './mcp-fixture.js';
 
 test('PATH-only discovery accepts installed commands, not directories, and caches for 30 seconds', async ({ f }) => {
   const bin = join(f.dir, 'fake commands');
+  const emptyHome = join(f.dir, 'empty-home');
   await mkdir(bin);
+  await mkdir(emptyHome);
   const add = async (name: string, extension: string) => {
     const path = join(bin, name + (process.platform === 'win32' ? extension : ''));
     await writeFile(path, '');
@@ -24,6 +26,9 @@ test('PATH-only discovery accepts installed commands, not directories, and cache
   await mkdir(join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude'));
   vi.stubEnv('PATH', bin);
   vi.stubEnv('PATHEXT', '.EXE;.CMD;.BAT;.PS1');
+  vi.stubEnv('HOME', emptyHome);
+  vi.stubEnv('USERPROFILE', emptyHome);
+  vi.stubEnv('LOCALAPPDATA', emptyHome);
   const time = Date.now(),
     clock = vi.spyOn(Date, 'now').mockReturnValue(time);
   try {

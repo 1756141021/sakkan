@@ -62,6 +62,7 @@ beforeAll(async () => {
     ],
     build: {
       target: 'es2022',
+      minify: false,
       write: false,
       rollupOptions: { input: 'psd-test', output: { inlineDynamicImports: true } },
     },

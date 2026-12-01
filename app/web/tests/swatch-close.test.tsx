@@ -3,10 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { build } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { loadWebBundle } from './web-bundle';
 import { rest } from '@sakkan/shared';
 import { createServer } from '../../server/src/http/app';
 import { newKeys } from '../../server/src/http/security';
@@ -84,17 +83,7 @@ describe('swatch tray browser interactions', () => {
     errors: string[];
 
   beforeAll(async () => {
-    const out = await build({
-      root: fileURLToPath(new URL('..', import.meta.url)),
-      configFile: false,
-      publicDir: false,
-      logLevel: 'error',
-      define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-      esbuild: { jsx: 'automatic' },
-      build: { target: 'es2022', write: false },
-    });
-    if (!('output' in out)) throw Error('Missing web bundle');
-    files = new Map(out.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+    files = await loadWebBundle();
     browser = await chromium.launch(
       process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' },
     );

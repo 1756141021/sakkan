@@ -179,7 +179,13 @@ describe('input permission card in Chrome', () => {
       ],
       define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
       esbuild: { jsx: 'automatic' },
-      build: { target: 'es2022', write: false, assetsInlineLimit: Infinity, rollupOptions: { input: entry } },
+      build: {
+        target: 'es2022',
+        minify: false,
+        write: false,
+        assetsInlineLimit: Infinity,
+        rollupOptions: { input: entry },
+      },
     });
     if (!('output' in buildResult)) throw Error('Missing browser bundle');
     script = buildResult.output.find((file) => file.type === 'chunk')!.code;

@@ -39,6 +39,9 @@ it.each([
   expect(html.includes('title="複製到剪貼簿（Ctrl+C）"')).toBe(clipboard);
   expect(html.includes('title="在資料夾中顯示（Shift+Alt+R）"')).toBe(!!v);
   expect(html).toContain('title="複製一份（Ctrl+D）"');
+  expect(html).toContain('<span class="editor-field-label">不透明度</span>');
+  expect(html).toContain('aria-label="不透明度"');
+  expect(html).not.toContain('>透明度<');
 });
 
 it('writes PNG from original JPEG, preserving the decoded image size', async () => {

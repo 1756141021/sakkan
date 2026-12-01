@@ -109,8 +109,10 @@ export function useLayerPosition(at: Point, size: Size) {
         blocks.map((b) => b.getBoundingClientRect()),
         { edge, topEdge: topHudMargin(zoom, edge) },
       );
-      el.style.left = x / zoom + 'px';
-      el.style.top = y / zoom + 'px';
+      const nextLeft = x / zoom + 'px',
+        nextTop = y / zoom + 'px';
+      if (el.style.left !== nextLeft) el.style.left = nextLeft;
+      if (el.style.top !== nextTop) el.style.top = nextTop;
     };
     const resize = new ResizeObserver(measure);
     const observe = () => {
@@ -119,21 +121,27 @@ export function useLayerPosition(at: Point, size: Size) {
       document.querySelectorAll(LAYER_BLOCKERS).forEach((b) => resize.observe(b));
       measure();
     };
-    let frame = 0;
+    let disposed = false,
+      queued = false;
     const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(observe);
+      if (queued || disposed) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (!disposed) observe();
+      });
     };
     const mutation = new MutationObserver((records) => {
-      if (records.some((r) => !el.contains(r.target) && !(r.target instanceof HTMLCanvasElement))) schedule();
+      if (!disposed && records.some((r) => !el.contains(r.target) && !(r.target instanceof HTMLCanvasElement)))
+        observe();
     });
     mutation.observe(el.parentElement!, { childList: true, attributes: true, subtree: true });
     document.addEventListener('animationend', schedule);
     observe();
     return () => {
+      disposed = true;
       resize.disconnect();
       mutation.disconnect();
-      cancelAnimationFrame(frame);
       document.removeEventListener('animationend', schedule);
     };
   }, [at.x, at.y, size.width, size.height, zoom]);
@@ -172,8 +180,10 @@ export function usePanelPlacement(box: Box, size: Size, key?: string) {
         blockers.map((n) => n.getBoundingClientRect()),
         { edge, topEdge, softAvoid: [rect] },
       );
-      el.style.left = `${p.x / zoom}px`;
-      el.style.top = `${p.y / zoom}px`;
+      const nextLeft = `${p.x / zoom}px`,
+        nextTop = `${p.y / zoom}px`;
+      if (el.style.left !== nextLeft) el.style.left = nextLeft;
+      if (el.style.top !== nextTop) el.style.top = nextTop;
     };
     const resize = new ResizeObserver(place);
     const observe = () => {
@@ -184,22 +194,28 @@ export function usePanelPlacement(box: Box, size: Size, key?: string) {
       });
       place();
     };
-    let frame = 0;
+    let disposed = false,
+      queued = false;
     const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(observe);
+      if (queued || disposed) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (!disposed) observe();
+      });
     };
     const mutation = new MutationObserver((records) => {
-      if (records.some((r) => !el.contains(r.target) && !(r.target instanceof HTMLCanvasElement))) schedule();
+      if (!disposed && records.some((r) => !el.contains(r.target) && !(r.target instanceof HTMLCanvasElement)))
+        observe();
     });
     const root = el.parentElement ?? document.body;
     mutation.observe(root, { childList: true, attributes: true, attributeFilter: ['style', 'class'], subtree: true });
     document.addEventListener('animationend', schedule);
     observe();
     return () => {
+      disposed = true;
       resize.disconnect();
       mutation.disconnect();
-      cancelAnimationFrame(frame);
       document.removeEventListener('animationend', schedule);
     };
   }, [box.x, box.y, box.w, box.h, size.width, size.height, view, zoom, flip, key]);

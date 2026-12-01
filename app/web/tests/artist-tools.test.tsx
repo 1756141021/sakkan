@@ -2,14 +2,13 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright-core';
-import { build } from 'vite';
 import { beforeAll, afterAll, beforeEach, afterEach, expect, it } from 'vitest';
 import { bounds, rest } from '@sakkan/shared';
 import { createServer } from '../../server/src/http/app';
 import { newKeys } from '../../server/src/http/security';
 import { environment } from '../../server/src/works/environment';
+import { loadWebBundle, readCanvasPixel } from './web-bundle';
 
 const sharp = createRequire(new URL('../../server/package.json', import.meta.url))(
   'sharp',
@@ -77,36 +76,12 @@ async function drag(x: number, y: number, dx: number, dy: number) {
   await page.mouse.up();
 }
 async function pixel(x: number, y: number) {
-  return page
-    .locator('.konvajs-content canvas')
-    .first()
-    .evaluate(
-      (el, p) => {
-        const c = el as HTMLCanvasElement,
-          r = c.getBoundingClientRect();
-        return [
-          ...c
-            .getContext('2d')!
-            .getImageData(((p.x - r.left) * c.width) / r.width, ((p.y - r.top) * c.height) / r.height, 1, 1).data,
-        ];
-      },
-      { x, y },
-    );
+  return readCanvasPixel(page, '.konvajs-content canvas', x, y);
 }
 const alpha = async (x: number, y: number) => (await pixel(x, y))[3];
 
 beforeAll(async () => {
-  const out = await build({
-    root: fileURLToPath(new URL('..', import.meta.url)),
-    configFile: false,
-    publicDir: false,
-    logLevel: 'error',
-    define: { 'import.meta.env.VITE_CANVAS_MOCK': 'undefined' },
-    esbuild: { jsx: 'automatic' },
-    build: { target: 'es2022', write: false },
-  });
-  if (!('output' in out)) throw Error('Missing web bundle');
-  files = new Map(out.output.map((f) => ['/' + f.fileName, f.type === 'chunk' ? f.code : f.source]));
+  files = await loadWebBundle();
   browser = await chromium.launch(
     process.env.SAKKAN_CHROME ? { executablePath: process.env.SAKKAN_CHROME } : { channel: 'chrome' },
   );

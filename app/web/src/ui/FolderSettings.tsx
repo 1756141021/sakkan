@@ -16,9 +16,9 @@ export function FolderSettings() {
       current = false;
     };
   }, []);
-  return info ? <Paths info={info} /> : <p role="status">{error || '正在讀取資料夾…'}</p>;
+  return info ? <FolderPaths info={info} /> : <p role="status">{error || '正在讀取資料夾…'}</p>;
 }
-function Paths({ info }: { info: FolderInfo }) {
+export function FolderPaths({ info }: { info: FolderInfo }) {
   const agent = useFolderPath(info.agent_dir),
     works = useFolderPath(info.works_dir);
   const [confirm, setConfirm] = useState<'empty' | 'occupied'>();
@@ -55,7 +55,7 @@ function Paths({ info }: { info: FolderInfo }) {
     <div className="settings-paths">
       {info.source === 'env' && (
         <p className="folder-env-note" role="note">
-          目前以 --env 或 SAKKAN_ENV 啟動；這裡儲存的路徑會寫入 config.json，下次不帶 --env 啟動時會套用。
+          目前以 --env 啟動；這裡儲存的路徑會寫入 config.json，下次不帶 --env 啟動時會套用。
         </p>
       )}
       {(['agent', 'works'] as const).map((which) => {
