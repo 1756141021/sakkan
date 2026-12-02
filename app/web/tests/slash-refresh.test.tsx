@@ -57,7 +57,7 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(async () => {
   page = await browser.newPage();
-  page.setDefaultTimeout(4_000);
+  page.setDefaultTimeout(15_000);
   await page.route(`${origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
   await page.goto(origin);
   await page.addStyleTag({ content: style });

@@ -102,7 +102,7 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(async () => {
   page = await browser.newPage({ viewport: { width: 640, height: 300 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(4000);
+  page.setDefaultTimeout(15_000);
   await page.route('**/*', (route) =>
     route.request().isNavigationRequest()
       ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div>' })

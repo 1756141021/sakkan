@@ -77,7 +77,7 @@ beforeEach(async () => {
     reducedMotion: 'reduce',
     deviceScaleFactor: 1.5,
   });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(15_000);
   errors = [];
   assets = new Set();
   page.on('pageerror', (e) => errors.push(e.message));

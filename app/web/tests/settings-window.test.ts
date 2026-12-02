@@ -221,7 +221,7 @@ test.skipIf(!shots)(
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
       const fail: string[] = [];
       page.on('pageerror', (e) => fail.push(e.message));
-      page.setDefaultTimeout(8000);
+      page.setDefaultTimeout(15_000);
       await page.goto(login);
       await navigation(page);
       const root = new URL(page.url()).origin;

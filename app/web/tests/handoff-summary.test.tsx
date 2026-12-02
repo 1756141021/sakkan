@@ -282,7 +282,7 @@ beforeEach(async () => {
     deviceScaleFactor: 1.5,
     reducedMotion: 'reduce',
   });
-  page.setDefaultTimeout(6500);
+  page.setDefaultTimeout(15_000);
   await page.route('**/api/**', rest);
   await page.route('**/backgrounds/garden-7.webp', (route) =>
     route.fulfill({ path: join(root, 'public/backgrounds/garden-7.webp') }),

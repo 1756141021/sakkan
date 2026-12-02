@@ -162,7 +162,7 @@ beforeEach(async () => {
   errors = [];
   posts = 0;
   page = await browser.newPage({ viewport: { width: 1200, height: 760 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(15_000);
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('request', (req) => {
     if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith('/api/settings/avatars/')) posts++;

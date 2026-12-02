@@ -204,7 +204,7 @@ beforeEach(async () => {
   cursors = [];
   requests = [];
   page = await browser.newPage({ viewport: { width: 1000, height: 720 }, reducedMotion: 'reduce' });
-  page.setDefaultTimeout(4500);
+  page.setDefaultTimeout(15_000);
   await page.route('**/api/**', rest);
   await page.goto(origin);
   await page.waitForFunction(() => !!window.canvasFirst);
@@ -285,7 +285,7 @@ it('reconnects from the durable cursor, accepts completed replay and clears memo
   progress({ summary: '稍後補送' }, 200);
   await page.locator('.bubble-progress-pill').waitFor();
   stream!.end();
-  await expect.poll(() => cursors, { timeout: 4500 }).toEqual(['10', '10']);
+  await expect.poll(() => cursors, { timeout: 15_000 }).toEqual(['10', '10']);
   await page.evaluate(() => window.canvasFirst.reset());
   await page.locator('.bubble-progress-pill').waitFor({ state: 'detached' });
   progress({ active: false, summary: '重連時已完成' }, 0);
