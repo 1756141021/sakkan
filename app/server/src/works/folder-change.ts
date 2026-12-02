@@ -2,12 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync, readdirSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { defaultConfigPath, type FolderSelection } from './environment.js';
+import { defaultConfigPath, portableConfigPath, type FolderSelection } from './environment.js';
 import { fail, inside, programRoot } from './paths.js';
 
 export const destinationNotEmpty = '新的作品資料夾不是空資料夾，無法將作品移入。選擇「不移動」可直接使用該資料夾。';
 export function checkMove(from: FolderSelection, to: FolderSelection, move: boolean) {
-  if ('VITEST' in process.env && !relative(defaultConfigPath, to.configPath))
+  if (
+    'VITEST' in process.env &&
+    (!relative(defaultConfigPath, to.configPath) || !relative(portableConfigPath(), to.configPath))
+  )
     fail(400, '測試變更設定必須提供 --config');
   if (!relative(from.worksDir, to.worksDir) || !move) return;
   if (
@@ -38,6 +41,7 @@ export class FolderChange {
       return null;
     });
     const save = async (bytes: string | Buffer) => {
+      await mkdir(dirname(configPath), { recursive: true });
       const tmp = join(dirname(configPath), `.sakkan-${randomUUID()}.tmp`);
       await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 });
       try {

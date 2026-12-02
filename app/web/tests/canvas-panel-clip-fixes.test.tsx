@@ -226,7 +226,11 @@ describe('overlapIndex PSD clustering priority', () => {
 describe('ExternalPrompt copy', () => {
   it('uses clear, non-misleading copy about connecting external AI tools', () => {
     const html = renderToStaticMarkup(<ExternalPrompt work={w.id} />);
-    expect(html).toContain('想接上未列在內建清單的其他 AI 工具？把這段提示詞貼給它，它就能用這個作品的畫布。');
+    expect(html).toContain('跟隨目前畫布');
+    expect(html).toContain('只限這個作品');
+    expect(html).toContain(
+      '固定入口網址，設一次永久通用（Antigravity / Cursor / Claude Desktop 推薦），會自動跟隨你目前開啟的畫布。',
+    );
     expect(html).not.toContain('Sakkan 沒有內建的 agent');
   });
 });

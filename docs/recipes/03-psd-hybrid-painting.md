@@ -38,7 +38,7 @@ AI 生成與拆層常吐出一堆零散 PNG（底色、線稿、光影、表情�
 
 ## 讓 Agent 透過 MCP 自動整理與打包（Optional Agent Prompt）
 
-如果畫布上已有疊好的圖片或匯入的 `.psd`，也能直接交給 agent 批次設定與打包：
+如果畫布上已有疊好的圖片或匯入的 `.psd`，無論是內建 Agent（含官方原版 `agy acp`），或是透過右鍵「**接上其他 agent**」→「**跟隨目前畫布（預設）**」→「**複製 MCP JSON**」（`http://127.0.0.1:8800/mcp/active`）一次接好的 **Antigravity / Cursor / Claude Desktop**，都能直接批次設定與打包——若你還開放了去背、拆層或 Photoshop／Python 腳本給 Agent，更能把前處理到打包 `.psd` 串成一條龍：
 
 ```text
 請用 update_item 把線稿設為 multiply、光影層設為 screen 並開啟 clipping，

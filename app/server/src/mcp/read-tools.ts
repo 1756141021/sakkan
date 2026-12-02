@@ -114,12 +114,13 @@ async function feedback(
   if (claimed?.size) content.push(text({ claimed: [...claimed] }));
   return { content: content.length ? content : [text('No matching feedback.')] };
 }
-export function readTools(tool: Tool, h: WorkHandle, agentId: string) {
+export function readTools(tool: Tool, h: WorkHandle, agentId: string, options?: { includeActiveWork?: boolean }) {
   tool(
     'sakkan_info',
     "Sakkan platform guide: what Sakkan is, how the user's comments and selections reach you, and what you can put on the canvas. Call it when you start working on a Sakkan work if you have not seen the full guide.",
     {},
-    () => result(instructions),
+    () =>
+      result(options?.includeActiveWork ? `Active work: ${h.work.title} (${h.id})\n\n${instructions}` : instructions),
   );
   tool(
     'list_canvas',

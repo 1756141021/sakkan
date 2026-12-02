@@ -1,10 +1,25 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MCP_SERVER_NAME } from '@sakkan/shared';
 import { api } from '../api/client';
 import { run, toast } from '../api/workspace';
 
-export type ExternalPromptData = { prompt: string; url?: string; token?: string };
+export type ExternalPromptData = { prompt: string; url?: string; token?: string; agent?: unknown };
 export type ExternalPromptMode = 'prompt' | 'json';
+export type ExternalPromptScope = 'active' | 'work';
+
+const SCOPE_OPTIONS: ReadonlyArray<{ id: ExternalPromptScope; label: string; description: string }> = [
+  {
+    id: 'active',
+    label: '跟隨目前畫布',
+    description:
+      '固定入口網址，設一次永久通用（Antigravity / Cursor / Claude Desktop 推薦），會自動跟隨你目前開啟的畫布。',
+  },
+  {
+    id: 'work',
+    label: '只限這個作品',
+    description: '只綁定這張畫布的獨立網址與 Token，適合限制外部 AI 只碰單一作品。',
+  },
+];
 
 export function extractMcpConnection(data: ExternalPromptData): { url: string; token: string } | null {
   const url = data.url?.trim() || data.prompt.match(/https?:\/\/[^\s"'<>]+/)?.[0];
@@ -35,8 +50,10 @@ export async function copyExternalPrompt(
   work: string,
   mode: ExternalPromptMode,
   setPreview: (text: string) => void,
+  scope: ExternalPromptScope = 'active',
 ): Promise<void> {
-  const data: ExternalPromptData = await api('externalPrompt', { params: { id: work } });
+  const data: ExternalPromptData =
+    scope === 'active' ? await api('workspaceMcpPrompt', {}) : await api('externalPrompt', { params: { id: work } });
   if (mode === 'json') {
     const json = buildExternalMcpJson(data);
     if (!json) {
@@ -63,22 +80,56 @@ export async function copyExternalPrompt(
 }
 
 export function ExternalPrompt({ work }: { work: string }) {
+  const [scope, setScope] = useState<ExternalPromptScope>('active');
   const [preview, setPreview] = useState('');
   const [pending, setPending] = useState(false);
+  const requestRef = useRef(0);
+  const current = SCOPE_OPTIONS.find((option) => option.id === scope) ?? SCOPE_OPTIONS[0];
+
+  function selectScope(next: ExternalPromptScope) {
+    if (next === scope) return;
+    requestRef.current += 1;
+    setScope(next);
+    setPreview('');
+    setPending(false);
+  }
+
   async function handleCopy(mode: ExternalPromptMode) {
     if (pending) return;
+    const requestId = ++requestRef.current;
+    const activeScope = scope;
     setPending(true);
     try {
-      await copyExternalPrompt(work, mode, setPreview);
+      await copyExternalPrompt(
+        work,
+        mode,
+        (text) => {
+          if (requestRef.current === requestId) setPreview(text);
+        },
+        activeScope,
+      );
     } finally {
-      setPending(false);
+      if (requestRef.current === requestId) setPending(false);
     }
   }
+
   return (
     <>
       <strong>接上其他 agent</strong>
-      <p>想接上未列在內建清單的其他 AI 工具？把這段提示詞貼給它，它就能用這個作品的畫布。</p>
-      <p className="external-prompt-note">每個作品各有獨立 MCP 網址</p>
+      <div className="external-prompt-scope" role="tablist" aria-label="連線範圍">
+        {SCOPE_OPTIONS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={scope === option.id}
+            onClick={() => selectScope(option.id)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <p>{current.description}</p>
       <div className="external-prompt-actions">
         <button type="button" disabled={pending} onClick={() => run(() => handleCopy('prompt'))}>
           複製提示詞
@@ -88,6 +139,7 @@ export function ExternalPrompt({ work }: { work: string }) {
         </button>
       </div>
       {preview && <pre tabIndex={0}>{preview}</pre>}
+      <p className="external-prompt-tip">提示：開放給 AI 的外部工具／生圖 MCP 越多，畫布能力上限越高</p>
     </>
   );
 }

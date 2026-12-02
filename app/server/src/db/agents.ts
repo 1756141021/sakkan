@@ -69,7 +69,11 @@ export function resetCopiedSessions(db: DatabaseSync, time: string) {
   );
   db.prepare("INSERT INTO events(type,payload_json,created_at) VALUES ('snapshot.reset','{}',?)").run(time);
 }
-function insertAgent(h: WorkHandle, fields: Pick<Agent, 'kind' | 'name'>, notify: Notify) {
+function insertAgent(
+  h: WorkHandle,
+  fields: Pick<Agent, 'kind' | 'name'> & { external_connected_at?: string | null },
+  notify: Notify,
+) {
   const agent = agentSchema.parse({
     ...fields,
     id: ulid(),
@@ -77,7 +81,7 @@ function insertAgent(h: WorkHandle, fields: Pick<Agent, 'kind' | 'name'>, notify
     permission: 'edit',
     model: null,
     avatar_blob: null,
-    external_connected_at: null,
+    external_connected_at: fields.external_connected_at ?? null,
     created_at: now(),
   });
   insert(h.db, 'agents', agent);
@@ -107,6 +111,48 @@ export function connectExternal(h: WorkHandle, id: string, name: string) {
       )
       .run(name, now(), id);
     if (result.changes) notify({ type: 'agent.updated', payload: getAgent(h, id) });
+  });
+}
+export function activeExternalAgent(h: WorkHandle, clientName?: string): Agent {
+  const name = clientName?.trim() || undefined;
+  return mutation(h, (notify) => {
+    if (name) {
+      const existing = h.db
+        .prepare(
+          "SELECT id FROM agents WHERE kind='external' AND external_connected_at IS NOT NULL AND name=? ORDER BY external_connected_at DESC, created_at DESC, id DESC LIMIT 1",
+        )
+        .get(name);
+      if (existing) return getAgent(h, String(existing.id));
+    }
+    const connected = h.db
+      .prepare(
+        "SELECT id FROM agents WHERE kind='external' AND external_connected_at IS NOT NULL ORDER BY external_connected_at DESC, created_at DESC, id DESC LIMIT 1",
+      )
+      .get();
+    if (connected) {
+      if (!name) return getAgent(h, String(connected.id));
+      return insertAgent(h, { kind: 'external', name, external_connected_at: now() }, notify);
+    }
+    const pending = h.db.prepare("SELECT id FROM agents WHERE kind='external' AND external_connected_at IS NULL").get();
+    if (pending) {
+      const id = String(pending.id);
+      if (!name) return getAgent(h, id);
+      h.db
+        .prepare(
+          "UPDATE agents SET name=?,external_connected_at=? WHERE id=? AND kind='external' AND external_connected_at IS NULL",
+        )
+        .run(name, now(), id);
+      const updated = getAgent(h, id);
+      notify({ type: 'agent.updated', payload: updated });
+      return updated;
+    }
+    return insertAgent(
+      h,
+      name
+        ? { kind: 'external', name, external_connected_at: now() }
+        : { kind: 'external', name: AGENT_INFO.external.name },
+      notify,
+    );
   });
 }
 export function patchAgent(h: WorkHandle, id: string, changes: RequestOf<'patchAgent'>['body']) {

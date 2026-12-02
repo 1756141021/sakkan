@@ -119,8 +119,16 @@ export function routes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails,
     register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'revert', params.history_id));
   register(app, 'health', () => ({ ok: true }));
   register(app, 'listWorks', ({ query }) => works.list(query?.archived === '1'));
-  register(app, 'createWork', ({ body }) => works.create(body.title, body.copy_settings_from));
-  register(app, 'getWork', ({ params }) => snapshot(works.get(params.id)));
+  register(app, 'createWork', ({ body }) => {
+    const work = works.create(body.title, body.copy_settings_from);
+    works.markActive(work.id);
+    return work;
+  });
+  register(app, 'getWork', ({ params }) => {
+    const h = works.get(params.id);
+    if (!h.work.archived_at) works.markActive(h.id);
+    return snapshot(h);
+  });
   register(app, 'answerPermission', ({ params, body }) => {
     return answerPermission(works.get(params.id), params.request_id, body.option_id, body.value);
   });
@@ -237,6 +245,7 @@ function canvasRoutes(app: FastifyInstance, works: Catalog, thumbs: Thumbnails, 
     register(app, name, ({ params }) => undoRedo(works.get(params.id), 'user', name === 'undo'));
   register(app, 'events', ({ params, query, headers }, reply) => {
     const h = works.get(params.id);
+    if (!h.work.archived_at) works.markActive(h.id);
     const after = headers?.['last-event-id'] ?? query?.after;
     const events = after === undefined ? [] : replay(h, after);
     const stream = streamEvents(reply);

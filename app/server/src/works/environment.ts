@@ -1,11 +1,32 @@
-import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, parse, posix, relative, resolve, win32 } from 'node:path';
 import { directPath, fail, inside, programRoot } from './paths.js';
 import { migrateSettings, migrateStorage, settingsName, workFolders, worksName } from './storage-migration.js';
 
 export type Paths = { agentDir: string; worksDir: string };
 export type FolderSelection = Paths & { source: 'env' | 'config' | 'setup'; configPath: string };
 export const defaultConfigPath = join(programRoot, 'config.json');
+export const portableMarkerName = '.sakkan-portable';
+
+export function portableConfigPath(
+  root = programRoot,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const local = join(root, 'config.json');
+  if (existsSync(local)) return local;
+  if (!existsSync(join(root, portableMarkerName))) return local;
+  if (platform === 'win32') {
+    const home = env.USERPROFILE?.trim() || env.HOME?.trim() || homedir();
+    const base = env.APPDATA?.trim() || win32.join(home, 'AppData', 'Roaming');
+    return win32.join(base, 'Sakkan', 'config.json');
+  }
+  const home = env.HOME?.trim() || homedir();
+  if (platform === 'darwin') return posix.join(home, 'Library', 'Application Support', 'Sakkan', 'config.json');
+  const base = env.XDG_CONFIG_HOME?.trim() || posix.join(home, '.config');
+  return posix.join(base, 'sakkan', 'config.json');
+}
 
 function flag(args: string[], name: string) {
   const i = args.lastIndexOf(name);
@@ -65,7 +86,7 @@ export function checkFolder(which: 'agent' | 'works', input: string) {
     return { ok: false, reason: error instanceof Error ? error.message : '無法存取這個資料夾' };
   }
 }
-export function readSelection(args = process.argv.slice(2), fallback = defaultConfigPath): FolderSelection {
+export function readSelection(args = process.argv.slice(2), fallback = portableConfigPath()): FolderSelection {
   const env = flag(args, '--env');
   const explicit = flag(args, '--config');
   const configPath = explicit ? resolve(explicit) : fallback;
@@ -73,7 +94,10 @@ export function readSelection(args = process.argv.slice(2), fallback = defaultCo
     const agentDir = folderPath('agent', resolve(env));
     return { source: 'env', agentDir, worksDir: folderPath('works', directPath(agentDir, worksName)), configPath };
   }
-  if ('VITEST' in process.env && (!explicit || !relative(defaultConfigPath, configPath)))
+  if (
+    'VITEST' in process.env &&
+    (!explicit || !relative(defaultConfigPath, configPath) || !relative(portableConfigPath(), configPath))
+  )
     fail(400, '測試必須指定 --env 或 --config，不得使用預設 config.json');
   let config: Partial<Paths> | null;
   try {

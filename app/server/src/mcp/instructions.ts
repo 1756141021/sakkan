@@ -3,16 +3,31 @@ import { inlineMediaMiB } from '../agents/acp-mcp-stdio.js';
 
 export const mediaSizeHint = `Use an absolute local path instead of base64 for files over ${inlineMediaMiB} MiB before encoding. File-type limits still apply.`;
 
+const openToolCeilingNote =
+  'Sakkan 只負責開放畫布，不會綁定單一模型；環境裡開放給你的外部工具／MCP／腳本越多（如生圖、修圖、程式碼工具），你在畫布上的能力上限就越高。若使用者要求生圖或改圖但目前尚未接入生圖工具，請直接說明並建議加掛生圖工具，同時仍可協助看圖評圖與紅筆標註。';
+
 export const externalPrompt = (url: string, token: string) => `Sakkan 是我用來和 agent 一起審閱美術作品的本機開放畫布。
 請用 Streamable HTTP 連到這個作品的 MCP 接口：
 ${url}
 請加上這個 HTTP 標頭：
 Authorization: Bearer ${token}
+${openToolCeilingNote}
 連上後先呼叫 sakkan_info 了解畫布用法，再用 get_feedback（claim: true）領取我的留言；處理完用 reply 回覆對應的 thread_id，再用 resolve 標記已處理的 message_ids。`;
+
+export const workspaceExternalPrompt = (
+  url: string,
+  token: string,
+) => `Sakkan 是我用來和 agent 一起審閱美術作品的本機開放畫布。
+請用 Streamable HTTP 連到這個固定 MCP 接口（會自動跟隨 Sakkan 目前開啟中的作品，不需切換網址）：
+${url}
+請加上這個 HTTP 標頭：
+Authorization: Bearer ${token}
+${openToolCeilingNote}
+連上後先呼叫 sakkan_info 確認目前開啟的作品與畫布用法，再用 get_feedback（claim: true）領取我的留言；處理完用 reply 回覆對應的 thread_id，再用 resolve 標記已處理的 message_ids。`;
 
 export const instructions = `Sakkan is the user's local canvas for reviewing artwork with agents; call the ${MCP_SERVER_NAME} tool sakkan_info if you only see this first line.
 
-Sakkan is an open review canvas: create or edit assets with your own tools, then present whatever fits best—images, PSDs, interactive HTML/Markdown cards, video, SVG, overlays, A/B sliders, or notes & marks. Originals are never overwritten; canvas edits are undoable.
+Sakkan is an open visual canvas that does not lock you to a single model or built-in generator—combine Sakkan's canvas tools with every external tool, MCP server, script, or CLI open to you (image generation/editing, Python/Pillow, browsers, etc.); the more tools open to you, the higher your capability ceiling on this canvas. Present whatever fits best—images, PSDs, interactive HTML/Markdown cards, video, SVG, overlays, A/B sliders, or notes & marks. If the user asks to generate or edit pixels and no image tool is available in your environment, say so clearly and suggest connecting an image MCP or script, while still helping with visual critique, red-pen add_note marks, HTML prototypes, or layer organization. Originals are never overwritten; canvas edits are undoable.
 
 Comments & placement
 - Comments arrive with thread_id, message_id, position, and any selections (marked screenshots, item_id, 0–1 rect, original paths, and media context like time_sec, frame, page_rect, or viewbox_rect).

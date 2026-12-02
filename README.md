@@ -7,7 +7,7 @@
 **別再把圖片丟進聊天視窗裡盲改了。**  
 Sakkan 是一個跑在本機電腦上的無限畫布審稿工作台，讓你和多個 AI Agent 站在同一塊畫布前，**直接指著畫面說話**。
 
-它只專注把「看圖、比對、標註、溝通」做到極致——生圖、修圖、拆層、寫網頁都交給各個 Agent 用自己的工具完成，並統一透過內建的 23 個 MCP 工具把成果直接放回你的畫布上。
+**Sakkan 本身不內建生圖模型，也不綁定任何一家 AI**——它把「看圖、比對、分層、標註、溝通」做到極致。**你開放給 Agent 的外部工具、MCP、腳本與技能越多（如 NovelAI、ComfyUI、豆包、Gemini、OpenAI、Photoshop／Python 腳本等），AI 在這塊畫布上的能力上限就越高**，並統一透過內建的 23 個 MCP 工具把成果直接放回你的畫布上。
 
 ![Sakkan 無限畫布：在夕陽溫室原稿上右鍵框選 #1，直接開啟 AI 氣泡留言並並排檢視月夜星海成品](docs/images/hero-review.webp)
 *右鍵框選局部 `#1` 直接對圖向 AI 留言，選區截圖、座標與原檔路徑自動送達，新版本就擺在身旁。*
@@ -35,6 +35,11 @@ Sakkan 是一塊開放的工作桌面，怎麼搭配由你決定：
 - **跨媒體原型共創**：插畫、實作中的本機 HTML 網頁、影片定格與 Markdown 筆記擺在同一視口，雙擊就能原地互動。
 - **多 Agent 無縫接力**：透過「換 Agent 交接摘要」一鍵整理進度與素材轉交另一位 Agent，Claude Code 與 pi 另支援「交給終端」續聊。
 
+> **為什麼剛接上原版 AI，它還不會直接幫我把夕陽改成月夜？**  
+> 因為 Sakkan 刻意不內建也不綁定生圖模型——**你開放給 Agent 的工具越多，AI 在這塊畫布上的能力上限就越高**：
+> - **零外掛 Day-1 立刻能用**：還沒接任何生圖工具前，原版 Agent 馬上就能看圖給修改建議、用紅筆箭頭與圈選做視覺批改（`add_note`）、把本機 HTML／UI 原型放上畫布視覺迭代、協助整理圖層與建立拉桿對比卡。
+> - **接上生圖／修圖工具解鎖全能力**：只要幫 Agent 接上你慣用的生圖 MCP 或本機腳本（NovelAI、ComfyUI、豆包、Gemini、OpenAI、Photoshop／Python 等），立刻解鎖完整的畫布出圖與迭代閉環。
+
 ### 實戰工作流範例（Recipes）
 
 - [Day-1 零外掛工作流：HTML 視覺迭代與 AI 紅筆批改](docs/recipes/01-day1-web-and-critique.md)
@@ -59,8 +64,8 @@ Sakkan 是一塊開放的工作桌面，怎麼搭配由你決定：
   - **Claude Code**（Anthropic CLI）
   - **Codex**（OpenAI CLI）
   - **pi**（開源終端 coding agent）
-  - **agy**（Antigravity CLI）
-- **外部 Agent**：右鍵選單「**接上其他 agent**」提供一鍵複製提示詞（含 Streamable HTTP MCP 網址與 Token），可接入任何支援 MCP 的 AI 工具（如 Claude Desktop、Cursor 或自建 Agent）。
+  - **agy**（Antigravity CLI，透過官方原版 `agy acp` 介面執行）
+- **外部 Agent**：右鍵選單「**接上其他 agent**」預設提供固定入口「**跟隨目前畫布**」（`/mcp/active`），點「**複製 MCP JSON**」貼入 **Antigravity（`~/.gemini/config/mcp_config.json`）**、**Cursor**、**Claude Desktop** 或任何支援 Streamable HTTP 的 MCP 用戶端，**設定一次即可永久通用**（亦支援切換「**只限這個作品**」做單一作品隔離）。內建 `agy acp` 與外部標準 MCP 皆為官方支援的擴充路徑。
 
 ## 功能一覽
 
@@ -84,6 +89,18 @@ Sakkan 是一塊開放的工作桌面，怎麼搭配由你決定：
 
 ## 安裝
 
+### 方式一：免安裝懶人包（Portable ZIP，推薦畫師與新手）
+
+前往 [GitHub Releases](https://github.com/1756141021/sakkan/releases) 下載對應系統的最新壓縮檔（`Sakkan-*-win-x64.zip` / `darwin-arm64.zip` / `linux-x64.zip`）——**內建 Node.js 22 執行環境，免裝 Git、免裝 Node、免打終端機指令**：
+
+- **Windows**：解壓後直接**雙擊 `sakkan.cmd`**，自動開啟瀏覽器並登入。
+- **macOS**：解壓後直接**雙擊 `Sakkan.command`**（首次開啟若遇到系統未簽章提示，右鍵點「打開」即可）。
+- **Linux**：解壓後在資料夾中執行 `./sakkan --open`。
+
+> **設定保存方式**：懶人包預設將資料夾設定儲存在系統設定目錄中，日後下載新版 ZIP 替換時不會遺失原有設定；若希望整包放進隨身碟隨插即用，只要在解壓後的資料夾內放一個 `config.json` 就會改用同目錄設定。
+
+### 方式二：從原始碼建置（開發者）
+
 需要 **Node.js 22.13 以上** 與 **pnpm**（若尚未安裝 pnpm，執行 `corepack enable` 即可自動啟用專案指定版本）。
 
 > **提示**：HTML 網頁與 Markdown 文件卡的靜態縮圖快照會嘗試呼叫本機已安裝的 Chrome 或 Edge；若電腦未安裝瀏覽器引擎，畫布其餘功能仍可正常運作，且雙擊仍可原地互動。
@@ -101,11 +118,12 @@ pnpm build
 
 ### 日常啟動（推薦）
 
-- **Windows**：在檔案總管直接**點兩下 `sakkan.cmd`**（自動開啟瀏覽器並登入），或在終端機執行：
+- **Windows**：在檔案總管直接**雙擊 `sakkan.cmd`**（自動開啟瀏覽器並登入），或在終端機執行：
   ```powershell
   .\sakkan.cmd --open
   ```
-- **macOS / Linux**：
+- **macOS**：懶人包直接**雙擊 `Sakkan.command`**；原始碼版或終端機執行 `./sakkan --open`。
+- **Linux**：
   ```bash
   ./sakkan --open
   ```
@@ -114,7 +132,7 @@ pnpm build
 1. **agent 的環境資料夾**：Agent 工作與讀取設定／技能（如 `CLAUDE.md`、`AGENTS.md`）的目錄（須為已存在的資料夾；若尚未設定 AI 規則，先任選一個現有工作資料夾即可）
 2. **作品資料夾**：所有作品的存放位置（不存在時會自動建立）
 
-設定會儲存在專案根目錄的 `config.json`，日後可在右上角「設定 → 資料夾」隨時調整。
+原始碼版的設定會儲存在專案根目錄的 `config.json`（懶人包預設存在系統設定目錄，升級新版不遺失），日後皆可在右上角「設定 → 資料夾」隨時調整。
 
 ### 進階啟動參數
 
@@ -149,16 +167,16 @@ pnpm build
 
 ## 給 AI Agent 的 MCP 接口
 
-內建 Agent 會自動接上目前作品的 MCP；外部 Agent 可從畫布右鍵選單點「**接上其他 agent**」複製連線提示詞（含 Streamable HTTP 網址與 `Authorization: Bearer <token>`）。連上後呼叫 `sakkan_info` 即可取得精簡版完整操作指南。
+內建 Agent 會自動接上目前作品的 MCP（其中 `agy` 透過官方原版 `agy acp` 介面整合）。外部 Agent（如 **Antigravity**、**Cursor**、**Claude Desktop** 或任何支援 Streamable HTTP 的 MCP 用戶端）只需設定一次即可永久通用：
 
-> **注意**：**每個作品各有獨立的 MCP URL**（`/mcp/works/<work_id>/agents/<agent_id>`）。若要手動設定給 Cursor、Claude Desktop 或其他支援 Streamable HTTP 的 MCP 用戶端，將右鍵「接上其他 agent」取得的網址與 Token 填入下方設定即可：
+1. 在畫布右鍵點「**接上其他 agent**」→ 維持預設「**跟隨目前畫布**」→ 點「**複製 MCP JSON**」。
+2. 貼進 **Antigravity（`~/.gemini/config/mcp_config.json`）**、**Cursor** 或 **Claude Desktop** 的 MCP 設定檔即可——之後每次切換作品，固定入口 `http://127.0.0.1:8800/mcp/active` 會自動跟隨你目前開啟的畫布，不必重複修改設定檔。連上後呼叫 `sakkan_info` 即可取得精簡版完整操作指南。
 
 ```json
 {
   "mcpServers": {
     "sakkan": {
-      "type": "http",
-      "url": "http://127.0.0.1:8800/mcp/works/<work_id>/agents/<agent_id>",
+      "url": "http://127.0.0.1:8800/mcp/active",
       "headers": {
         "Authorization": "Bearer <token>"
       }
@@ -167,7 +185,9 @@ pnpm build
 }
 ```
 
-畫布本身是開放的——Agent 可用自己的工具生圖、修圖或寫網頁，再依情境自由選擇最適合的呈現方式（共 23 個 MCP 工具）：
+> **單一作品隔離模式**：若希望限制某位外部 Agent 只能存取特定一張畫布，可在同一個彈窗改切「**只限這個作品**」，改用該作品專屬的隔離網址與 Token（`/mcp/works/<work_id>/agents/<agent_id>`）。
+
+畫布本身是開放的——你開放給 Agent 的生圖、修圖、寫網頁或本機腳本工具越多，它的能力上限就越高，並統一透過這 23 個 MCP 工具呈現結果：
 
 | 想做什麼 | 可用工具 |
 | --- | --- |

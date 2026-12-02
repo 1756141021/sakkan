@@ -14,6 +14,7 @@
 # dependencies and builds
 node_modules/
 dist/
+/dist-portable/
 *.tsbuildinfo
 
 # runtime data (works, database, thumbnails, token)

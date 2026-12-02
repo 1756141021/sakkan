@@ -219,6 +219,7 @@ export class WorkHandle {
   }
 }
 export class Catalog {
+  private activeId?: string;
   private readonly openListeners = new Set<(h: WorkHandle) => void>();
   private readonly opened = new WeakSet<WorkHandle>();
   private readonly handles = new Map<string, WorkHandle>();
@@ -283,6 +284,7 @@ export class Catalog {
     );
   }
   private discard(h: WorkHandle) {
+    if (this.activeId === h.id) this.activeId = undefined;
     this.handles.delete(h.id);
     this.summaryFlags.delete(h.id);
     clearTimeout(this.summaryTimers.get(h.id));
@@ -393,6 +395,32 @@ export class Catalog {
       checkId(db, id);
       return read(new WorkHandle(h.root, h.agentDir, h.folder, id, h.identity, undefined, db));
     });
+  }
+  markActive(id: string) {
+    this.activeId = id;
+  }
+  activeWork(): WorkHandle {
+    if (this.activeId) {
+      try {
+        const h = this.get(this.activeId);
+        if (!h.work.archived_at) return h;
+      } catch (error) {
+        if ((error as { statusCode?: number }).statusCode !== 404) throw error;
+      }
+      this.activeId = undefined;
+    }
+    const candidates = this.list(false).sort(
+      (a, b) => (b.opened_at ?? b.updated_at).localeCompare(a.opened_at ?? a.updated_at) || b.id.localeCompare(a.id),
+    );
+    for (const work of candidates) {
+      try {
+        const h = this.get(work.id);
+        if (!h.work.archived_at) return h;
+      } catch (error) {
+        if ((error as { statusCode?: number }).statusCode !== 404) throw error;
+      }
+    }
+    fail(404, '目前沒有開啟中的作品，請先在 Sakkan 建立或開啟一個作品');
   }
   get(id: string) {
     if (!this.handles.has(id)) this.list();

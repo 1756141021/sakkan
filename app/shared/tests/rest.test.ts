@@ -134,6 +134,12 @@ const examples: Examples = {
   ],
   installedAgents: [{}, badId, ['pi', 'codex'], ['external']],
   externalPrompt: [byId, badId, { agent: { ...f.agent, kind: 'external' }, prompt: 'prompt' }, {}],
+  workspaceMcpPrompt: [
+    {},
+    badId,
+    { url: 'http://127.0.0.1:8800/mcp/active', token: 'a'.repeat(64), prompt: 'prompt' },
+    {},
+  ],
   listWorks: [{ query: { archived: '1' } }, { query: { archived: '0' } }, [f.workSummary], [f.work]],
   createWork: [{ body: { title: '草稿', copy_settings_from: f.id } }, { body: { copy_agents_from: f.id } }, f.work, {}],
   patchWork: [{ params, body: { viewport_json: { x: 3, y: -8, scale: 2 } } }, { params, body: {} }, f.work, {}],

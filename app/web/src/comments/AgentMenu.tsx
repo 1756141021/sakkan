@@ -208,6 +208,9 @@ export function AgentMenu({ scene, target, context = false }: { scene: Scene; ta
               );
             })}
           </div>
+          {rows.length === 0 && (
+            <p className="agent-empty-hint">未偵測到本機 CLI，可點下方接上 Antigravity、Cursor 等 AI</p>
+          )}
           {row(
             'connect',
             <>

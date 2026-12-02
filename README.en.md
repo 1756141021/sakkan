@@ -9,7 +9,7 @@
 **Stop tossing images into a chat box and hoping for the best.**  
 Sakkan is a local-first infinite canvas for visual review and co-creation where you and multiple AI agents share the same visual workspace and **talk directly on the artwork**.
 
-Sakkan focuses purely on viewing, comparing, annotating, and communicating—generation, retouching, compositing, and web prototyping stay in each agent's own toolset, while all 23 built-in MCP tools let agents place and organize results straight onto your canvas.
+**Sakkan ships with no built-in image generator and locks you into no single AI vendor**—it focuses purely on perfecting viewing, comparing, layering, annotating, and communicating. **The more tools you open up to your agent—image generators, editors, MCP servers, scripts, or skills (NovelAI, ComfyUI, Seedream, Gemini, OpenAI, Photoshop/Python scripts, etc.)—the higher the AI's capability ceiling on this canvas**, while all 23 built-in MCP tools place every result straight back onto your workspace.
 
 ![Sakkan infinite canvas: right-click region #1 selection on the sunset conservatory artwork with AI comment bubble and moonlit starry sea result](docs/images/hero-review.webp)
 *Right-drag region `#1` to talk directly on the artwork—crops, coordinates, and file paths are sent automatically, with the new render placed right beside the original.*
@@ -35,6 +35,11 @@ You only need three moves:
 - **Cross-media prototyping**: Place concept art, live local HTML pages, video frames, and Markdown notes side by side—double-click to interact in place.
 - **Seamless multi-agent handoff**: Summarize progress and relevant assets instantly to switch agents mid-canvas; Claude Code and pi also support handing off directly to your terminal.
 
+> **Why doesn't a stock AI turn the sunset into moonlight out of the box?**  
+> Because Sakkan intentionally ships without a built-in image generator—**the more tools you open up to your agent, the higher its capability ceiling on this canvas**:
+> - **Zero-plugin Day-1 ready**: Even before connecting any image generator, a stock agent can immediately critique artwork, draw red-pen arrows and circles directly on the canvas (`add_note`), iterate live on local HTML/UI prototypes, organize layers, and build interactive A/B slider compare cards.
+> - **Plug in any generator or editor to unlock the full loop**: Give your agent access to any image-gen/editing MCP server or local script (NovelAI, ComfyUI, Seedream, Gemini, OpenAI, Photoshop/Python scripts, etc.) to unlock full select → render → compare workflows right on the canvas.
+
 ### Starter Workflow Recipes
 
 - [Zero-Plugin Day-1 Workflows: Live HTML Iteration & AI Red-Pen Critique](docs/recipes/01-day1-web-and-critique.md)
@@ -59,8 +64,8 @@ You only need three moves:
   - **Claude Code** (Anthropic CLI)
   - **Codex** (OpenAI CLI)
   - **pi** (open-source terminal coding agent)
-  - **agy** (Antigravity CLI)
-- **External agents**: Right-click → **Connect another agent** (`接上其他 agent`) copies a ready-to-use prompt with a Streamable HTTP MCP URL and Bearer token for Claude Desktop, Cursor, or any MCP-compatible agent.
+  - **agy** (Antigravity CLI, running the official unmodified `agy acp`)
+- **External agents**: Right-click → **Connect another agent** (`接上其他 agent`) defaults to **Follow active canvas** (`跟隨目前畫布`, `/mcp/active`)—click **Copy MCP JSON** (`複製 MCP JSON`) and paste once into **Antigravity (`~/.gemini/config/mcp_config.json`)**, **Cursor**, **Claude Desktop**, or any Streamable HTTP MCP client (with an optional **This work only** (`只限這個作品`) toggle for single-work isolation). Built-in `agy acp` and external standard MCP are both officially supported extension paths.
 
 ## Key Features
 
@@ -75,6 +80,18 @@ You only need three moves:
 - **Multi-Agent Collaboration**: Live thinking/tool-call bubbles, `/` commands & skills, per-session model & effort selection, interactive permission/input cards (secrets never persisted), one-click agent handoff summary, custom display name/avatar, 50%–400% UI scale, and fully customizable keyboard/mouse bindings.
 
 ## Installation
+
+### Option A: Portable ZIP (Recommended for Artists & Non-Developers)
+
+Download the latest archive for your OS from [GitHub Releases](https://github.com/1756141021/sakkan/releases) (`Sakkan-*-win-x64.zip`, `darwin-arm64.zip`, or `linux-x64.zip`)—**Node.js 22 is bundled inside, so there is no Git, no Node, and no terminal setup**:
+
+- **Windows**: Unzip and double-click **`sakkan.cmd`** to launch and open your browser automatically.
+- **macOS**: Unzip and double-click **`Sakkan.command`** (on first launch, if macOS warns about an unsigned launcher, right-click → **Open**).
+- **Linux**: Unzip and run `./sakkan --open`.
+
+> **Settings & upgrades**: The Portable ZIP saves folder settings in your OS config directory by default, so upgrading to a newer ZIP keeps your setup intact. For full USB portability, drop a `config.json` directly inside the unzipped folder.
+
+### Option B: Build from Source (Developers)
 
 Requires **Node.js 22.13+** and **pnpm** (if `pnpm` isn't installed yet, run `corepack enable` to activate the workspace version).
 
@@ -95,7 +112,8 @@ Sakkan binds strictly to localhost: **`127.0.0.1:8800`** (main app) and **`127.0
   ```powershell
   .\sakkan.cmd --open
   ```
-- **macOS / Linux**:
+- **macOS**: Double-click **`Sakkan.command`** in the Portable ZIP, or run `./sakkan --open` in Terminal.
+- **Linux**:
   ```bash
   ./sakkan --open
   ```
@@ -104,7 +122,7 @@ On first launch (no `config.json` yet), the **Folder Setup** (`設定資料夾`)
 1. **Agent environment folder**: Where agents run and load configs/skills (e.g. `CLAUDE.md`, `AGENTS.md`). Must already exist; if you haven't set up agent configs yet, pick any existing working directory.
 2. **Works folder**: Where your canvases and assets live (created automatically if it doesn't exist).
 
-Settings are saved to `config.json` in the repo root and can be changed anytime in **Settings → Folders** (`設定 → 資料夾`).
+Source checkouts store settings in `config.json` at the repo root (Portable ZIP defaults to your OS config directory so updates preserve settings); both can be changed anytime in **Settings → Folders** (`設定 → 資料夾`).
 
 ### Launch Flags
 
@@ -139,16 +157,16 @@ All bindings can be customized in **Settings → Shortcuts & Mouse** (`設定 �
 
 ## MCP Interface for AI Agents
 
-Built-in agents connect automatically to the active work. For external agents, right-click the canvas → **Connect another agent** (`接上其他 agent`) to copy the Streamable HTTP URL and `Authorization: Bearer <token>`, then call `sakkan_info` for a compact full guide.
+Built-in agents connect automatically to the active work (`agy` integrates via the official unmodified `agy acp`). For external agents (**Antigravity**, **Cursor**, **Claude Desktop**, or any Streamable HTTP MCP client), set it up once and use it across every canvas:
 
-> **Note**: **Each work has its own dedicated MCP URL** (`/mcp/works/<work_id>/agents/<agent_id>`). To configure Cursor, Claude Desktop, or another Streamable HTTP MCP client manually:
+1. Right-click the canvas → **Connect another agent** (`接上其他 agent`) → keep the default **Follow active canvas** (`跟隨目前畫布`) → click **Copy MCP JSON** (`複製 MCP JSON`).
+2. Paste once into **Antigravity (`~/.gemini/config/mcp_config.json`)**, **Cursor**, or **Claude Desktop**. The fixed workspace endpoint `http://127.0.0.1:8800/mcp/active` automatically follows whichever work you currently have open—no re-editing config when switching canvases. Call `sakkan_info` after connecting for a compact full guide.
 
 ```json
 {
   "mcpServers": {
     "sakkan": {
-      "type": "http",
-      "url": "http://127.0.0.1:8800/mcp/works/<work_id>/agents/<agent_id>",
+      "url": "http://127.0.0.1:8800/mcp/active",
       "headers": {
         "Authorization": "Bearer <token>"
       }
@@ -157,7 +175,9 @@ Built-in agents connect automatically to the active work. For external agents, r
 }
 ```
 
-All **23 MCP tools** at a glance:
+> **Single-work isolation**: Prefer restricting an external agent to one specific canvas? Switch the toggle in the same popover to **This work only** (`只限這個作品`) for a dedicated per-work URL and scoped token (`/mcp/works/<work_id>/agents/<agent_id>`).
+
+All **23 MCP tools** at a glance—the more generation, editing, or scripting tools you give your agent, the further these canvas primitives take it:
 
 | Goal | Tools |
 | --- | --- |

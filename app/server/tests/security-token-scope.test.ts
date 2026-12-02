@@ -8,7 +8,7 @@ import registerPiExtension from '../src/agents/pi-extension.js';
 import { terminalFiles } from '../src/agents/terminal-files.js';
 import { createServer } from '../src/http/app.js';
 import { loadKeys, loginTicketEndpoint, mcpAgentToken, readLauncherSecret } from '../src/http/security.js';
-import { agentMcpPath } from '../src/mcp/route.js';
+import { activeMcpPath, agentMcpPath } from '../src/mcp/route.js';
 import { conversation } from './discussion-fixture.js';
 import { host, test } from './fixture.js';
 import { terminalFixture } from './terminal-fixture.js';
@@ -269,6 +269,12 @@ test('main server sets X-Frame-Options: DENY and CSP frame-ancestors none across
       method: 'POST',
       url: agentMcpPath(id, agent.id),
       headers: mcpHeaders(f.mcpToken(id, agent.id)),
+      payload: sakkanInfoPayload,
+    }),
+    f.app.inject({
+      method: 'POST',
+      url: activeMcpPath,
+      headers: mcpHeaders(f.workspaceMcpToken),
       payload: sakkanInfoPayload,
     }),
   ]);

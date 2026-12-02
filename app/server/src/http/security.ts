@@ -11,7 +11,7 @@ import { environmentProof, environmentProofEndpoint } from '../agents/hook-clien
 
 declare module 'fastify' {
   interface FastifyContextConfig {
-    auth?: (typeof rest)[Endpoint]['auth'] | 'launcher' | 'mcp';
+    auth?: (typeof rest)[Endpoint]['auth'] | 'launcher' | 'mcp' | 'mcp-workspace';
   }
 }
 
@@ -69,6 +69,9 @@ export function readLauncherSecret(platform: string) {
 
 export const mcpAgentToken = (masterToken: string, workId: string, agentId: string) =>
   createHmac('sha256', masterToken).update(`sakkan:mcp-agent:v1:${workId}:${agentId}`).digest('hex');
+
+export const workspaceMcpToken = (masterToken: string) =>
+  createHmac('sha256', masterToken).update('sakkan:mcp-workspace:v1').digest('hex');
 
 function credential(platform: string, name: string, initial?: string) {
   const path = directPath(platform, name);
@@ -129,8 +132,9 @@ export async function secure(
   }: { setup?: boolean; transition?: string; port?: number; htmlPort?: number | (() => number | undefined) } = {},
 ) {
   const { token, browser, launcher } = typeof platform === 'string' ? loadKeys(platform) : platform;
+  const workspaceToken = workspaceMcpToken(token);
   const transitionDeadline = Date.now() + 120_000;
-  log?.protect(token, browser, launcher, transition ?? '');
+  log?.protect(token, browser, launcher, workspaceToken, transition ?? '');
   let ticket = '';
   const issueTicket = () => {
     ticket = randomBytes(16).toString('hex');
@@ -163,6 +167,9 @@ export async function secure(
     if (auth === 'launcher') {
       const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!match(launcher, credential ?? '')) fail(401, '需要有效的啟動器驗證');
+    } else if (auth === 'mcp-workspace') {
+      const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
+      if (!match(workspaceToken, credential ?? '')) fail(401, '需要有效的 MCP 驗證');
     } else if (auth === 'mcp') {
       const params = req.params as { work_id?: unknown; agent_id?: unknown } | undefined;
       const workId = params?.work_id;

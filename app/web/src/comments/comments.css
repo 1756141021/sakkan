@@ -193,8 +193,16 @@
   margin-left: auto;
   white-space: nowrap;
 }
-.agent-rows + .branch-row {
+.agent-rows + .branch-row,
+.agent-empty-hint + .branch-row {
   border-top: 1px solid var(--line);
+}
+.agent-empty-hint {
+  margin: 0;
+  padding: 5px 6px 7px;
+  font-size: var(--size-xs);
+  line-height: 1.45;
+  color: var(--text-faint);
 }
 .context-agent-menu .branch-row svg:last-child {
   color: var(--text-faint);
@@ -213,7 +221,8 @@
   border-radius: var(--radius-control);
   line-height: 1.15;
 }
-.agent-menu:not(.context-agent-menu):has(.av-external) {
+.agent-menu:not(.context-agent-menu):has(.av-external),
+.agent-menu:not(.context-agent-menu):has(.agent-empty-hint) {
   width: min(220px, 100vw);
 }
 .agent-menu .branch-row > button,
@@ -259,15 +268,20 @@
 .external-prompt strong {
   font-size: 14px;
 }
+.external-prompt-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  margin: 8px 0 6px;
+  padding: 2px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-control);
+  background: rgba(0, 0, 0, 0.22);
+}
 .external-prompt p {
   color: var(--text-soft);
   font-size: 13px;
   margin: 8px 0;
-}
-.external-prompt .external-prompt-note {
-  margin: -4px 0 10px;
-  font-size: var(--size-xs);
-  color: var(--text-faint);
 }
 .external-prompt-actions {
   display: flex;
@@ -292,6 +306,32 @@
   background: var(--hover-strong);
   color: var(--text);
 }
+.agent-menu .external-prompt .external-prompt-scope button,
+.external-prompt-scope button {
+  width: 100%;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: var(--size-xs);
+  line-height: 1;
+}
+.agent-menu .external-prompt .external-prompt-scope button:hover,
+.agent-menu .external-prompt .external-prompt-scope button:focus-visible,
+.external-prompt-scope button:hover,
+.external-prompt-scope button:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+.agent-menu .external-prompt .external-prompt-scope button[aria-selected='true'],
+.external-prompt-scope button[aria-selected='true'] {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+  font-weight: 600;
+}
 .external-prompt pre {
   margin: 8px 0 0;
   white-space: pre-wrap;
@@ -303,6 +343,12 @@
   max-height: 200px;
   overflow: auto;
   user-select: text;
+}
+.external-prompt .external-prompt-tip {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-faint);
 }
 .agent-sub button {
   height: 36px;

@@ -1,8 +1,9 @@
 # 01 · Day-1 零外掛實戰：網頁原型迭代 × AI 紅筆評圖
 
-> **Zero-Plugin Day-1 Workflows** — Works immediately with stock **Claude Code**, **Codex**, **pi**, or **agy**. No image-gen MCP, plugins, or extra API keys required.
+> **Zero-Plugin Day-1 Workflows** — Works immediately with stock **Claude Code**, **Codex**, **pi**, **agy** (official `agy acp`), or any external MCP client (**Antigravity**, **Cursor**, **Claude Desktop**). No image-gen MCP, plugins, or extra API keys required.
 
-剛裝好 Sakkan、還沒接任何生圖工具時，以下兩套工作流在**第 1 分鐘**就能直接上線，體驗「指著畫面跟 AI 說話」的核心威力。
+剛打開 Sakkan、接上原版 AI 時，可能會好奇：**「為什麼它還沒辦法直接幫我把夕陽改成月夜？」**  
+因為 Sakkan 本身**不內建生圖模型、也不綁定任何一家 AI**——它專注把畫布的「看圖、對比、分層、標註、溝通」做到極致。**你開放給 Agent 的工具越多，AI 在這塊畫布上的能力上限就越高**；而在還沒接任何生圖外掛的**第 1 分鐘**，原版 Agent 馬上就能跑完以下兩套零外掛工作流（外加幫忙整理圖層與建立拉桿對比卡）。
 
 ---
 
@@ -55,6 +56,7 @@ Attach a concise 3–5 point Markdown critique via add_note, and draw ellipse/ar
 
 ## 實用小技巧（Quick Tips）
 
+- **沒有裝終端 CLI 也能用（一次性 MCP 設定）**：想用 **Antigravity（`~/.gemini/config/mcp_config.json`）**、**Cursor** 或 **Claude Desktop** 跑這兩套工作流，只要在畫布右鍵點「**接上其他 agent**」→ 維持預設「**跟隨目前畫布**」→ 點「**複製 MCP JSON**」貼入一次，固定入口 `http://127.0.0.1:8800/mcp/active` 就會自動跟隨你目前開啟的畫布（不需每換作品重設）。
 - **外連字體或 CDN**：HTML 卡片預設離線沙盒執行；若需載入特定 HTTPS 資源，提示 agent 在 `place_item` / `add_version` 補上 `csp_domains`。
 - **一鍵對照與檢索**：評完圖後按 `Alt+G` 配合紅筆標記檢視明度；畫布東西變多時按 `Ctrl+K`（`⌘K`）秒搜筆記、圖卡與對話。
-- **下一步**：想接上自己的生圖／修圖工具、復現 README 首圖的「夕陽 → 月夜」改圖閉環，請接續看 [`02-ai-image-workflow.md`](./02-ai-image-workflow.md)。
+- **下一步**：想接上自己的生圖／修圖工具、把 AI 能力上限推到完整「夕陽 → 月夜」改圖閉環，請接續看 [`02-ai-image-workflow.md`](./02-ai-image-workflow.md)。

@@ -4,12 +4,13 @@
 
 ## Sakkan 的開放哲學（Open Architecture）
 
-Sakkan **刻意不內建生圖模型**，也不綁定任何雲端額度或單一工具：
+> **為什麼接上原版 AI 後，它不會直接幫我把夕陽改成月夜？**  
+> 因為 Sakkan **刻意不內建生圖模型、也不綁定任何一家 AI 或雲端額度**——**你開放給 Agent 的外部工具、MCP、腳本與技能越多，AI 在這塊畫布上的能力上限就越高！**
 
-- **Sakkan 負責畫布與審稿協議**：看圖（`view_image`）、空間圈選（截圖＋`0–1` 座標＋本機原檔路徑）、版本史（`add_version`）、對齊疊圖（`add_layer`）與互動式 A/B 拉桿（`create_compare_card`）。
-- **你的 Agent 負責生圖與修圖**：自由接上你手邊已經在用的 **MCP Server 或本機腳本**——例如 **ComfyUI**、**NovelAI**、**Doubao Seedream**、**OpenAI `gpt-image-1`**、**Gemini Image** 或 **fal.ai**。
+- **Sakkan 負責把畫布與審稿做到極致**：看圖（`view_image`）、空間圈選（截圖＋`0–1` 座標＋本機原檔路徑）、紅筆批改（`add_note`）、分層合成、版本史（`add_version`）、對齊疊圖（`add_layer`）與互動式 A/B 拉桿（`create_compare_card`）。
+- **你的 Agent 負責呼叫無限擴充的創作工具**：自由接上你手邊慣用的 **MCP Server、本機腳本或技能**——例如 **NovelAI**、**ComfyUI**、**豆包（Doubao Seedream）**、**Gemini Image**、**OpenAI `gpt-image-1`**、**fal.ai**，或是 **Photoshop／Python 影像處理腳本**。
 
-只要你的 agent 能在終端或透過 MCP 產出本機圖片檔，Sakkan 就能在同一個氣泡裡把成果直接擺回畫布。
+只要你的 Agent 能在終端或透過 MCP 產出本機圖片檔，Sakkan 就能在同一個氣泡裡把成果直接擺回畫布（若還沒接生圖工具，也可先用 [`01-day1-web-and-critique.md`](./01-day1-web-and-critique.md) 的零外掛紅筆批改與 HTML 迭代工作流）。
 
 ---
 
@@ -57,5 +58,17 @@ Sakkan **刻意不內建生圖模型**，也不綁定任何雲端額度或單一
 ## 進階玩法（Pro Tips）
 
 - **多模型橫評**：在同一張底圖上開兩個氣泡分派給不同模型／agent 各自改圖，跑完直接用 `create_compare_card` 拉桿挑定稿。
-- **外部 MCP 用戶端一樣適用**：在 Cursor、Claude Desktop 等工具使用時，右鍵畫布選「**接上其他 agent**」複製連線設定，上述 `place_item`／`add_version`／`create_compare_card` 流程完全一致。
+- **外部 MCP 用戶端一次設定永久通用（Antigravity / Cursor / Claude Desktop）**：在畫布右鍵點「**接上其他 agent**」→ 維持預設「**跟隨目前畫布**」→ 點「**複製 MCP JSON**」，貼入 **Antigravity（`~/.gemini/config/mcp_config.json`）**、**Cursor** 或 **Claude Desktop** 一次即可；固定網址 `http://127.0.0.1:8800/mcp/active` 會自動跟隨你目前開啟的畫布（需要單作品嚴格隔離時，可切到「**只限這個作品**」改用 `/mcp/works/<work_id>/agents/<agent_id>`）。內建 `agy` 走官方原版 `agy acp`，外部 Antigravity 走標準 MCP，兩者皆為官方支援路徑，且上述 `place_item`／`add_version`／`create_compare_card` 流程完全一致：
+  ```json
+  {
+    "mcpServers": {
+      "sakkan": {
+        "url": "http://127.0.0.1:8800/mcp/active",
+        "headers": {
+          "Authorization": "Bearer <token>"
+        }
+      }
+    }
+  }
+  ```
 - **下一步**：把 AI 產出的零散素材在畫布直接疊層、做差分並打包成原生 `.psd` 帶進 PS / CSP，請看 [`03-psd-hybrid-painting.md`](./03-psd-hybrid-painting.md)。

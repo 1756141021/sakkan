@@ -1,15 +1,26 @@
 #!/bin/sh
 set -eu
 
-DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+case "$0" in
+  */*) SCRIPT_DIR="${0%/*}" ;;
+  *) SCRIPT_DIR="." ;;
+esac
+[ -n "$SCRIPT_DIR" ] || SCRIPT_DIR="/"
+DIR="$(CDPATH= cd -- "$SCRIPT_DIR" && pwd)"
 ENTRY="$DIR/app/server/dist/index.js"
 
-if ! command -v node >/dev/null 2>&1; then
+if [ -f "$DIR/runtime/bin/node" ] && [ -x "$DIR/runtime/bin/node" ]; then
+  NODE_BIN="$DIR/runtime/bin/node"
+elif [ -f "$DIR/runtime/node" ] && [ -x "$DIR/runtime/node" ]; then
+  NODE_BIN="$DIR/runtime/node"
+elif command -v node >/dev/null 2>&1; then
+  NODE_BIN="node"
+else
   echo "找不到 Node.js，Sakkan 需要 Node.js 22.13 以上版本。" >&2
   exit 1
 fi
 
-NODE_VER="$(node -p 'process.versions.node' 2>/dev/null || true)"
+NODE_VER="$("$NODE_BIN" -p 'process.versions.node' 2>/dev/null || true)"
 NODE_MAJOR="${NODE_VER%%.*}"
 NODE_REST="${NODE_VER#*.}"
 if [ "$NODE_REST" = "$NODE_VER" ]; then
@@ -34,4 +45,4 @@ if [ ! -f "$ENTRY" ]; then
   exit 1
 fi
 
-exec node --disable-warning=ExperimentalWarning "$ENTRY" "$@"
+exec "$NODE_BIN" --disable-warning=ExperimentalWarning "$ENTRY" "$@"

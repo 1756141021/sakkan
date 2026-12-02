@@ -95,6 +95,12 @@ export const agentEndpoints = {
     idRequest,
     z.strictObject({ agent: agentSchema, prompt: z.string().min(1) }),
   ),
+  workspaceMcpPrompt: endpoint(
+    'POST',
+    '/api/mcp/active-prompt',
+    emptyRequest,
+    z.strictObject({ url: z.string().min(1), token: z.string().min(1), prompt: z.string().min(1) }),
+  ),
   createAgent: endpoint('POST', agentsPath, idRequest.extend({ body: createBody }), agentSchema),
   patchAgent: endpoint('PATCH', agentPath, agentRequest.extend({ body: patchBody }), agentSchema),
   getAgentModels: endpoint('GET', `${agentPath}/models`, agentRequest, modelCatalogSchema),
