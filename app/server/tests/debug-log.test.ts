@@ -16,6 +16,7 @@ import { claudePermission } from '../src/agents/claude-permission.js';
 import type { AgentAdapter } from '../src/agents/adapter.js';
 import { launchLocalChrome } from '../src/platform/chrome.js';
 import { createServer } from '../src/http/app.js';
+import { mcpAgentToken } from '../src/http/security.js';
 import { startup } from '../src/startup.js';
 import { environment } from '../src/works/environment.js';
 import { piAdapter } from '../src/agents/pi.js';
@@ -93,6 +94,7 @@ async function fixture(
   const login = await app.inject({ url: loginPath, headers: { host } });
   const cookie = login.cookies[0].value;
   const token = await readFile(join(env.platform, 'token'), 'utf8');
+  const launcher = await readFile(join(env.platform, 'launcher-secret'), 'utf8');
   const logs = join(env.platform, 'logs');
   const inject = (opts: InjectOptions) =>
     app.inject({ ...opts, headers: { host, cookie: `sakkan=${cookie}`, ...opts.headers } });
@@ -102,7 +104,7 @@ async function fixture(
     expect(names[0]).toMatch(/^debug-\d{8}-\d{6}\.log$/);
     return readFile(join(logs, names[0]), 'utf8');
   };
-  return { ...server, token, cookie, logs, inject, file, lines: () => debugLines(log), log };
+  return { ...server, token, launcher, cookie, logs, inject, file, lines: () => debugLines(log), log };
 }
 
 async function discussion(f: Awaited<ReturnType<typeof fixture>>, kind: 'pi' | 'claude-code' = 'pi') {
@@ -204,7 +206,8 @@ test('網頁錯誤 and 錯誤 share redaction, preserve stacks and truncate a li
     const additionalCookie = 'synthetic-cookie-for-debug-test';
     const bearer = 'synthetic-authorization-for-debug-test';
     const mcpToken = 'synthetic-named-mcp-token';
-    sensitive = `${f.token} ${f.cookie} ${code}\nCookie: "another=initial"; extra=${additionalCookie}\nAuthorization: Bearer ${bearer}\nSAKKAN_MCP_TOKEN="${mcpToken}"`;
+    const namedLauncher = 'synthetic-named-launcher-secret';
+    sensitive = `${f.token} ${f.launcher} ${f.cookie} ${code}\nCookie: "another=initial"; extra=${additionalCookie}\nAuthorization: Bearer ${bearer}\nSAKKAN_MCP_TOKEN="${mcpToken}"\nlauncher-secret="${namedLauncher}"`;
     expect((await f.inject({ url: '/api/settings' })).json()).toEqual({
       new_mark: 'click',
       debug: true,
@@ -231,7 +234,7 @@ test('網頁錯誤 and 錯誤 share redaction, preserve stacks and truncate a li
     expect(lines.every((line) => Array.from(line).length <= 500)).toBe(true);
     const disk = await f.file();
     expect(disk).toBe(`${lines.join('\n')}\n`);
-    for (const secret of [f.token, f.cookie, code, additionalCookie, bearer, mcpToken])
+    for (const secret of [f.token, f.launcher, f.cookie, code, additionalCookie, bearer, mcpToken, namedLauncher])
       expect(disk.includes(secret)).toBe(false);
   } finally {
     await f.app.close();
@@ -246,7 +249,11 @@ test('MCP logs one line for a successful tool and for each rejection', async ({ 
       f.app.inject({
         method: 'POST',
         url: agentMcpPath(id, agent.id),
-        headers: { host, authorization: `Bearer ${f.token}`, accept: 'application/json, text/event-stream' },
+        headers: {
+          host,
+          authorization: `Bearer ${mcpAgentToken(f.token, id, agent.id)}`,
+          accept: 'application/json, text/event-stream',
+        },
         payload: { jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } },
       });
     expect((await call('sakkan_info')).json().result.isError).not.toBe(true);
@@ -288,7 +295,7 @@ test('agent and 指令 log a complete fake-pi turn, stderr, exit, and browser la
   });
   loginPath = f.loginPath;
   try {
-    const { session, send, workName, agentName } = await discussion(f);
+    const { id, agent, session, send, workName, agentName } = await discussion(f);
     const { thread } = await send();
     expect((await f.inject({ url: '/api/mock-browser' })).statusCode).toBe(200);
     await vi.waitFor(
@@ -310,7 +317,13 @@ test('agent and 指令 log a complete fake-pi turn, stderr, exit, and browser la
     expect(disk).toContain(`stderr fake stderr two WORKSPACE=${workspace} USER=${username} [已遮蔽]`);
     expect(disk).toMatch(/\[指令\].*fake-pi\.mjs/);
     expect(disk).toMatch(/\[指令\].*open.*結束代碼=0/);
-    for (const secret of [f.token, f.loginPath.slice('/login?code='.length)]) expect(disk.includes(secret)).toBe(false);
+    for (const secret of [
+      f.token,
+      f.launcher,
+      mcpAgentToken(f.token, id, agent.id),
+      f.loginPath.slice('/login?code='.length),
+    ])
+      expect(disk.includes(secret)).toBe(false);
     expect(disk).toBe(`${f.lines().join('\n')}\n`);
     if (process.env.SAKKAN_SHOW_FAKE_LOG === '1') {
       f.log.mockRestore();

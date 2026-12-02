@@ -16,3 +16,22 @@ export function contentPolicy(ancestors: string[], domains: string[] = []) {
     `frame-ancestors ${ancestors.join(' ')}`,
   ].join('; ');
 }
+
+export function markdownContentPolicy(ancestors: string[], imageDomains: string[] = []) {
+  const allowed = imageDomains.length ? ` ${imageDomains.join(' ')}` : '';
+  return [
+    "default-src 'self' data: blob:",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob:${allowed}`,
+    "media-src 'none'",
+    "font-src 'self' data:",
+    "connect-src 'none'",
+    "worker-src 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+    `frame-ancestors ${ancestors.join(' ')}`,
+  ].join('; ');
+}

@@ -128,7 +128,8 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
       if (cfg.rejectFork && method === 'thread/fork') return fail(id, -32000, 'unknown last turn');
       threadId =
         method === 'thread/start' ? 'fresh' : method === 'thread/resume' || cfg.sameId ? params.threadId : 'copy';
-      if (process.env.SAKKAN_MCP_TOKEN !== 'fake-canvas-value') return fail(id, -32602, 'missing fixture credential');
+      if (process.env.SAKKAN_MCP_TOKEN !== (cfg.expectedToken ?? 'fake-canvas-value'))
+        return fail(id, -32602, 'missing fixture credential');
       return reply(id, {
         thread: { id: threadId, turns: params.lastTurnId ? [{ id: params.lastTurnId }] : [] },
         model: cfg.threadModel ?? 'b',

@@ -110,6 +110,7 @@ export async function stagePage(work: string, input: string) {
     const dir = opendirSync(join(root, sub));
     try {
       for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
+        if (entry.name.startsWith('.')) continue;
         if (invalidPageSegment.test(entry.name)) fail(400, '網頁檔案路徑無效');
         const src = directPath(join(root, sub), entry.name);
         if (!inside(root, realpathSync(src))) fail(400, '網頁檔案路徑無效');

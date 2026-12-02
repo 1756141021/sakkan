@@ -7,7 +7,7 @@ import { fail } from '../works/paths.js';
 import type { Catalog } from '../works/catalog.js';
 import { bridgeScript } from './bridge.js';
 import { openPageFile, pageFile, pageHtml } from './files.js';
-import { contentPolicy } from './policy.js';
+import { contentPolicy, markdownContentPolicy } from './policy.js';
 import type { DebugLog } from '../debug-log.js';
 import { debugHttp } from '../http/debug-http.js';
 
@@ -33,6 +33,7 @@ export function createSandbox(
   const fixedOrigins = typeof apiPort === 'function' ? undefined : canvasOrigins(dev, apiPort);
   const resolveOrigins = () => fixedOrigins ?? canvasOrigins(dev, (apiPort as () => number)());
   const fixedPolicy = fixedOrigins && contentPolicy(fixedOrigins);
+  const fixedMarkdownPolicy = fixedOrigins && markdownContentPolicy(fixedOrigins);
   const fixedBridge = fixedOrigins && bridgeScript(fixedOrigins);
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Content-Security-Policy', fixedPolicy ?? contentPolicy(resolveOrigins()));
@@ -52,9 +53,18 @@ export function createSandbox(
     async (req, reply) => {
       const { work_id, version_id, '*': asset } = req.params;
       const entry = works.readKnown(work_id, (h) => pageFile(h, version_id, asset));
-      if (entry.domains.length) reply.header('Content-Security-Policy', contentPolicy(resolveOrigins(), entry.domains));
+      if (entry.markdown) {
+        reply.header(
+          'Content-Security-Policy',
+          !entry.domains.length && fixedMarkdownPolicy
+            ? fixedMarkdownPolicy
+            : markdownContentPolicy(resolveOrigins(), entry.domains),
+        );
+      } else if (entry.domains.length) {
+        reply.header('Content-Security-Policy', contentPolicy(resolveOrigins(), entry.domains));
+      }
+      if (asset.split('/').some((part) => part.startsWith('.'))) fail(404, '找不到網頁檔案');
       const html = /\.html?$/i.test(entry.path);
-      if (!html && asset.split('/').some((part) => part.startsWith('.'))) fail(404, '找不到網頁檔案');
       const { file, size } = await openPageFile(entry);
       let stream: Readable | undefined;
       try {

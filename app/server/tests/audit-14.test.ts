@@ -50,6 +50,7 @@ test('041: hook and --open request a fresh proof, then send their Bearer and pay
 }) => {
   const tokenPath = join(f.env.platform, 'token');
   const token = readFileSync(tokenPath, 'utf8');
+  const launcher = readFileSync(join(f.env.platform, 'launcher-secret'), 'utf8');
   const requests: {
     path?: string;
     authorized: boolean;
@@ -61,7 +62,10 @@ test('041: hook and --open request a fresh proof, then send their Bearer and pay
   const running = await listener(async (req, body) => {
     requests.push({
       path: req.url,
-      authorized: req.headers.authorization === `Bearer ${token}`,
+      authorized:
+        req.url === loginTicketEndpoint
+          ? req.headers.authorization === `Bearer ${launcher}`
+          : req.headers.authorization === `Bearer ${token}`,
       hasAuth: req.headers.authorization !== undefined,
       socket: req.socket.remotePort,
       position: req.headers[positionHeader],
@@ -95,11 +99,15 @@ test('041: hook and --open request a fresh proof, then send their Bearer and pay
     ]);
     expect(requests[0].socket).toBe(requests[1].socket);
     expect(requests[2].socket).toBe(requests[3].socket);
-    const nonces = [requests[0], requests[2]].map((r) => {
+    const nonces = [requests[0], requests[2]].map((r, index) => {
       const value = JSON.parse(r.body);
-      expect(value).toEqual({ nonce: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      expect(value).toEqual({
+        nonce: expect.stringMatching(/^[a-f0-9]{64}$/),
+        ...(index === 1 && { scope: 'launcher' }),
+      });
       expect(r.position).toBeUndefined();
       expect(r.body.includes(token)).toBe(false);
+      expect(r.body.includes(launcher)).toBe(false);
       return value.nonce;
     });
     expect(new Set(nonces).size).toBe(2);
@@ -115,6 +123,7 @@ test('041: a foreign key, stale nonce, redirect, or closed proof connection rece
 }) => {
   const tokenPath = join(f.env.platform, 'token');
   const token = readFileSync(tokenPath, 'utf8');
+  const launcher = readFileSync(join(f.env.platform, 'launcher-secret'), 'utf8');
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const openBrowser = vi.fn(async () => {});
@@ -127,10 +136,11 @@ test('041: a foreign key, stale nonce, redirect, or closed proof connection rece
         position: positionHeader in req.headers,
         body,
       });
-      const nonce = JSON.parse(body || '{}').nonce;
-      const key = scenario === 'wrong key' ? 'fixture-only-other-key' : token;
+      const { nonce, scope } = JSON.parse(body || '{}');
+      const domain = scope === 'launcher' ? 'sakkan:launcher-proof:v1:' : 'sakkan:environment-proof:v1:';
+      const key = scenario === 'wrong key' ? 'fixture-only-other-key' : scope === 'launcher' ? launcher : token;
       const proof = createHmac('sha256', key)
-        .update(`sakkan:environment-proof:v1:${scenario === 'old nonce' ? '0'.repeat(64) : nonce}`)
+        .update(`${domain}${scenario === 'old nonce' ? '0'.repeat(64) : nonce}`)
         .digest('hex');
       if (scenario === 'redirect') return { status: 307, headers: { location: '/other' }, data: {} };
       return { data: { proof }, ...(scenario === 'closed' && { headers: { connection: 'close' } }) };
@@ -145,7 +155,8 @@ test('041: a foreign key, stale nonce, redirect, or closed proof connection rece
       expect(received.map((r) => [r.url, r.auth, r.position])).toEqual(
         Array(2).fill([environmentProofEndpoint, false, false]),
       );
-      for (const request of received) expect(Object.keys(JSON.parse(request.body))).toEqual(['nonce']);
+      expect(Object.keys(JSON.parse(received[0].body))).toEqual(['nonce']);
+      expect(Object.keys(JSON.parse(received[1].body)).sort()).toEqual(['nonce', 'scope']);
     } finally {
       await running.close();
     }
@@ -162,21 +173,28 @@ test('041: public proof route validates the nonce, Host and Origin, and grants n
   const post = (payload: object, headers: Record<string, string> = {}) =>
     f.app.inject({ method: 'POST', url: environmentProofEndpoint, headers: { host, ...headers }, payload });
   expect((await post({ nonce: 'bad' })).statusCode).toBe(400);
+  expect((await post({ nonce, scope: 'invalid' })).statusCode).toBe(400);
   expect((await post({ nonce }, { host: 'example.invalid' })).statusCode).toBe(403);
   expect((await post({ nonce }, { origin: 'http://localhost:8801' })).statusCode).toBe(403);
   const valid = await post({ nonce });
   expect(valid.statusCode).toBe(200);
   expect(valid.headers['cache-control']).toBe('no-store');
   expect(valid.json()).toEqual({ proof: expect.stringMatching(/^[a-f0-9]{64}$/) });
-  expect(
-    (
-      await f.app.inject({
-        method: 'POST',
-        url: loginTicketEndpoint,
-        headers: { host, authorization: `Bearer ${valid.json().proof}` },
-      })
-    ).statusCode,
-  ).toBe(401);
+  const launcherProof = await post({ nonce, scope: 'launcher' });
+  expect(launcherProof.statusCode).toBe(200);
+  expect(launcherProof.json()).toEqual({ proof: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(launcherProof.json().proof).not.toBe(valid.json().proof);
+  for (const proof of [valid.json().proof, launcherProof.json().proof]) {
+    expect(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url: loginTicketEndpoint,
+          headers: { host, authorization: `Bearer ${proof}` },
+        })
+      ).statusCode,
+    ).toBe(401);
+  }
 });
 
 test('094: only works may use a not-yet-created descendant of a valid root', ({ f }) => {
@@ -253,12 +271,13 @@ test('125: rejects both page and video file records without changing the selecte
   }
 });
 
-for (const name of ['token', 'browser-secret'])
+for (const name of ['token', 'browser-secret', 'launcher-secret'])
   test(`128: a damaged ${name} stays intact and the error explains how to reset it`, async ({ f }) => {
     const dir = join(f.dir, 'damaged');
     mkdirSync(dir);
     writeFileSync(join(dir, 'token'), 'a'.repeat(32));
     writeFileSync(join(dir, 'browser-secret'), 'b'.repeat(32));
+    writeFileSync(join(dir, 'launcher-secret'), 'c'.repeat(32));
     writeFileSync(join(dir, name), 'short');
     const app = Fastify();
     try {
@@ -267,7 +286,7 @@ for (const name of ['token', 'browser-secret'])
       await app.close();
     }
     expect(readFileSync(join(dir, name), 'utf8') === 'short').toBe(true);
-    expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'token']);
+    expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'launcher-secret', 'token']);
   });
 
 test('128: identical otherwise valid credentials give a reset instruction without rewriting either one', async ({
@@ -306,7 +325,7 @@ test('128: a staging failure leaves no final credential or partial temp, so retr
   } finally {
     await retry.close();
   }
-  expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'token']);
+  expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'launcher-secret', 'token']);
 });
 
 test('128: competing publication sees only complete files, never overwrites the winning credential, and cleans its temp', async ({
@@ -328,7 +347,8 @@ test('128: competing publication sees only complete files, never overwrites the 
     const { agentToken } = await secure(app, dir, false);
     expect(agentToken === winner && readFileSync(join(dir, 'token'), 'utf8') === winner).toBe(true);
     expect(readFileSync(join(dir, 'browser-secret'), 'utf8') !== winner).toBe(true);
-    expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'token']);
+    expect(readFileSync(join(dir, 'launcher-secret'), 'utf8') !== winner).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(['browser-secret', 'launcher-secret', 'token']);
   } finally {
     await app.close();
   }

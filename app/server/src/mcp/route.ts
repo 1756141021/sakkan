@@ -55,7 +55,7 @@ export function mcpRoute(app: FastifyInstance, works: Catalog, thumbs?: Thumbnai
     method: ['POST', 'GET', 'DELETE'],
     url: agentMcpPath(),
     bodyLimit: mcpPacketBytes,
-    config: { auth: 'bearer' },
+    config: { auth: 'mcp' },
     handler: async (request, reply) => {
       const h = works.get(request.params.work_id);
       const agent = getAgent(h, request.params.agent_id);
@@ -98,6 +98,8 @@ export function mcpRoute(app: FastifyInstance, works: Catalog, thumbs?: Thumbnai
       };
       reply.hijack();
       reply.raw.setHeader('X-Content-Type-Options', 'nosniff');
+      reply.raw.setHeader('X-Frame-Options', 'DENY');
+      reply.raw.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
       reply.raw.setHeader('Cache-Control', 'no-store');
       // IncomingMessage.close can also mean a complete request body. The response
       // closing before finish is the indication that the caller has actually left.

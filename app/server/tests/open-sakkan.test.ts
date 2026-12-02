@@ -47,17 +47,24 @@ async function loginFixture(dir: string) {
   const env = environment(dir);
   const server = await createServer(env, { dev: true, adapters: false });
   const token = await readFile(join(env.platform, 'token'), 'utf8');
+  const launcher = await readFile(join(env.platform, 'launcher-secret'), 'utf8');
   return {
     login: (url: string) => server.app.inject({ url, headers: { host } }),
     issue: (headers = {}) => server.app.inject({ method: 'POST', url: ticketRoute, headers: { host, ...headers } }),
-    proof: (nonce: string) =>
-      server.app.inject({ method: 'POST', url: environmentProofEndpoint, headers: { host }, payload: { nonce } }),
+    proof: (nonce: string, scope?: 'agent' | 'launcher') =>
+      server.app.inject({
+        method: 'POST',
+        url: environmentProofEndpoint,
+        headers: { host },
+        payload: scope ? { nonce, scope } : { nonce },
+      }),
     path: server.loginPath,
-    authorization: `Bearer ${token}`,
+    agentToken: token,
+    authorization: `Bearer ${launcher}`,
   };
 }
 
-test('agent Bearer rotates the pending login ticket and the fresh URL works only once', async ({ dir }) => {
+test('launcher Bearer rotates the pending login ticket and the fresh URL works only once', async ({ dir }) => {
   const { login, issue, path, authorization } = await loginFixture(dir);
   const response = await issue({ authorization });
   expect(response.statusCode).toBe(200);
@@ -73,19 +80,20 @@ test('agent Bearer rotates the pending login ticket and the fresh URL works only
   expect((await login(fresh)).statusCode).toBe(403);
 });
 
-test('login-ticket rejects no token, a wrong token, and browser credentials', async ({ dir }) => {
-  const { login, issue, path } = await loginFixture(dir);
+test('login-ticket rejects no token, a wrong token, agent token, and browser credentials', async ({ dir }) => {
+  const { login, issue, path, agentToken } = await loginFixture(dir);
   const browser = (await login(path)).cookies[0].value;
   for (const headers of [
     {},
     { authorization: 'Bearer invalid' },
+    { authorization: `Bearer ${agentToken}` },
     { cookie: `sakkan=${browser}` },
     { authorization: `Bearer ${browser}` },
   ])
     expect((await issue(headers)).statusCode).toBe(401);
 });
 
-test('login-ticket rejects both sandbox Origins even with the agent Bearer', async ({ dir }) => {
+test('login-ticket rejects both sandbox Origins even with the launcher Bearer', async ({ dir }) => {
   const { issue, authorization } = await loginFixture(dir);
   for (const name of [HOST, 'localhost'])
     expect((await issue({ authorization, origin: sandboxOrigin(name) })).statusCode).toBe(403);
@@ -147,7 +155,9 @@ test('--open reuses a running environment without opening another server/databas
     let body = '';
     for await (const chunk of req) body += chunk;
     const response =
-      req.url === environmentProofEndpoint ? await f.proof(JSON.parse(body).nonce) : await f.issue({ authorization });
+      req.url === environmentProofEndpoint
+        ? await f.proof(JSON.parse(body).nonce, JSON.parse(body).scope)
+        : await f.issue({ authorization });
     res.writeHead(response.statusCode).end(response.body);
   });
   try {
@@ -172,10 +182,10 @@ test('--open reuses a running environment without opening another server/databas
   }
 });
 
-test.for(['ECONNREFUSED', 'no token file'])(
+test.for(['ECONNREFUSED', 'no launcher-secret file'])(
   '--open starts normally with %s and opens the printed login URL',
   async (scenario, { dir }) => {
-    if (scenario === 'ECONNREFUSED') await writeFile(join(environment(dir).platform, 'token'), fakeToken);
+    if (scenario === 'ECONNREFUSED') await writeFile(join(environment(dir).platform, 'launcher-secret'), fakeToken);
     const messages = output();
     const openBrowser = vi.fn(async (_url: string) => {});
     const requestLoginPath = vi.fn(async () => {
@@ -203,7 +213,7 @@ test.for(['401', 'timeout', 'malformed JSON', 'invalid path', 'redirect'])(
   '--open exits 1 without starting when the probe returns %s',
   { timeout: 10_000 },
   async (scenario, { dir }) => {
-    await writeFile(join(environment(dir).platform, 'token'), fakeToken);
+    await writeFile(join(environment(dir).platform, 'launcher-secret'), fakeToken);
     const messages = output();
     const openBrowser = vi.fn(async () => {});
     const timeout = vi.spyOn(AbortSignal, 'timeout');
@@ -213,7 +223,8 @@ test.for(['401', 'timeout', 'malformed JSON', 'invalid path', 'redirect'])(
       if (req.url === environmentProofEndpoint) {
         let body = '';
         for await (const chunk of req) body += chunk;
-        res.end(JSON.stringify({ proof: environmentProof(fakeToken, JSON.parse(body).nonce) }));
+        const { nonce, scope } = JSON.parse(body);
+        res.end(JSON.stringify({ proof: environmentProof(fakeToken, nonce, scope) }));
         return;
       }
       switch (scenario) {

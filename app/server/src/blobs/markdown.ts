@@ -76,7 +76,7 @@ export async function stageMarkdown(
   }
   if (text.includes('\0')) invalidMarkdown();
   const tokens = md.parse(text, {});
-  const domains = new Set(approvedDomains);
+  const domains = new Set(approvedDomains.filter((d) => cspDomainsSchema.safeParse([d]).success));
   const images = new Map<string, string>();
   const root = sourcePath && realpathSync(dirname(sourcePath));
   for (const token of tokens) {

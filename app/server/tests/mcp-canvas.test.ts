@@ -41,8 +41,18 @@ test('SDK discovers all 23 tools; only bearer auth is accepted and unknown targe
   expect((await post(url, {})).status).toBe(401);
   expect((await post(url, { cookie: `sakkan=${f.cookie}` })).status).toBe(401);
   expect((await post(url, { authorization: `Bearer ${f.cookie}` })).status).toBe(401);
-  expect((await post(url.replace(id, ulid()))).status).toBe(404);
-  expect((await post(url.replace(agent.id, ulid()))).status).toBe(404);
+  expect((await post(url, { authorization: `Bearer ${f.agentToken}` })).status).toBe(401);
+  expect((await post(url.replace(id, ulid()))).status).toBe(401);
+  expect((await post(url.replace(agent.id, ulid()))).status).toBe(401);
+  const missingWork = ulid(),
+    missingAgent = ulid();
+  expect(
+    (await post(url.replace(id, missingWork), { authorization: `Bearer ${f.mcpToken(missingWork, agent.id)}` })).status,
+  ).toBe(404);
+  expect(
+    (await post(url.replace(agent.id, missingAgent), { authorization: `Bearer ${f.mcpToken(id, missingAgent)}` }))
+      .status,
+  ).toBe(404);
 });
 
 test('SDK places paths and base64, lists six images and two layers, and reads cropped user ink', async ({ f }) => {

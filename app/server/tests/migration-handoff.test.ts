@@ -8,6 +8,7 @@ import * as hooks from '../src/agents/hook-client.js';
 import registerSakkan from '../src/agents/pi-extension.js';
 import type { BridgeConfig } from '../src/agents/terminal-files.js';
 import { createServer } from '../src/http/app.js';
+import { mcpAgentToken } from '../src/http/security.js';
 import { environment } from '../src/works/environment.js';
 import { programRoot } from '../src/works/paths.js';
 import { conversation, uploadImage } from './discussion-fixture.js';
@@ -57,6 +58,7 @@ for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHand
       const { command } = response.json();
       const directory = join(env.platform, 'agents', agent.id, id);
       const tokenPath = join(env.platform, 'token');
+      const scopedToken = mcpAgentToken(readFileSync(tokenPath, 'utf8'), id, agent.id);
       expect(command).toContain(directory);
       expect(command).not.toMatch(/ParallelWorks|\.parallel/);
       expect(open).not.toHaveBeenCalled();
@@ -68,6 +70,7 @@ for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHand
         const mcp = JSON.parse(readFileSync(mcpPath, 'utf8'));
         expect(Object.keys(mcp.mcpServers)).toEqual(['sakkan']);
         expect(mcp.mcpServers.sakkan.url).toContain(`/works/${id}/agents/${agent.id}`);
+        expect(mcp.mcpServers.sakkan.headers.Authorization).toBe(`Bearer ${scopedToken}`);
         const hook = JSON.parse(readFileSync(settingsPath, 'utf8')).hooks.Stop[0].hooks[0].command;
         expect(hook).toContain(join(programRoot, 'app', 'server', 'dist', 'agents', 'claude-stop-hook.js'));
         expect(hook).toContain(tokenPath);
@@ -80,15 +83,16 @@ for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHand
         expect(source).toContain(`import sakkan from ${JSON.stringify(url)}`);
         expect(source).not.toMatch(/ParallelWorks|\.parallel/);
         const config: BridgeConfig = JSON.parse(source.match(/sakkan\(pi, (\{.*\})\)/)![1]);
-        expect(config).toMatchObject({ tokenPath, work: id, agent: agent.id });
-        const calls: { name: string; url: string }[] = [];
+        expect(config).toMatchObject({ tokenPath, work: id, agent: agent.id, mcpToken: scopedToken });
+        const calls: { name: string; url: string; authorization: string }[] = [];
         type Handler = Parameters<NonNullable<Parameters<typeof registerSakkan>[0]['on']>>[1];
         const handlers = new Map<string, Handler>();
         const post = vi.spyOn(hooks, 'postHook').mockResolvedValue({});
         try {
           registerSakkan(
             {
-              registerMcpServer: (name, server) => calls.push({ name, url: server.url }),
+              registerMcpServer: (name, server) =>
+                calls.push({ name, url: server.url, authorization: server.headers.Authorization }),
               on: (name, fn) => {
                 handlers.set(name, fn);
               },
@@ -99,7 +103,13 @@ for (const kind of BUILTIN_AGENT_KINDS.filter((kind) => AGENT_INFO[kind].canHand
             sessionManager: { getSessionId: () => session.id, getSessionFile: () => undefined, getBranch: () => [] },
           };
           await handlers.get('session_start')!({}, ctx);
-          expect(calls).toEqual([{ name: 'sakkan', url: expect.stringContaining(`/works/${id}/agents/${agent.id}`) }]);
+          expect(calls).toEqual([
+            {
+              name: 'sakkan',
+              url: expect.stringContaining(`/works/${id}/agents/${agent.id}`),
+              authorization: `Bearer ${scopedToken}`,
+            },
+          ]);
           await handlers.get('session_shutdown')!({}, ctx);
         } finally {
           post.mockRestore();

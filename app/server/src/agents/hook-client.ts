@@ -7,8 +7,13 @@ import type { BridgeConfig } from './terminal-files.js';
 
 export const positionHeader = 'x-sakkan-native-position';
 export const environmentProofEndpoint = '/api/environment-proof';
-export const environmentProof = (token: string, nonce: string) =>
-  createHmac('sha256', token).update(`sakkan:environment-proof:v1:${nonce}`).digest('hex');
+export type ProofScope = 'agent' | 'launcher';
+const proofDomain: Record<ProofScope, string> = {
+  agent: 'sakkan:environment-proof:v1:',
+  launcher: 'sakkan:launcher-proof:v1:',
+};
+export const environmentProof = (token: string, nonce: string, scope: ProofScope = 'agent') =>
+  createHmac('sha256', token).update(`${proofDomain[scope]}${nonce}`).digest('hex');
 export class EnvironmentProofError extends Error {
   constructor() {
     super('無法確認是這個環境的 Sakkan，請關閉佔用埠的程式，再重開 Sakkan。');
@@ -37,11 +42,13 @@ export async function verifiedPost(
     headers,
     timeoutMs,
     responseLimit = Infinity,
+    scope = 'agent',
   }: {
     body?: unknown;
     headers?: Record<string, string>;
     timeoutMs: number;
     responseLimit?: number;
+    scope?: ProofScope;
   },
 ) {
   const base = new URL(origin);
@@ -74,7 +81,8 @@ export async function verifiedPost(
   }
   try {
     const nonce = randomBytes(32).toString('hex');
-    const check = await post(environmentProofEndpoint, { nonce }).catch((error: unknown) => {
+    const proofPayload = scope === 'agent' ? { nonce } : { nonce, scope };
+    const check = await post(environmentProofEndpoint, proofPayload).catch((error: unknown) => {
       // A closed port is the normal offline case (and lets --open start the environment).
       if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') throw error;
       throw new EnvironmentProofError();
@@ -88,7 +96,7 @@ export async function verifiedPost(
     if (
       typeof proof !== 'string' ||
       !/^[0-9a-f]{64}$/.test(proof) ||
-      !timingSafeEqual(Buffer.from(proof), Buffer.from(environmentProof(token, nonce)))
+      !timingSafeEqual(Buffer.from(proof), Buffer.from(environmentProof(token, nonce, scope)))
     )
       throw new EnvironmentProofError();
     const response = await post(path, body, socket);

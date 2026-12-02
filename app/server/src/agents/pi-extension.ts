@@ -182,7 +182,7 @@ function terminal(pi: Pi, config: BridgeConfig) {
   async function heartbeat(ctx: Context) {
     try {
       if (!registered) {
-        register(pi, config.mcpUrl, readFileSync(config.tokenPath, 'utf8'));
+        register(pi, config.mcpUrl, config.mcpToken ?? readFileSync(config.tokenPath, 'utf8'));
         registered = true;
       }
       ready = !!(await postHook(config, 'piHeartbeat', identity(ctx, config), position(ctx)));

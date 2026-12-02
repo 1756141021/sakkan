@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeSync, fsyncSync, linkSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -11,12 +11,14 @@ import { environmentProof, environmentProofEndpoint } from '../agents/hook-clien
 
 declare module 'fastify' {
   interface FastifyContextConfig {
-    auth?: (typeof rest)[Endpoint]['auth'];
+    auth?: (typeof rest)[Endpoint]['auth'] | 'launcher' | 'mcp';
   }
 }
 
 const cookieName = 'sakkan';
 const tokenFile = 'token';
+const browserFile = 'browser-secret';
+const launcherFile = 'launcher-secret';
 export const loginTicketEndpoint = '/api/login-ticket';
 const loginRequiredHtml = `<!doctype html>
 <html lang="zh-Hant">
@@ -57,6 +59,17 @@ export function readAgentToken(platform: string) {
   }
 }
 
+export function readLauncherSecret(platform: string) {
+  try {
+    return readCredential(directPath(platform, launcherFile));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+export const mcpAgentToken = (masterToken: string, workId: string, agentId: string) =>
+  createHmac('sha256', masterToken).update(`sakkan:mcp-agent:v1:${workId}:${agentId}`).digest('hex');
+
 function credential(platform: string, name: string, initial?: string) {
   const path = directPath(platform, name);
   try {
@@ -84,14 +97,21 @@ function credential(platform: string, name: string, initial?: string) {
     unlinkSync(tmp);
   }
 }
-export const newKeys = () => ({ token: randomBytes(16).toString('hex'), browser: randomBytes(16).toString('hex') });
+export const newKeys = () => ({
+  token: randomBytes(16).toString('hex'),
+  browser: randomBytes(16).toString('hex'),
+  launcher: randomBytes(16).toString('hex'),
+});
 export type Keys = ReturnType<typeof newKeys>;
 export function loadKeys(platform: string, initial?: Keys): Keys {
   const token = credential(platform, tokenFile, initial?.token);
-  const browser = credential(platform, 'browser-secret', initial?.browser);
+  const browser = credential(platform, browserFile, initial?.browser);
   if (match(token, browser))
     throw Error('本機驗證檔不能共用。請關閉 Sakkan，先備份 browser-secret，再移走該檔並重開以重設。');
-  return { token, browser };
+  const launcher = credential(platform, launcherFile, initial?.launcher);
+  if (match(token, launcher) || match(browser, launcher))
+    throw Error('本機驗證檔不能共用。請關閉 Sakkan，先備份 launcher-secret，再移走該檔並重開以重設。');
+  return { token, browser, launcher };
 }
 export function setBrowserCookie(reply: FastifyReply, browser: string) {
   return reply.setCookie(cookieName, browser, { httpOnly: true, sameSite: 'strict', path: '/' });
@@ -108,9 +128,9 @@ export async function secure(
     htmlPort,
   }: { setup?: boolean; transition?: string; port?: number; htmlPort?: number | (() => number | undefined) } = {},
 ) {
-  const { token, browser } = typeof platform === 'string' ? loadKeys(platform) : platform;
+  const { token, browser, launcher } = typeof platform === 'string' ? loadKeys(platform) : platform;
   const transitionDeadline = Date.now() + 120_000;
-  log?.protect(token, browser, transition ?? '');
+  log?.protect(token, browser, launcher, transition ?? '');
   let ticket = '';
   const issueTicket = () => {
     ticket = randomBytes(16).toString('hex');
@@ -135,9 +155,32 @@ export async function secure(
     )
       fail(403, '不允許此 Origin');
     reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Content-Security-Policy', "frame-ancestors 'none'");
     if (setup && /^\/(api|mcp)(?:\/|$)/.test(path) && !setupRoutes.has(`${req.method} ${path}`))
       return reply.header('x-sakkan-mode', 'setup').code(503).send({ reason: '尚未設定資料夾' });
-    if (req.routeOptions.config.auth === 'bearer' || path.startsWith('/api/agent/')) {
+    const auth = req.routeOptions.config.auth;
+    if (auth === 'launcher') {
+      const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
+      if (!match(launcher, credential ?? '')) fail(401, '需要有效的啟動器驗證');
+    } else if (auth === 'mcp') {
+      const params = req.params as { work_id?: unknown; agent_id?: unknown } | undefined;
+      const workId = params?.work_id;
+      const agentId = params?.agent_id;
+      const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
+      if (
+        typeof workId !== 'string' ||
+        !workId ||
+        workId.includes(':') ||
+        typeof agentId !== 'string' ||
+        !agentId ||
+        agentId.includes(':')
+      )
+        fail(401, '需要有效的 MCP 驗證');
+      const expected = mcpAgentToken(token, workId, agentId);
+      if (!match(expected, credential ?? '')) fail(401, '需要有效的 MCP 驗證');
+      log?.protect(expected);
+    } else if (auth === 'bearer' || path.startsWith('/api/agent/')) {
       const credential = /^Bearer ([a-f0-9]+)$/i.exec(req.headers.authorization ?? '')?.[1];
       if (!match(token, credential ?? '')) fail(401, '需要有效的 agent 驗證');
     } else if (
@@ -159,11 +202,15 @@ export async function secure(
     }
   });
   app.post(environmentProofEndpoint, { bodyLimit: 256 }, (req, reply) => {
-    const nonce = (req.body as { nonce?: unknown } | null)?.nonce;
-    if (typeof nonce !== 'string' || !/^[0-9a-f]{64}$/.test(nonce)) fail(400, '環境驗證碼格式錯誤');
-    return reply.header('Cache-Control', 'no-store').send({ proof: environmentProof(token, nonce) });
+    const body = req.body as { nonce?: unknown; scope?: unknown } | null;
+    const nonce = body?.nonce;
+    const scope = body?.scope === undefined ? 'agent' : body.scope;
+    if (typeof nonce !== 'string' || !/^[0-9a-f]{64}$/.test(nonce) || (scope !== 'agent' && scope !== 'launcher'))
+      fail(400, '環境驗證碼格式錯誤');
+    const secret = scope === 'launcher' ? launcher : token;
+    return reply.header('Cache-Control', 'no-store').send({ proof: environmentProof(secret, nonce, scope) });
   });
-  app.post(loginTicketEndpoint, { config: { auth: 'bearer' } }, (_req, reply) =>
+  app.post(loginTicketEndpoint, { config: { auth: 'launcher' } }, (_req, reply) =>
     reply.header('Cache-Control', 'no-store').send({ path: issueTicket() }),
   );
   app.get('/login', { exposeHeadRoute: false }, (req, reply) => {
@@ -174,7 +221,7 @@ export async function secure(
     ticket = '';
     return setBrowserCookie(reply, browser).redirect('/');
   });
-  return { loginPath, agentToken: token, browser };
+  return { loginPath, agentToken: token, browser, launcher };
 }
 const setupRoutes = new Set([
   'GET /api/folders',

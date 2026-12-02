@@ -8,8 +8,9 @@ import { fail } from '../works/paths.js';
 import type { AgentAdapter, TerminalRef } from './adapter.js';
 import { interruptTerminalBatch } from './terminal-feedback.js';
 import { terminalFiles, mcpUrl } from './terminal-files.js';
-import { debugError, debugLog } from '../debug-log.js';
+import { currentDebugLog, debugError, debugLog } from '../debug-log.js';
 import { debugSubject } from '../debug-subject.js';
+import { mcpAgentToken } from '../http/security.js';
 
 export class TerminalOwner {
   private watching = new Map<string, { h: WorkHandle; id: string }>();
@@ -193,9 +194,11 @@ export class TerminalOwner {
       let { agent, adapter, ref } = this.checkHandoff(h, id);
       if (ref.forkPending) {
         if (!adapter.prepareTerminalFork) fail(503, '未能分岔終端對話');
+        const mcpToken = mcpAgentToken(this.token, h.id, agent.id);
+        currentDebugLog()?.protect(mcpToken);
         await adapter.prepareTerminalFork({
           ...ref,
-          mcp: { url: mcpUrl(h.id, agent.id, id), token: this.token },
+          mcp: { url: mcpUrl(h.id, agent.id, id), token: mcpToken },
           onSessionId: (native) => saveNativeSession(h, id, native),
           onNativePosition: (native, position) => saveNativePosition(h, id, native, position),
           ask: async () => null,

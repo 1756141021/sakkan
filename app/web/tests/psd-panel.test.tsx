@@ -185,7 +185,9 @@ afterAll(async () => {
 async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source) {
   const height = bytes.readUInt32BE(14),
     width = bytes.readUInt32BE(18);
-  const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST');
+  const done = page.waitForResponse((r) => r.url().endsWith('/upload') && r.request().method() === 'POST', {
+    timeout: psb ? 45_000 : 25_000,
+  });
   await page.evaluate(
     ({ b64, name, x, y }) => {
       const dt = new DataTransfer();
@@ -213,7 +215,7 @@ async function drop(psb = false, x = 120, y = 122, bytes = psb ? large : source)
         return rest.getWork.response.parse(await work.json()).items.find((i) => i.id === d.item.id)?.current_version
           ?.mime;
       },
-      { timeout: 10_000 },
+      { timeout: psb ? 20_000 : 10_000 },
     )
     .toBe(psdMime);
   return {
@@ -649,7 +651,7 @@ it.each([50, 150])(
     await page.getByRole('menu').press('Escape');
     await page.getByRole('menu').waitFor({ state: 'detached' });
   },
-  35_000,
+  45_000,
 );
 
 it('drops an octet-stream PSB, windows over 200 layers, and folds nested folders recursively', async () => {

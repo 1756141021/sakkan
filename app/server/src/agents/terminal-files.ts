@@ -6,8 +6,17 @@ import { API_PORT, HOST, MCP_SERVER_NAME, type Agent } from '@sakkan/shared';
 import { agentMcpPath } from '../mcp/route.js';
 import { directPath, programRoot } from '../works/paths.js';
 import { hookCommand } from '../platform/terminal.js';
+import { currentDebugLog } from '../debug-log.js';
+import { mcpAgentToken } from '../http/security.js';
 
-export type BridgeConfig = { origin: string; work: string; agent: string; tokenPath: string; mcpUrl: string };
+export type BridgeConfig = {
+  origin: string;
+  work: string;
+  agent: string;
+  tokenPath: string;
+  mcpUrl: string;
+  mcpToken?: string;
+};
 export const origin = `http://${HOST}:${API_PORT}`;
 export const mcpUrl = (work: string, agent: string, session?: string) =>
   origin + agentMcpPath(work, agent) + (session ? `?session=${encodeURIComponent(session)}` : '');
@@ -17,12 +26,15 @@ export function terminalFiles(platform: string, work: string, agent: Agent, toke
   const directory = directPath(directPath(base, agent.id), work);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const dist = join(programRoot, 'app', 'server', 'dist', 'agents');
+  const scopedToken = mcpAgentToken(token, work, agent.id);
+  currentDebugLog()?.protect(scopedToken);
   const config: BridgeConfig = {
     origin,
     work,
     agent: agent.id,
     tokenPath: directPath(platform, 'token'),
     mcpUrl: mcpUrl(work, agent.id),
+    mcpToken: scopedToken,
   };
   function save(name: string, body: string) {
     const tmp = directPath(directory, randomUUID() + '.tmp');
@@ -38,7 +50,7 @@ export function terminalFiles(platform: string, work: string, agent: Agent, toke
       'mcp.json',
       JSON.stringify({
         mcpServers: {
-          [MCP_SERVER_NAME]: { type: 'http', url: config.mcpUrl, headers: { Authorization: `Bearer ${token}` } },
+          [MCP_SERVER_NAME]: { type: 'http', url: config.mcpUrl, headers: { Authorization: `Bearer ${scopedToken}` } },
         },
       }),
     );

@@ -6,6 +6,7 @@ import { codexAdapter } from '../src/agents/codex.js';
 import { adapters } from '../src/agents/registry.js';
 import { AgentRunner } from '../src/agents/runner.js';
 import { DebugLog } from '../src/debug-log.js';
+import { mcpAgentToken } from '../src/http/security.js';
 import type { AgentContext, AgentProcess } from '../src/agents/adapter.js';
 import { conversation } from './discussion-fixture.js';
 import { test } from './fixture.js';
@@ -98,12 +99,13 @@ test('end-to-end Codex password and integer input delivers in memory without per
   f,
 }) => {
   const secret = 'ULTRA_SECRET_TOKEN_XYZ_987654321';
-  const { id, body } = await conversation(f, 'codex');
+  const { id, agent, body } = await conversation(f, 'codex');
   const h = f.works.get(id);
   const { thread } = await f.success('createMessage', { id }, { ...body, text: 'mcp' });
   const codex = makeAdapter({
     early: true,
     forceAsk: 'mcp',
+    expectedToken: mcpAgentToken('fake-canvas-value', id, agent.id),
     formFields: {
       apiPassword: { type: 'string', title: '密碼', format: 'password' },
       retries: { type: 'integer', title: '重試次數', minimum: 1, maximum: 5 },

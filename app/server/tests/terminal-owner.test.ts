@@ -8,6 +8,7 @@ import { deferred } from './agent-fixture.js';
 import { claudeOccupied } from '../src/platform/terminal.js';
 import { adapters } from '../src/agents/registry.js';
 import { saveNativeSession } from '../src/db/agents.js';
+import { mcpAgentToken } from '../src/http/security.js';
 
 it.each(['win32', 'darwin', 'linux'] as const)(
   'quotes terminal paths and selects resume or new session on %s',
@@ -54,9 +55,12 @@ test('handoff returns 409 during a managed turn, then closes the idle child and 
     const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
     const mcp = JSON.parse(readFileSync(join(dir, 'mcp.json'), 'utf8'));
     const credential = readFileSync(t.tokenPath, 'utf8');
-    expect(mcp.mcpServers.sakkan.headers.Authorization === `Bearer ${credential}`).toBe(true);
+    const scoped = mcpAgentToken(credential, t.id, t.agent.id);
+    expect(mcp.mcpServers.sakkan.headers.Authorization === `Bearer ${scoped}`).toBe(true);
+    expect(mcp.mcpServers.sakkan.headers.Authorization.includes(credential)).toBe(false);
     expect(mcp.mcpServers.sakkan.url).not.toContain('session');
     expect(r.json().command.includes(credential)).toBe(false);
+    expect(r.json().command.includes(scoped)).toBe(false);
     expect(r.json().command).toContain('--resume');
     expect(r.json().command).toContain("--model 'fixture-claude' --effort 'high'");
     expect(Object.keys(settings)).toEqual(['hooks']);
@@ -176,10 +180,14 @@ test('new handoff reserves the same id for ten minutes and discards an unused pr
     expect((await t.handoff()).json().command).toBe(command);
     const path = join(f.env.platform, 'agents', t.agent.id, t.id, 'pi-bridge.mjs');
     const bridge = readFileSync(path, 'utf8');
+    const credential = readFileSync(t.tokenPath, 'utf8');
+    const scoped = mcpAgentToken(credential, t.id, t.agent.id);
     expect(bridge).toContain('pi-extension.js');
     expect(bridge).toContain(t.id);
     expect(bridge).toContain(t.agent.id);
     expect(bridge).toContain(JSON.stringify(t.tokenPath));
+    expect(bridge).toContain(JSON.stringify(scoped));
+    expect(bridge.includes(credential)).toBe(false);
     if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
     await t.send('queued');
     await vi.advanceTimersByTimeAsync(599999);

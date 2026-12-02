@@ -1,5 +1,5 @@
 import { accessSync, closeSync, constants, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
-import { basename, delimiter, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { AgentFailure } from '../agents/adapter.js';
 
@@ -18,11 +18,82 @@ function executable(path: string) {
   }
 }
 
+function dirEntriesByLower(dir: string) {
+  const byLower = new Map<string, string[]>();
+  try {
+    for (const entry of readdirSync(dir)) {
+      const lower = entry.toLowerCase();
+      const list = byLower.get(lower);
+      if (list) list.push(entry);
+      else byLower.set(lower, [entry]);
+    }
+  } catch {
+    /* Directory missing or unreadable. */
+  }
+  return byLower;
+}
+
+function* dirExecutableMatches(
+  dir: string,
+  name: string,
+  suffixes: readonly string[],
+  windows: boolean,
+): Generator<{ path: string; suffix: string }> {
+  let byLower: Map<string, string[]> | undefined;
+  for (const suffix of suffixes) {
+    const filename = name + suffix;
+    const direct = join(dir, filename);
+    if (executable(direct)) {
+      yield { path: direct, suffix };
+      continue;
+    }
+    if (!windows || process.platform === 'win32') continue;
+    byLower ??= dirEntriesByLower(dir);
+    for (const entry of byLower.get(filename.toLowerCase()) ?? []) {
+      const candidate = join(dir, entry);
+      if (candidate !== direct && executable(candidate)) {
+        yield { path: candidate, suffix };
+      }
+    }
+  }
+}
+
+function hasExecutableMatch(dir: string, name: string, suffixes: readonly string[], windows: boolean) {
+  return !dirExecutableMatches(dir, name, suffixes, windows).next().done;
+}
+
+function resolveWindowsExecutableFile(target: string) {
+  if (executable(target)) return target;
+  if (process.platform === 'win32') return undefined;
+  const dir = dirname(target);
+  const lower = basename(target).toLowerCase();
+  for (const entry of dirEntriesByLower(dir).get(lower) ?? []) {
+    const candidate = join(dir, entry);
+    if (candidate !== target && executable(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 function windowsPathExts(env: NodeJS.ProcessEnv) {
-  return (env.PATHEXT || '.COM;.EXE;.BAT;.CMD;.PS1')
-    .split(';')
-    .map((ext) => ext.trim())
-    .filter((ext) => /^\.\w+$/.test(ext));
+  const seen = new Set<string>();
+  const exts: string[] = [];
+  for (const raw of (env.PATHEXT || '.COM;.EXE;.BAT;.CMD;.PS1').split(';')) {
+    const ext = raw.trim();
+    if (!/^\.\w+$/.test(ext)) continue;
+    const key = ext.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    exts.push(ext);
+  }
+  return exts;
+}
+
+function splitSearchPath(searchPath: string, windows: boolean) {
+  const pathDelimiter =
+    windows || (process.platform === 'win32' && (searchPath.includes(';') || /^"?[A-Za-z]:[\\/]/.test(searchPath)))
+      ? ';'
+      : ':';
+  return searchPath.split(pathDelimiter).map((entry) => entry.replace(/^"(.*)"$/, '$1'));
 }
 
 function resolveHome(env: NodeJS.ProcessEnv, windows: boolean): string {
@@ -34,12 +105,16 @@ function resolveHome(env: NodeJS.ProcessEnv, windows: boolean): string {
 }
 
 // Generic PATH-only check (e.g. zenity/kdialog). Never inspect a shim's contents or execute it.
-export function commandOnPath(name: string, env: NodeJS.ProcessEnv = process.env) {
-  const suffixes = process.platform === 'win32' ? windowsPathExts(env) : [''];
-  return (env.PATH ?? '').split(delimiter).some((entry) => {
-    const dir = entry.replace(/^"(.*)"$/, '$1');
-    return !!dir && suffixes.some((suffix) => executable(join(dir, name + suffix)));
-  });
+export function commandOnPath(
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+) {
+  const windows = platform === 'win32';
+  const suffixes = windows ? windowsPathExts(env) : [''];
+  return splitSearchPath(env.PATH ?? '', windows).some(
+    (dir) => !!dir && hasExecutableMatch(dir, name, suffixes, windows),
+  );
 }
 
 export function agentSearchDirs(
@@ -51,10 +126,7 @@ export function agentSearchDirs(
   const windows = platform === 'win32';
   const home = resolveHome(env, windows);
   const dirs = [
-    ...searchPath
-      .split(delimiter)
-      .map((d) => d.replace(/^"(.*)"$/, '$1'))
-      .filter(isAbsolute),
+    ...splitSearchPath(searchPath, windows).filter(isAbsolute),
     ...(home && isAbsolute(home) ? [join(home, '.local', 'bin')] : []),
     ...(windows && name === 'agy' && env.LOCALAPPDATA && isAbsolute(env.LOCALAPPDATA)
       ? [join(env.LOCALAPPDATA, 'agy', 'bin')]
@@ -69,9 +141,10 @@ export function agentInstalled(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ) {
-  const suffixes = platform === 'win32' ? windowsPathExts(env) : [''];
+  const windows = platform === 'win32';
+  const suffixes = windows ? windowsPathExts(env) : [''];
   return agentSearchDirs(name, env.PATH ?? '', env, platform).some((dir) =>
-    suffixes.some((suffix) => executable(join(dir, name + suffix))),
+    hasExecutableMatch(dir, name, suffixes, windows),
   );
 }
 
@@ -143,8 +216,8 @@ function npmBin(shim: string, name: string, pkg: string) {
       const { bin } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
       const rel = typeof bin === 'string' ? bin : bin?.[name];
       if (typeof rel !== 'string' || !rel) continue;
-      const entry = resolve(root, rel);
-      if (isRunnableWindowsTarget(entry)) return entry;
+      const entry = resolveWindowsExecutableFile(resolve(root, rel));
+      if (entry && isRunnableWindowsTarget(entry)) return entry;
     } catch {
       /* Non-npm shims are not executed. */
     }
@@ -258,12 +331,15 @@ function resolveWindowsCmdShim(
     if (!parsed) continue;
     const ext = extname(parsed.target).toLowerCase();
     if (parsed.kind === 'node') {
-      if (executable(parsed.target) && isNodeScript(parsed.target)) return parsed.target;
+      const target = resolveWindowsExecutableFile(parsed.target);
+      if (target && isNodeScript(target)) return target;
     } else if (ext === '.exe') {
-      if (executable(parsed.target)) return parsed.target;
+      const target = resolveWindowsExecutableFile(parsed.target);
+      if (target) return target;
     } else if (ext === '.cmd') {
-      if (executable(parsed.target)) {
-        const chained = resolveWindowsCmdShim(parsed.target, name, pkg, depth + 1, visited);
+      const target = resolveWindowsExecutableFile(parsed.target);
+      if (target) {
+        const chained = resolveWindowsCmdShim(target, name, pkg, depth + 1, visited);
         if (chained) return chained;
       }
     }
@@ -281,9 +357,7 @@ export function agentCommand(
   const dirs = agentSearchDirs(name, searchPath, env, platform);
   const pkg = npmPackages.get(name);
   for (const dir of dirs)
-    for (const suffix of windows ? ['.exe', '.cmd'] : ['']) {
-      const path = join(dir, name + suffix);
-      if (!executable(path)) continue;
+    for (const { path, suffix } of dirExecutableMatches(dir, name, windows ? ['.exe', '.cmd'] : [''], windows)) {
       const entry = suffix === '.cmd' ? resolveWindowsCmdShim(path, name, pkg) : path;
       if (!entry) continue;
       return /\.[cm]?js$/i.test(extname(entry)) || (windows && isNodeScript(entry))

@@ -137,7 +137,9 @@ test('reuses the pending endpoint, names it on first initialize and leaves deliv
   expect(a.agent.id).toBe(b.agent.id);
   expect(a.prompt === b.prompt).toBe(true);
   expect(a.prompt.includes(`${address}/mcp/works/${id}/agents/${a.agent.id}`)).toBe(true);
-  expect(/Authorization: Bearer [a-f0-9]{32}/.test(a.prompt)).toBe(true);
+  expect(/Authorization: Bearer [a-f0-9]{64}(?:\r?\n|$)/.test(a.prompt)).toBe(true);
+  expect(a.prompt).toContain(`Authorization: Bearer ${f.mcpToken(id, a.agent.id)}`);
+  expect(a.prompt.includes(f.agentToken)).toBe(false);
   const h = f.works.get(id),
     updates: CanvasEvent[] = [];
   h.observe((e) => updates.push(e));

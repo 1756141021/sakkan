@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { expect, onTestFinished } from 'vitest';
+import { mcpAgentToken } from '../src/http/security.js';
 import { host, type TestEnv } from './fixture.js';
 
 // Native fetch replaces Host. Preserve the production allowlist while dialing a random local port.
@@ -40,7 +41,9 @@ export async function connect(f: TestEnv, id: string, agentId: string, session?:
       ? `http://127.0.0.1:${listening.port}`
       : await f.app.listen({ host: '127.0.0.1', port: 0 });
   const url = `${addr}/mcp/works/${id}/agents/${agentId}${session ? `?session=${session}` : ''}`;
-  const auth = { authorization: `Bearer ${await readFile(join(f.env.platform, 'token'), 'utf8')}` };
+  const auth = {
+    authorization: `Bearer ${mcpAgentToken(await readFile(join(f.env.platform, 'token'), 'utf8'), id, agentId)}`,
+  };
   const client = new Client({ name: clientName, version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(url), {

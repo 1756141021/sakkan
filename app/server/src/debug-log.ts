@@ -51,7 +51,7 @@ export class DebugLog {
     let text = stripVTControlCharacters(message)
       .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u0080-\u009f]/g, '')
       .replace(
-        /\b(?:authorization|proxy-authorization|set-cookie|cookie|browser-secret|agent[-_ ]?token|SAKKAN_MCP_TOKEN)\b["']?[^\S\r\n]*[:=][^\r\n\u2028\u2029]*/gi,
+        /\b(?:authorization|proxy-authorization|set-cookie|cookie|browser-secret|launcher-secret|agent[-_ ]?token|SAKKAN_MCP_TOKEN)\b["']?[^\S\r\n]*[:=][^\r\n\u2028\u2029]*/gi,
         hidden,
       )
       .replace(/\bbearer[ \t]+[^\s"',;]+/gi, hidden)

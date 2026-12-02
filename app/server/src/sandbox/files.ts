@@ -1,7 +1,7 @@
 import { constants, lstatSync, realpathSync } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { BRIDGE_PATH, versionSchema } from '@sakkan/shared';
+import { BRIDGE_PATH, isMarkdown, versionSchema } from '@sakkan/shared';
 import { invalidPageSegment } from '../blobs/pages.js';
 import { filePath, fileRecord } from '../blobs/store.js';
 import { decode } from '../db/records.js';
@@ -22,7 +22,12 @@ export function pageFile(h: WorkHandle, versionId: string, asset: string) {
     const stat = lstatSync(path, { bigint: true });
     if (!stat.isFile() || !inside(root, realpathSync.native(path))) fail(404, '找不到網頁檔案');
     const media = version.media_json;
-    return { path, stat, domains: media && 'csp_domains' in media ? media.csp_domains : [] };
+    return {
+      path,
+      stat,
+      domains: media && 'csp_domains' in media ? media.csp_domains : [],
+      markdown: isMarkdown(media),
+    };
   } catch {
     fail(404, '找不到網頁檔案');
   }

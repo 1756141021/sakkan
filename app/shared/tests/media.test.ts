@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mediaKind, pageUrl, sandboxOrigin, versionSchema, rest } from '../index.js';
+import { cspDomainsSchema, mediaKind, pageUrl, sandboxOrigin, versionSchema, rest } from '../index.js';
 import { selectionSchema } from '../schemas/discussion.js';
 
 const id = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -65,5 +65,60 @@ describe('canvas media contracts', () => {
       }).success,
     ).toBe(true);
     expect(rest.putPoster.path).toBe('/api/works/:id/items/:item_id/versions/:version_id/poster');
+  });
+  it('blocks localhost, local/internal, single-label, private IPv4 and IPv6 literals in cspDomainsSchema', () => {
+    for (const allowed of [
+      'https://example.com',
+      'https://cdn.example.org:443',
+      'https://cdn.example.org:9443',
+      'https://*.example.net',
+      'https://1.1.1.1',
+      'https://172.15.0.1',
+      'https://172.32.0.1',
+      'https://100.63.0.1',
+      'https://100.128.0.1',
+    ]) {
+      expect(cspDomainsSchema.safeParse([allowed]).success, allowed).toBe(true);
+    }
+    for (const blocked of [
+      'https://localhost',
+      'https://localhost:8800',
+      'https://sub.localhost',
+      'https://*.localhost',
+      'https://*.sub.localhost',
+      'https://printer.local',
+      'https://*.local',
+      'https://metadata.google.internal',
+      'https://*.internal',
+      'https://intranet',
+      'https://*.com',
+      'https://127.0.0.1',
+      'https://127.0.0.1:8800',
+      'https://127.255.255.254',
+      'https://127.1',
+      'https://2130706433',
+      'https://0x7f000001',
+      'https://0177.0.0.1',
+      'https://0.0.0.0',
+      'https://0',
+      'https://10.0.0.1',
+      'https://172.16.0.1',
+      'https://172.31.255.255',
+      'https://192.168.1.1',
+      'https://169.254.169.254',
+      'https://100.64.0.1',
+      'https://100.127.255.254',
+      'https://224.0.0.1',
+      'https://255.255.255.255',
+      'https://[::1]',
+      'https://[::1]:8800',
+      'https://[fe80::1]',
+      'https://[fc00::1]',
+      'https://[fd12::1]',
+      'https://[::ffff:127.0.0.1]',
+      'https://*.1.1.1.1',
+    ]) {
+      expect(cspDomainsSchema.safeParse([blocked]).success, blocked).toBe(false);
+    }
   });
 });

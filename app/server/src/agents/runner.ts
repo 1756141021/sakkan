@@ -31,8 +31,9 @@ import { ProgressTracker } from './progress.js';
 import { ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
 import { turnInput } from './input.js';
 import { hasRecoveryNotice, unfinishedPrefix, unfinishedTurnPrefix } from './interrupted-notice.js';
-import { debugError, debugLog } from '../debug-log.js';
+import { currentDebugLog, debugError, debugLog } from '../debug-log.js';
 import { debugSubject } from '../debug-subject.js';
+import { mcpAgentToken } from '../http/security.js';
 
 const queued = `FROM messages m JOIN threads t ON t.id=m.thread_id WHERE m.role='user' AND m.status='queued'`;
 function recoverTurn(
@@ -94,7 +95,7 @@ class SessionRunner {
     private h: WorkHandle,
     private sessionId: string,
     private adapter: AgentAdapter,
-    private token: string,
+    private mcpToken: string,
     private owner: TerminalOwner,
     private busy: (working: boolean) => void,
     private release: () => void,
@@ -267,12 +268,13 @@ class SessionRunner {
       await this.discoveringCommands?.catch(() => undefined);
       if (this.stopped) throw new AgentFailure('伺服器已停止處理這一輪');
       if (this.process) this.permissions = new PermissionWait(this.h, this.sessionId, subject);
+      currentDebugLog()?.protect(this.mcpToken);
       const proc = await this.prepareProcess(
         {
           cwd: sessionDirectory(this.h, this.sessionId),
           defaultModel: this.defaultModel,
           ...(subject && { debugLabel: `${this.adapter.kind} ${subject}` }),
-          mcp: { url: mcpUrl(this.h.id, agentId, this.sessionId), token: this.token },
+          mcp: { url: mcpUrl(this.h.id, agentId, this.sessionId), token: this.mcpToken },
           onSessionId: (native) => {
             saveNativeSession(this.h, this.sessionId, native);
             this.owner.watch(this.h, this.sessionId);
@@ -436,7 +438,7 @@ export class AgentRunner {
         h,
         id,
         this.registry[agent.kind],
-        this.token,
+        mcpAgentToken(this.token, h.id, agent.id),
         this.terminal,
         (w) => this.status(h, agent.id, w),
         () => {

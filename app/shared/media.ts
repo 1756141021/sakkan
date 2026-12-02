@@ -4,11 +4,58 @@ import type { RequestOf } from './rest/index.js';
 
 const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
 const host = `${label}(?:\\.${label})*`;
+function parseUrl(raw: string): URL | undefined {
+  try {
+    return new URL(raw);
+  } catch {
+    return undefined;
+  }
+}
+function isPrivateIpv4(hostname: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  if (!match) return false;
+  const [a, b, c] = match.slice(1).map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  );
+}
+function isPublicCspOrigin(raw: string): boolean {
+  const parsed = parseUrl(raw);
+  if (!parsed || parsed.protocol !== 'https:') return false;
+  let hostname = parsed.hostname.toLowerCase();
+  if (hostname.startsWith('[') || hostname.includes(':')) return false;
+  const wildcard = hostname.startsWith('*.');
+  if (wildcard) hostname = hostname.slice(2);
+  hostname = hostname.replace(/\.+$/, '');
+  if (!hostname || !hostname.includes('.')) return false;
+  if (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal')
+  )
+    return false;
+  const normalized = wildcard ? parseUrl(`https://${hostname}`)?.hostname.toLowerCase() : hostname;
+  if (!normalized || isPrivateIpv4(normalized)) return false;
+  if (wildcard && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(normalized)) return false;
+  return true;
+}
 const domain = z
   .string()
   .max(270)
   .regex(new RegExp(`^https://(?:\\*\\.${host}|${host}(?::[0-9]{1,5})?)$`, 'i'))
-  .refine((s) => URL.canParse(s));
+  .refine(isPublicCspOrigin);
 export const maxCspDomains = 20;
 export const cspDomainsSchema = z.array(domain).max(maxCspDomains);
 export const markdownMime = 'text/markdown';

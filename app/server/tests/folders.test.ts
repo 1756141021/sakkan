@@ -261,7 +261,7 @@ test('env → config: moves the whole root (including archived works), pins migr
     restarting: true,
   });
   await vi.waitFor(async () => expect(await ok('/api/folders')).toMatchObject({ works_dir: next }), { timeout: 10000 });
-  for (const name of ['token', 'browser-secret'])
+  for (const name of ['token', 'browser-secret', 'launcher-secret'])
     expect(readFileSync(join(works, '.sakkan', name)).equals(readFileSync(join(next, '.sakkan', name)))).toBe(true);
   expect(await ok('/api/works')).toEqual([]);
 }, 30000);

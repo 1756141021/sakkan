@@ -5,6 +5,18 @@ import type { SnapshotBrowser } from './queue.js';
 
 const readyTimeout = 10_000;
 
+function isAllowedSnapshotRequest(pageUrl: string, allowedOrigin: string, reqUrl: string, isNavigation: boolean) {
+  if (isNavigation && reqUrl !== pageUrl) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(reqUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === 'data:' || parsed.protocol === 'blob:') return true;
+  return allowedOrigin !== 'null' && parsed.origin === allowedOrigin;
+}
+
 export async function launchSnapshotBrowser(): Promise<SnapshotBrowser | undefined> {
   const browser = await launchLocalChrome();
   if (browser) return snapshotBrowser(browser);
@@ -27,10 +39,14 @@ export function snapshotBrowser(browser: Browser, settle = () => delay(1000)): S
         page.once('pageerror', () => {
           pageError = new Error('網頁執行 JavaScript 時發生錯誤');
         });
-        // Keep top-level navigation on the preview; the page's CSP governs its subresources.
-        await context.route('**/*', (route) =>
-          route.request().isNavigationRequest() && route.request().url() !== url ? route.abort() : route.continue(),
-        );
+        const allowedOrigin = new URL(url).origin;
+        // Keep top-level navigation on the preview and block all external network requests during snapshots.
+        await context.route('**/*', (route) => {
+          const req = route.request();
+          return isAllowedSnapshotRequest(url, allowedOrigin, req.url(), req.isNavigationRequest())
+            ? route.continue()
+            : route.abort();
+        });
         const end = performance.now() + readyTimeout;
         const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: readyTimeout });
         if (!response?.ok()) throw new Error(`網頁回應 ${response?.status() ?? '無'}`);

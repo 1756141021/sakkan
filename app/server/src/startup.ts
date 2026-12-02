@@ -8,7 +8,7 @@ import {
   loadKeys,
   loginTicketEndpoint,
   newKeys,
-  readAgentToken,
+  readLauncherSecret,
   setBrowserCookie,
   type Keys,
 } from './http/security.js';
@@ -27,8 +27,9 @@ import type { Catalog } from './works/catalog.js';
 const originFor = (port: number) => `http://${HOST}:${port}`;
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
 const message = (error: unknown) => (error instanceof Error ? error.message : '無法存取檔案或資料夾');
-async function requestTicket(port: number, token: string): Promise<unknown> {
-  const { status, value } = await verifiedPost(originFor(port), token, loginTicketEndpoint, {
+async function requestTicket(port: number, launcherSecret: string): Promise<unknown> {
+  const { status, value } = await verifiedPost(originFor(port), launcherSecret, loginTicketEndpoint, {
+    scope: 'launcher',
     timeoutMs: 3000,
     responseLimit: 4096,
   });
@@ -75,12 +76,12 @@ export async function startup(args = process.argv.slice(2), options: Options = {
     await openPage(`${originFor(apiPort)}/`);
     return { code: 0 };
   }
-  const token =
-    open && selection.source !== 'setup' ? readAgentToken(directPath(selection.worksDir, settingsName)) : undefined;
-  if (token !== undefined) {
+  const launcherSecret =
+    open && selection.source !== 'setup' ? readLauncherSecret(directPath(selection.worksDir, settingsName)) : undefined;
+  if (launcherSecret !== undefined) {
     let path: unknown;
     try {
-      path = await requestLoginPath(apiPort, token);
+      path = await requestLoginPath(apiPort, launcherSecret);
       if (typeof path !== 'string' || !/^\/login\?code=[0-9a-f]{32}$/.test(path)) return occupied(apiPort);
     } catch (error) {
       if (error instanceof EnvironmentProofError) {

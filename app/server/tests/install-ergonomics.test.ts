@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, test, vi } from 'vitest';
 import { installedAgentDiscovery } from '../src/agents/installed.js';
-import { agentCommand, agentInstalled, agentSearchDirs } from '../src/platform/agent-command.js';
+import { agentCommand, agentInstalled, agentSearchDirs, commandOnPath } from '../src/platform/agent-command.js';
 import { programRoot } from '../src/works/paths.js';
 import { test as serverTest } from './fixture.js';
 
@@ -137,6 +137,86 @@ describe('unified Agent CLI detection and fallback paths', () => {
       expect(agentCommand('agy', emptyPath, env, 'win32')).toEqual({ command: agyExe, args: [] });
       // Non-agy agents do not search %LOCALAPPDATA%\agy\bin.
       expect(agentSearchDirs('claude', emptyPath, env, 'win32')).not.toContain(agyBin);
+    });
+  });
+
+  test('matches Windows PATHEXT case-insensitively and splits semicolon-separated win32 PATH on any host', async () => {
+    await withTempDir(async (dir) => {
+      const lowerBin = join(dir, 'lower-bin');
+      const upperBin = join(dir, 'upper-bin');
+      const emptyBin = join(dir, 'empty-bin');
+      const fakeHome = join(dir, 'home');
+      await mkdir(lowerBin, { recursive: true });
+      await mkdir(upperBin, { recursive: true });
+      await mkdir(emptyBin, { recursive: true });
+      await mkdir(fakeHome, { recursive: true });
+
+      const claudeLower = join(lowerBin, 'claude.exe');
+      const codexLowerJs = join(lowerBin, 'codex-entry.js');
+      const codexLowerCmd = join(lowerBin, 'codex.cmd');
+      await writeExecutable(claudeLower, '');
+      await writeExecutable(codexLowerJs, 'console.log("lower");\n');
+      await writeExecutable(codexLowerCmd, `@echo off\r\nnode "${codexLowerJs}" %*\r\n`);
+      await writeExecutable(join(lowerBin, 'agy.bat'), '@echo off\r\n');
+
+      const claudeUpper = join(upperBin, 'claude.EXE');
+      const codexUpperJs = join(upperBin, 'codex-upper.js');
+      const codexUpperCmd = join(upperBin, 'codex.CMD');
+      const piMixedCmd = join(upperBin, 'pi.CmD');
+      await writeExecutable(claudeUpper, '');
+      await writeExecutable(codexUpperJs, 'console.log("upper");\n');
+      await writeExecutable(codexUpperCmd, `@echo off\r\nnode "${codexUpperJs}" %*\r\n`);
+      await writeExecutable(piMixedCmd, '@echo off\r\n');
+
+      // Uppercase PATHEXT matches lowercase .exe/.cmd files (and excludes unlisted .bat).
+      const lowerEnv: NodeJS.ProcessEnv = {
+        PATH: `${emptyBin};${lowerBin}`,
+        PATHEXT: '.EXE;.CMD',
+        USERPROFILE: fakeHome,
+        LOCALAPPDATA: dir,
+      };
+      expect(agentSearchDirs('claude', lowerEnv.PATH, lowerEnv, 'win32')).toEqual([
+        emptyBin,
+        lowerBin,
+        join(fakeHome, '.local', 'bin'),
+      ]);
+      expect(agentInstalled('claude', lowerEnv, 'win32')).toBe(true);
+      expect(agentInstalled('codex', lowerEnv, 'win32')).toBe(true);
+      expect(agentInstalled('agy', lowerEnv, 'win32')).toBe(false);
+      expect(commandOnPath('claude', lowerEnv, 'win32')).toBe(true);
+      expect(agentCommand('claude', lowerEnv.PATH, lowerEnv, 'win32')).toEqual({ command: claudeLower, args: [] });
+      expect(agentCommand('codex', lowerEnv.PATH, lowerEnv, 'win32')).toEqual({
+        command: process.execPath,
+        args: [codexLowerJs],
+      });
+
+      // Uppercase and mixed-case PATHEXT both match uppercase .EXE/.CMD and mixed-case .CmD files.
+      for (const pathext of ['.EXE;.CMD', '.exe;.Cmd']) {
+        const upperEnv: NodeJS.ProcessEnv = {
+          PATH: `${emptyBin};${upperBin}`,
+          PATHEXT: pathext,
+          USERPROFILE: fakeHome,
+          LOCALAPPDATA: dir,
+        };
+        expect(agentInstalled('claude', upperEnv, 'win32')).toBe(true);
+        expect(agentInstalled('codex', upperEnv, 'win32')).toBe(true);
+        expect(agentInstalled('pi', upperEnv, 'win32')).toBe(true);
+        expect(commandOnPath('codex', upperEnv, 'win32')).toBe(true);
+      }
+
+      const upperEnv: NodeJS.ProcessEnv = {
+        PATH: `${emptyBin};${upperBin}`,
+        PATHEXT: '.EXE;.CMD',
+        USERPROFILE: fakeHome,
+        LOCALAPPDATA: dir,
+      };
+      const upperClaudeCmd = agentCommand('claude', upperEnv.PATH, upperEnv, 'win32');
+      expect(upperClaudeCmd.command.toLowerCase()).toBe(claudeUpper.toLowerCase());
+      expect(upperClaudeCmd.args).toEqual([]);
+      expect(agentCommand('codex', upperEnv.PATH, upperEnv, 'win32')).toEqual({
+        command: process.execPath,
+        args: [codexUpperJs],
+      });
     });
   });
 
@@ -364,7 +444,7 @@ describe('Windows global CLI shim resolution (pnpm, Volta, Scoop, agy.cmd)', () 
       await writeExecutable(join(badBin, 'claude.cmd'), '@echo off\r\nnode -e "evil()" %*\r\n');
       const fallbackClaude = join(localBin, 'claude.exe');
       await writeExecutable(fallbackClaude, '');
-      const combinedPath = [badBin, join(dir, 'other-empty')].join(delimiter);
+      const combinedPath = [badBin, join(dir, 'other-empty')].join(';');
       expect(agentCommand('claude', combinedPath, env, 'win32')).toEqual({ command: fallbackClaude, args: [] });
     });
   });

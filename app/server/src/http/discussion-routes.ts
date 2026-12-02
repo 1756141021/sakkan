@@ -27,8 +27,10 @@ import {
   sessionDirectory,
 } from '../db/agents.js';
 import { fail } from '../works/paths.js';
+import { currentDebugLog } from '../debug-log.js';
 import type { AgentRunner } from '../agents/runner.js';
 import { register } from './register.js';
+import { mcpAgentToken } from './security.js';
 
 export function discussionRoutes(app: FastifyInstance, works: Catalog, token: string, runner?: AgentRunner) {
   register(app, 'installedAgents', installedAgentDiscovery());
@@ -37,8 +39,10 @@ export function discussionRoutes(app: FastifyInstance, works: Catalog, token: st
       agent = pendingExternal(h);
     const address = app.server.address();
     const port = address && typeof address === 'object' ? address.port : API_PORT;
+    const scopedToken = mcpAgentToken(token, h.id, agent.id);
+    currentDebugLog()?.protect(scopedToken);
     reply.header('Cache-Control', 'no-store');
-    return { agent, prompt: externalPrompt(`http://${HOST}:${port}${agentMcpPath(h.id, agent.id)}`, token) };
+    return { agent, prompt: externalPrompt(`http://${HOST}:${port}${agentMcpPath(h.id, agent.id)}`, scopedToken) };
   });
   register(app, 'createMessage', async ({ params, body }) => {
     const h = works.get(params.id);

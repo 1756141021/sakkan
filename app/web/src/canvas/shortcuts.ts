@@ -20,6 +20,8 @@ export function bindCanvasKeys({
   // microtask, runs after *all* native and React listeners, including ones that stop propagation.
   const capture = (e: KeyboardEvent) => {
     if (!e.code) return;
+    if (typeof HTMLInputElement !== 'undefined' && e.target instanceof HTMLInputElement && e.target.type === 'password')
+      return;
     const id = assignedKey(e) ?? assignedKey(e, { fixed: true });
     if (!id) {
       if (

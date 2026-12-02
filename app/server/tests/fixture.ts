@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test as base, expect } from 'vitest';
 import { API_PORT, HOST, rest, type Endpoint } from '@sakkan/shared';
 import { createServer } from '../src/http/app.js';
+import { mcpAgentToken, readAgentToken, readLauncherSecret } from '../src/http/security.js';
 import { environment } from '../src/works/environment.js';
 import type { InjectOptions } from 'fastify';
 import type { revealFolder } from '../src/platform/reveal-folder.js';
@@ -19,6 +20,9 @@ async function fixture() {
   };
   const server = await createServer(env, { adapters: false, reveal });
   const { app, loginPath } = server;
+  const agentToken = readAgentToken(env.platform)!;
+  const launcherSecret = readLauncherSecret(env.platform)!;
+  const mcpToken = (workId: string, agentId: string) => mcpAgentToken(agentToken, workId, agentId);
   const login = await app.inject({ url: loginPath, headers: { host } });
   const cookie = login.cookies[0].value;
   const inject = (opts: InjectOptions) =>
@@ -66,6 +70,9 @@ async function fixture() {
   }
   return {
     ...server,
+    agentToken,
+    launcherSecret,
+    mcpToken,
     login,
     cookie,
     dir,
