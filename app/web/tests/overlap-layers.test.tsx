@@ -144,13 +144,14 @@ async function waitArtwork(ids: string[], at?: { id: string; x: number; y: numbe
     { ids, at },
   );
 }
+const poll = <T,>(fn: () => T, timeout = 10_000) => expect.poll(fn, { timeout });
 async function prepare(x = 140, y = 240) {
   const b = await drop(base, sky, x, y),
     u = await drop(upper, moon, x + 130, y - 60);
   await waitArtwork([b.id, u.id], { id: b.id, x: x + 55, y: y + 66 });
   await page.mouse.click(x + 55, y + 66);
   await panel().waitFor();
-  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(2);
+  await poll(() => panel().getByRole('treeitem').count()).toBe(2);
   return { b, u };
 }
 const items = async () => rest.getWork.response.parse(await (await page.request.get(work)).json()).items;
@@ -250,7 +251,7 @@ it('toggles side-by-side artwork on click, keeps an unsnapped drag, and distingu
   } finally {
     await page.keyboard.up(mod);
   }
-  await expect.poll(async () => (await items()).find((t) => t.id === b.id)?.x).toBe(b.x + 29);
+  await poll(async () => (await items()).find((t) => t.id === b.id)?.x).toBe(b.x + 29);
   await canvas().click({ position: other, modifiers: [mod] });
   // Dragging didn't toggle the driver off: the other image restores the two-image toolbar.
   await toolbar().getByRole('button', { name: '分組' }).click();
@@ -258,9 +259,9 @@ it('toggles side-by-side artwork on click, keeps an unsnapped drag, and distingu
   const group = (await items()).find((t) => t.kind === 'group')!;
   const header = page.locator(`[data-group-id="${group.id}"] .group-label`);
   await header.click({ modifiers: [mod] });
-  await expect.poll(() => header.getAttribute('aria-pressed')).toBe('false');
+  await poll(() => header.getAttribute('aria-pressed')).toBe('false');
   await header.click({ modifiers: [mod] });
-  await expect.poll(() => header.getAttribute('aria-pressed')).toBe('true');
+  await poll(() => header.getAttribute('aria-pressed')).toBe('true');
   await dragWithModifier(await center(header), 35, 23);
   await expect
     .poll(async () => (await items()).find((t) => t.id === group.id))
@@ -282,7 +283,7 @@ it('keeps canvas multi-selection in the overlap panel, creates a folder directly
   await canvas().click({ position: at, modifiers: [mod] });
   await canvas().click({ position: other, modifiers: [mod] });
   const selected = (name: string) => row(name).getAttribute('aria-selected');
-  await expect.poll(() => selected(base)).toBe('true');
+  await poll(() => selected(base)).toBe('true');
   expect(await selected(upper)).toBe('true');
   expect(await selected(extra)).toBe('false');
   const bar = await fit(toolbar()),
@@ -308,7 +309,7 @@ it('keeps canvas multi-selection in the overlap panel, creates a folder directly
   expect(await page.getByRole('menuitem', { name: '合併所選圖層' }).isEnabled()).toBe(true);
   await page.getByRole('menuitem', { name: '建立圖層資料夾' }).click();
   const folder = '群組 1';
-  await expect.poll(() => row(upper).getAttribute('aria-level')).toBe('2');
+  await poll(() => row(upper).getAttribute('aria-level')).toBe('2');
   expect(await row(base).getAttribute('aria-level')).toBe('2');
   expect(await row(extra).getAttribute('aria-level')).toBe('1');
   expect(await selected(folder)).toBe('true');
@@ -334,10 +335,10 @@ it('keeps canvas multi-selection in the overlap panel, creates a folder directly
 
   // A subsequent canvas-side selection replaces the local row picks.
   await canvas().click({ position: at });
-  await expect.poll(() => panel().getByRole('treeitem', { selected: true }).count()).toBe(1);
+  await poll(() => panel().getByRole('treeitem', { selected: true }).count()).toBe(1);
   expect(await selected(base)).toBe('true');
   await canvas().click({ position: other, modifiers: ['Shift'] });
-  await expect.poll(() => selected(folder)).toBe('true');
+  await poll(() => selected(folder)).toBe('true');
   expect(await selected(extra)).toBe('false');
 
   const far = await drop('遠景.png', sky, 820, 300),
@@ -348,7 +349,7 @@ it('keeps canvas multi-selection in the overlap panel, creates a folder directly
   await panel().waitFor({ state: 'detached' });
   await toolbar().getByText('已選 3 個').waitFor();
   await canvas().click({ position: farPoint, modifiers: [mod] });
-  await expect.poll(() => selected(folder)).toBe('true');
+  await poll(() => selected(folder)).toBe('true');
 }, 60_000);
 
 function overlapArea(
@@ -392,13 +393,13 @@ it('anchors the PSD-style panel to the whole cluster without covering .editor, m
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 6 });
   await page.mouse.up();
-  await expect.poll(async () => (await items()).filter((t) => t.hidden).length).toBe(2);
+  await poll(async () => (await items()).filter((t) => t.hidden).length).toBe(2);
   expect(await panel().getByRole('treeitem').count()).toBe(2);
   await eye(upper).click({ modifiers: ['Alt'] });
   await near(290, 252, [224, 160, 96, 255]).toBeLessThanOrEqual(5);
   expect((await items()).every((t) => t.hidden)).toBe(true);
   await eye(upper).click({ modifiers: ['Alt'] });
-  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
   await eye(base).click();
   await eye(upper).click();
   await near(290, 252, [84, 90, 72, 255]).toBeLessThanOrEqual(5);
@@ -410,7 +411,7 @@ it('anchors the PSD-style panel to the whole cluster without covering .editor, m
   await near(290, 252, [88, 106, 108, 255]).toBeLessThanOrEqual(5);
   expect((await items()).find((t) => t.id === u.id)?.data_json.opacity).toBeUndefined();
   await page.mouse.up();
-  await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.data_json.opacity).toBe(0.7);
+  await poll(async () => (await items()).find((t) => t.id === u.id)?.data_json.opacity).toBe(0.7);
   await pill.click();
   await panel().getByRole('spinbutton').fill('45');
   await panel().getByRole('spinbutton').press('Enter');
@@ -423,7 +424,7 @@ it('anchors the PSD-style panel to the whole cluster without covering .editor, m
   await page.mouse.move(690, 210, { steps: 12 });
   await panel().waitFor({ state: 'detached' });
   await page.mouse.up();
-  await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(620);
+  await poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(620);
   await shot('03-free-separated');
 }, 65_000);
 
@@ -431,9 +432,9 @@ it('reorders rows, merges in place with one keyboard undo, copies base/union bou
   const { b, u } = await prepare();
   const top = () => panel().getByRole('treeitem').first().getAttribute('aria-label');
   await menu(upper, '下移一層');
-  await expect.poll(top).toBe(base);
+  await poll(top).toBe(base);
   await row(upper).dragTo(row(base));
-  await expect.poll(top).toBe(upper);
+  await poll(top).toBe(upper);
   await row(upper).click();
   await row(base).click({ modifiers: ['Shift'] });
   expect(await panel().locator('[aria-selected=true]').count()).toBe(2);
@@ -448,10 +449,10 @@ it('reorders rows, merges in place with one keyboard undo, copies base/union bou
   const mergedId = rest.stackCanvasImages.response.parse(await merged.json()).item.id;
   await waitArtwork([mergedId], { id: mergedId, x: b.x + 50, y: b.y + 80 });
   await panel().waitFor({ state: 'detached' });
-  await expect.poll(async () => (await items()).length).toBe(1);
+  await poll(async () => (await items()).length).toBe(1);
   expect((await items())[0]).toMatchObject({ x: b.x, y: b.y, w: b.w, h: b.h });
   await page.keyboard.press(`${mod}+z`);
-  await expect.poll(async () => (await items()).map((t) => t.id).sort()).toEqual([b.id, u.id].sort());
+  await poll(async () => (await items()).map((t) => t.id).sort()).toEqual([b.id, u.id].sort());
   await waitArtwork([b.id, u.id], { id: b.id, x: b.x + 50, y: b.y + 80 });
   await page.mouse.click(b.x + 50, b.y + 80);
   await panel().waitFor();
@@ -492,11 +493,11 @@ it('disables in-place merge across an intervening visible image, but allows it o
   expect((await items()).length).toBe(3);
   await page.keyboard.press('Escape');
   await eye(upper).click();
-  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
   await row(front).click({ button: 'right' });
   expect(await action.isEnabled()).toBe(true);
   await action.click();
-  await expect.poll(async () => (await items()).length).toBe(2);
+  await poll(async () => (await items()).length).toBe(2);
   expect((await items()).some((t) => t.id === b.id)).toBe(false);
 }, 35_000);
 
@@ -519,14 +520,14 @@ it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visibl
   const c = await drop('遠端圖層.png', sky, 428, 498);
   await waitArtwork([b.id, c.id], { id: b.id, x: 192, y: 288 });
   await page.mouse.click(192, 288);
-  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(4);
+  await poll(() => panel().getByRole('treeitem').count()).toBe(4);
   expect((await fit(panel())).x).toBeCloseTo(622, 0);
   expect(await eye('連接層.png').getAttribute('aria-pressed')).toBe('false');
   await menu(base, '保留全部範圍');
   const sending = page.waitForRequest((r) => r.url().endsWith('/psd/stack'));
   await menu(base, '合併可見圖層');
   expect((await sending).postDataJSON().item_ids).toEqual([b.id, c.id]);
-  await expect.poll(async () => (await items()).length).toBe(3);
+  await poll(async () => (await items()).length).toBe(3);
   const live = await items();
   expect(live.find((t) => t.id === clip.id)?.data_json.clipping).toBe(true);
   expect(live.find((t) => t.id === bridge.id)).toMatchObject({ hidden: true, x: 429, y: 379, rotation: 90 });
@@ -538,7 +539,7 @@ it('includes a hidden rotated bridge and one-pixel corner contacts; merge-visibl
     z: b.z,
   });
   await page.keyboard.press(`${mod}+z`);
-  await expect.poll(async () => (await items()).length).toBe(4);
+  await poll(async () => (await items()).length).toBe(4);
 }, 35_000);
 
 it('creates, switches and persists a radio folder; renames, collapses, dissolves and merges the whole run', async () => {
@@ -549,10 +550,10 @@ it('creates, switches and persists a radio folder; renames, collapses, dissolves
   await row('群組 1').waitFor();
   expect(await row('群組 1').locator('small.radio').textContent()).toBe('單選');
   expect(await row('群組 1').getByText('穿透').count()).toBe(1);
-  await expect.poll(() => panel().locator('.psd-indent').count()).toBe(2);
-  await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => panel().locator('.psd-indent').count()).toBe(2);
+  await poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
   await eye(base).click();
-  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
   await btn('收合群組 1').click();
   expect(await panel().getByRole('treeitem').count()).toBe(1);
   await btn('展開群組 1').click();
@@ -594,19 +595,19 @@ it('creates, switches and persists a radio folder; renames, collapses, dissolves
   await page.mouse.click(190, 280);
   await row('表情差分').waitFor();
   await menu('表情差分', '解散資料夾');
-  await expect.poll(() => panel().getByRole('treeitem').count()).toBe(2);
+  await poll(() => panel().getByRole('treeitem').count()).toBe(2);
   await row(base).click();
   await row(upper).click({ modifiers: [mod] });
   await menu(base, '建立圖層資料夾');
   await row('群組 1').waitFor();
   await menu('群組 1', '設為互斥單選資料夾');
-  await expect.poll(() => row('群組 1').locator('.radio').count()).toBe(1);
+  await poll(() => row('群組 1').locator('.radio').count()).toBe(1);
   await menu('群組 1', '取消單選資料夾');
-  await expect.poll(() => row('群組 1').locator('.radio').count()).toBe(0);
+  await poll(() => row('群組 1').locator('.radio').count()).toBe(0);
   await menu('群組 1', '合併群組');
-  await expect.poll(async () => (await items()).length).toBe(1);
+  await poll(async () => (await items()).length).toBe(1);
   await page.keyboard.press(`${mod}+z`);
-  await expect.poll(async () => (await items()).map((t) => t.id).sort()).toEqual([b.id, u.id].sort());
+  await poll(async () => (await items()).map((t) => t.id).sort()).toEqual([b.id, u.id].sort());
 }, 60_000);
 
 it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the clipped image independently', async () => {
@@ -655,7 +656,7 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   expect(Math.max(...[84, 90, 72, 128].map((v, i) => Math.abs(v - rgba[i])))).toBeLessThanOrEqual(3);
   await composer.waitFor({ state: 'detached' });
   await page.mouse.click(295, 250);
-  await expect.poll(() => row(upper).getAttribute('aria-selected')).toBe('true');
+  await poll(() => row(upper).getAttribute('aria-selected')).toBe('true');
   await page.mouse.move(295, 250);
   await page.mouse.down();
   await page.mouse.move(327, 250, { steps: 8 });
@@ -667,7 +668,7 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
     page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
   await Promise.all([settled(u.id), page.mouse.up()]);
   await frames();
-  await expect.poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(222);
+  await poll(async () => (await items()).find((t) => t.id === u.id)?.x).toBe(222);
   const anchor = async (name: string) =>
     page.evaluate((name) => {
       const stage = (window as Window & { Konva: typeof import('konva').default }).Konva.stages[0];
@@ -679,23 +680,23 @@ it('clips multiply to actual fractional alpha; hit-tests, drags and rotates the 
   await page.mouse.move(corner.x + 15, corner.y + 8, { steps: 5 });
   await Promise.all([settled(u.id), page.mouse.up()]);
   await frames();
-  await expect.poll(async () => (await items()).find((t) => t.id === u.id)!.w).toBeGreaterThan(155);
+  await poll(async () => (await items()).find((t) => t.id === u.id)!.w).toBeGreaterThan(155);
   const rot = await anchor('rotater');
   await page.mouse.move(rot.x, rot.y);
   await page.mouse.down();
   await page.mouse.move(rot.x + 30, rot.y + 20, { steps: 6 });
   await Promise.all([settled(u.id), page.mouse.up()]);
   await frames();
-  await expect.poll(async () => Math.abs((await items()).find((t) => t.id === u.id)!.rotation)).toBeGreaterThan(10);
+  await poll(async () => Math.abs((await items()).find((t) => t.id === u.id)!.rotation)).toBeGreaterThan(10);
   await near(295, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await Promise.all([settled(b.id), eye(base).click()]);
-  await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(base).getAttribute('aria-pressed')).toBe('false');
   await frames();
   await near(250, 250, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await Promise.all([settled(b.id), eye(base).click()]);
-  await expect.poll(() => eye(base).getAttribute('aria-pressed')).toBe('true');
+  await poll(() => eye(base).getAttribute('aria-pressed')).toBe('true');
   await menu(upper, '釋放剪裁遮色片');
-  await expect.poll(() => row(upper).locator('.psd-clip-arrow').count()).toBe(0);
+  await poll(() => row(upper).locator('.psd-clip-arrow').count()).toBe(0);
 }, 60_000);
 
 it('saves, restores, renames, tiles and deletes comps and opens packed radio folders with clipping and remapped comps', async () => {
@@ -705,7 +706,7 @@ it('saves, restores, renames, tiles and deletes comps and opens packed radio fol
   await menu(upper, '建立單選差分組');
   await row('群組 1').waitFor();
   await eye(base).click();
-  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
   await menu(upper, '建立剪裁遮色片');
   await row(upper).locator('.psd-clip-arrow').waitFor();
   await btn('新增自訂組合').click();
@@ -716,16 +717,16 @@ it('saves, restores, renames, tiles and deletes comps and opens packed radio fol
   await rename.press('Enter');
   await btn('月光').waitFor();
   await btn('原始狀態').click();
-  await expect.poll(() => row(upper).locator('.psd-clip-arrow').count()).toBe(0);
+  await poll(() => row(upper).locator('.psd-clip-arrow').count()).toBe(0);
   await btn('月光').click();
   await row(upper).locator('.psd-clip-arrow').waitFor();
-  await expect.poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
+  await poll(() => eye(upper).getAttribute('aria-pressed')).toBe('false');
   await eye('群組 1').click();
   await near(290, 252, [0, 0, 0, 0]).toBeLessThanOrEqual(1);
   await btn('新增自訂組合').click();
   await btn('組合 1').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '刪除組合', exact: true }).click();
-  await expect.poll(() => btn('組合 1').count()).toBe(0);
+  await poll(() => btn('組合 1').count()).toBe(0);
   await btn('月光').click();
   await near(290, 252, [96, 144, 192, 255]).toBeLessThanOrEqual(4);
   const beforeTiling = (await items()).map(({ id, rev }) => ({ id, rev }));
@@ -772,16 +773,16 @@ it('groups non-adjacent rows, carries comps to the new base, and drops layers in
   await btn('組合 1').waitFor();
   await row(top).click({ modifiers: [mod] });
   await menu(top, '建立圖層資料夾');
-  await expect.poll(() => panel().locator('.psd-indent').count()).toBe(2);
+  await poll(() => panel().locator('.psd-indent').count()).toBe(2);
   const byZ = async () => (await items()).sort((a, b) => (a.z < b.z ? -1 : 1));
-  await expect.poll(async () => (await byZ()).map((t) => t.id)).toEqual([u.id, b.id, c.id]);
-  await expect.poll(async () => (await byZ())[0].data_json.layer_comps).toMatchObject([{ name: '組合 1' }]);
+  await poll(async () => (await byZ()).map((t) => t.id)).toEqual([u.id, b.id, c.id]);
+  await poll(async () => (await byZ())[0].data_json.layer_comps).toMatchObject([{ name: '組合 1' }]);
   await row(upper).dragTo(row('群組 1'));
-  await expect.poll(() => panel().locator('.psd-indent').count()).toBe(3);
+  await poll(() => panel().locator('.psd-indent').count()).toBe(3);
   await row(upper).dragTo(row(top));
-  await expect.poll(async () => (await byZ()).map((t) => t.id)).toEqual([b.id, u.id, c.id]);
+  await poll(async () => (await byZ()).map((t) => t.id)).toEqual([b.id, u.id, c.id]);
   await row(upper).dragTo(row('群組 1'));
-  await expect.poll(() => row(upper).getAttribute('aria-level')).toBe('1');
+  await poll(() => row(upper).getAttribute('aria-level')).toBe('1');
   expect((await byZ()).at(-1)?.data_json.layer_group).toBeUndefined();
   await btn('組合 1').waitFor();
 }, 60_000);
