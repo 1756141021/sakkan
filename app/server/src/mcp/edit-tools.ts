@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  bounds,
+  type Item,
   type Version,
   itemSchema,
   noteFontSizeSchema,
@@ -12,12 +14,11 @@ import {
 import { addNote, defaultAgentNoteWidth } from '../db/annotations.js';
 import { fileRecord, type Thumbnails } from '../blobs/store.js';
 import { placeItem, placedMediaSize, patchItem, overlapPatch, addVersion, archiveItem } from '../db/canvas.js';
+import { emptyRight } from '../db/copies.js';
 import { arrange, groupItems, ungroup, setLayer, duplicateItem } from '../db/layout.js';
 import { authorize } from '../db/permissions.js';
 import { liveItem } from '../db/item-writes.js';
-import { settingsName } from '../works/storage-migration.js';
-import { directPath, fail } from '../works/paths.js';
-import { getSettings } from '../works/settings.js';
+import { fail } from '../works/paths.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { id, label, result, type Tool } from './tools.js';
 import { addLayer } from '../db/layers.js';
@@ -35,27 +36,36 @@ const automaticStyle = { color: true, width: true } as const;
 const mark = z.discriminatedUnion('tool', [drawing.omit(automaticStyle), textMark.omit(automaticStyle)]);
 const protectedEdit = ' Requires edit or full permission; locked or actively edited targets cannot be changed.';
 
-type CommentPoint = () => { x: number; y: number } | undefined;
+export type CommentTarget = {
+  thread_id: string;
+  point: { x: number; y: number };
+  item?: Item;
+};
+type CommentTargetLookup = () => CommentTarget | undefined;
 
 function commentPlacement(
   h: WorkHandle,
-  point: ReturnType<CommentPoint>,
+  target: CommentTarget | undefined,
   coords: { x?: number; y?: number },
   size: { w: number; h: number },
 ) {
   const { x, y } = coords;
-  if (!point) return {};
+  if (!target) return {};
+  const { point, item } = target;
   const omitted = x === undefined && y === undefined;
   const copiedPoint =
     x !== undefined && y !== undefined && Math.abs(x - point.x) <= 0.5 && Math.abs(y - point.y) <= 0.5;
   if (!omitted && !copiedPoint) return {};
-  const {
-    placement: { side, gap, offset },
-  } = getSettings(directPath(h.root, settingsName));
-  if (side === 'custom') return { x: point.x + offset.x, y: point.y + offset.y };
+  if (item) {
+    const box = bounds(item);
+    return {
+      x: emptyRight(h, { x: 0, y: box.y, w: size.w, h: size.h, rotation: 0 }, item),
+      y: box.y,
+    };
+  }
   return {
-    x: point.x + (side.endsWith('left') ? -gap - size.w : side.endsWith('right') ? gap : -size.w / 2),
-    y: point.y + (side.startsWith('top') ? -gap - size.h : side.startsWith('bottom') ? gap : 0),
+    x: emptyRight(h, { x: 0, y: point.y, w: size.w, h: size.h, rotation: 0 }, undefined, point.x),
+    y: point.y,
   };
 }
 
@@ -88,10 +98,10 @@ function enqueuePreview(h: WorkHandle, thumbs: Thumbnails | undefined, version: 
   if (version.poster_sha || version.mime.startsWith('image/'))
     thumbs?.enqueue(h, fileRecord(h, version.poster_sha ?? version.blob_sha));
 }
-function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumbs?: Thumbnails) {
+function imageTools(tool: Tool, h: WorkHandle, commentTarget: CommentTargetLookup, thumbs?: Thumbnails) {
   tool(
     'place_item',
-    'Place raster images, native .psd/.psb files, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. When the prompt includes place_here, omit both x and y to place the item beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Requires edit or full permission.',
+    'Place raster images, native .psd/.psb files, SVG, animated GIF/WebP, MP4/WebM video, HTML, or Markdown at world x,y. Supply media.path, media.url, media.base64 with mime, media.html, or media.markdown. HTML and Markdown accept csp_domains and design dimensions w/h. When the prompt includes place_here, omit both x and y to place the item in the first free spot to the right of the commented item (or starting at a blank-canvas comment). Without a current comment (including terminal turns), omitted coordinates use a free spot. Requires edit or full permission.',
     {
       media: mediaInput,
       csp_domains: cspDomainsSchema.optional(),
@@ -110,7 +120,7 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumb
           const w = imported.file.mime === 'text/html' ? imported.width : options.w;
           return placeItem(h, actor, imported.file, {
             ...options,
-            ...commentPlacement(h, commentPoint(), options, placedMediaSize(design, w)),
+            ...commentPlacement(h, commentTarget(), options, placedMediaSize(design, w)),
             title: options.title ?? imported.originalName,
             w,
             design,
@@ -183,8 +193,8 @@ function imageTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumb
   );
 }
 
-export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint, thumbs?: Thumbnails) {
-  imageTools(tool, h, commentPoint, thumbs);
+export function editTools(tool: Tool, h: WorkHandle, commentTarget: CommentTargetLookup, thumbs?: Thumbnails) {
+  imageTools(tool, h, commentTarget, thumbs);
   tool(
     'add_layer',
     'Overlay a named candidate image on the current version. Aspect ratio must match within 1%; optional normalized region {x,y,w,h} makes pixels outside it transparent. Requires edit or full permission; a protected target produces a copy.',
@@ -233,7 +243,7 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint,
   );
   tool(
     'add_note',
-    'Place a Markdown note at optional world x,y. Optional w sets its wrapping width (at least 80 px; default 220 px). Height follows the content up to eight lines. Optional font_size sets the text size (integer, 6–400 px); the default is 12 px. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With no target and a prompt containing place_here, omit x and y to place the note beside the current comment according to the user’s placement setting. Without a current comment (including terminal turns), omitted coordinates use a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
+    'Place a Markdown note at optional world x,y. Optional w sets its wrapping width (at least 80 px; default 220 px). Height follows the content up to eight lines. Optional font_size sets the text size (integer, 6–400 px); the default is 12 px. Pass item_id to point to that item. Without coordinates, place the note 16px to the right of the target’s top-right corner. With no target and a prompt containing place_here, omit x and y to place the note in the first free spot to the right of the commented item (or starting at a blank-canvas comment). Without a current comment (including terminal turns), omitted coordinates use a free spot. Optional marks use 0–1 coordinates on the original image, even when protected. Available at every permission.',
     {
       text: messageTextSchema,
       ...position,
@@ -252,7 +262,7 @@ export function editTools(tool: Tool, h: WorkHandle, commentPoint: CommentPoint,
         addNote(h, actor, {
           ...input,
           ...(!input.item_id &&
-            commentPlacement(h, commentPoint(), input, estimatedNoteSize(input.text, input.w, input.font_size))),
+            commentPlacement(h, commentTarget(), input, estimatedNoteSize(input.text, input.w, input.font_size))),
         }),
       ),
   );

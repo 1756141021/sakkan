@@ -6,7 +6,6 @@ import { run } from '../api/workspace';
 import { NumberField } from './NumberField';
 
 export const SCALE_PRESETS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400] as const;
-export const GAP_PRESETS = [0, 8, 16, 24, 32, 48, 64, 96] as const;
 
 function Field({ name, help, children }: { name: string; help?: string; children: ReactNode }) {
   return (
@@ -62,103 +61,26 @@ export function ScaleSetting({ field }: { field: 'ui_scale' | 'bubble_scale' }) 
   );
 }
 
-const directionGrid = [
-  ['top-left', '左上'],
-  ['top', '上方'],
-  ['top-right', '右上'],
-  ['left', '左側'],
-  ['center', '留言位置'],
-  ['right', '右側'],
-  ['bottom-left', '左下'],
-  ['bottom', '下方'],
-  ['bottom-right', '右下'],
-] as const;
-
 export function CanvasSettings() {
-  const placement = useDisplay((s) => s.placement),
+  const agentCursor = useDisplay((s) => s.agent_cursor),
     snap = useSnapSettings();
-  const isCustom = placement.side === 'custom';
   return (
     <>
       <ScaleSetting field="bubble_scale" />
-      <Field name="新產出的位置" help="agent 沒有指定座標時，新產出放在留言的哪個方位。">
-        <div className="placement-row">
-          <div className="placement-grid" role="group" aria-label="新產出方位">
-            {directionGrid.map(([side, title]) =>
-              side === 'center' ? (
-                <div key={side} className="placement-center" aria-hidden="true" title={title}>
-                  <i />
-                </div>
-              ) : (
-                <button
-                  key={side}
-                  type="button"
-                  className="placement-cell"
-                  title={title}
-                  aria-label={title}
-                  aria-pressed={placement.side === side}
-                  onClick={() => run(() => saveDisplay({ placement: { side } }))}
-                >
-                  <i />
-                </button>
-              ),
-            )}
-          </div>
-          <button
-            type="button"
-            className="placement-custom-btn"
-            aria-pressed={isCustom}
-            onClick={() => run(() => saveDisplay({ placement: { side: 'custom' } }))}
-          >
-            自訂
-          </button>
-        </div>
-        {isCustom ? (
-          <div className="placement-detail">
-            <div className="placement-xy">
-              <label className="placement-input-row">
-                <span>X</span>
-                <NumberField
-                  label="自訂 X 偏移"
-                  value={placement.offset.x}
-                  min={-10000}
-                  max={10000}
-                  unit="px"
-                  onCommit={(x) => run(() => saveDisplay({ placement: { offset: { x } } }))}
-                />
-              </label>
-              <label className="placement-input-row">
-                <span>Y</span>
-                <NumberField
-                  label="自訂 Y 偏移"
-                  value={placement.offset.y}
-                  min={-10000}
-                  max={10000}
-                  unit="px"
-                  onCommit={(y) => run(() => saveDisplay({ placement: { offset: { y } } }))}
-                />
-              </label>
-            </div>
-            <p className="placement-help">新產出左上角相對於留言位置的偏移。</p>
-          </div>
-        ) : (
-          <div className="placement-detail">
-            <div className="placement-input-row">
-              <span>距離</span>
-              <NumberField
-                label="新產出距離"
-                value={placement.gap}
-                min={0}
-                max={2000}
-                unit="px"
-                presets={GAP_PRESETS}
-                onCommit={(gap) => run(() => saveDisplay({ placement: { gap } }))}
-              />
-            </div>
-          </div>
-        )}
-      </Field>
-      <Field name="對齊">
+      <Field name="對齊與動畫">
+        <button
+          type="button"
+          className="settings-switch"
+          role="switch"
+          aria-label="顯示 agent 動作游標與畫筆軌跡"
+          aria-checked={agentCursor}
+          onClick={() => run(() => saveDisplay({ agent_cursor: !agentCursor }))}
+        >
+          <span>顯示 agent 動作游標與畫筆軌跡</span>
+          <span className="switch-track" aria-hidden="true">
+            <span className="switch-thumb" />
+          </span>
+        </button>
         {(
           [
             ['guides', '拖曳時對齊其他物件的邊緣與間距'],

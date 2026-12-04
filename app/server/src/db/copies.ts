@@ -9,15 +9,15 @@ import { listLayers } from './layer-records.js';
 import { protectedReason } from './protection.js';
 
 type Shape = Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rotation'>;
-export function emptyRight(h: WorkHandle, shape: Shape, source?: Shape) {
+export function emptyRight(h: WorkHandle, shape: Shape, source?: Shape, startLeft?: number) {
   const objects = h.db
     .prepare("SELECT x,y,w,h,rotation FROM items WHERE archived_at IS NULL AND kind<>'stroke'")
     .all()
     .map((row) => bounds(row as Shape));
   const box = bounds({ ...shape, x: 0, y: shape.y });
-  let left = source
-    ? bounds(source).x + bounds(source).w + 24
-    : objects.reduce((x, b) => Math.max(x, b.x + b.w + 24), 0);
+  let left =
+    startLeft ??
+    (source ? bounds(source).x + bounds(source).w + 24 : objects.reduce((x, b) => Math.max(x, b.x + b.w + 24), 0));
   for (const other of objects.sort((a, b) => a.x - b.x)) {
     if (other.x < left + box.w && left < other.x + other.w && other.y < box.y + box.h && box.y < other.y + other.h)
       left = other.x + other.w + 24;

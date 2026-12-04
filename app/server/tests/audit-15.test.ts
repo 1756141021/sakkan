@@ -297,7 +297,7 @@ test('151/148: handshake and sakkan_info agree on managed vs terminal coordinate
   const guide = (await post(initialize)).json().result.instructions;
   expect(guide).toBe(instructions);
   expect(guide).toMatch(/place_here, omit both x and y/);
-  expect(guide).toContain('according to the user’s placement setting');
+  expect(guide).toContain('first free spot to the right of the commented item');
   expect(guide).toMatch(/terminal turns[^.]+free spot/);
   expect(guide).toContain(mediaSizeHint);
   expect(guide).toMatch(/absolute local path[^.]+64 MiB/);

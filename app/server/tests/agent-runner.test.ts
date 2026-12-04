@@ -309,7 +309,7 @@ test('managed turns pass screenshots and selection paths; an item-bound position
         message_id: msg.message.id,
         position: index === 0 ? { x: 40, y: -12 } : { x: expect.closeTo(65), y: expect.closeTo(20) },
         place_here:
-          'Omit x and y from place_item or an untargeted add_note. Sakkan places the result beside this comment according to the user’s placement setting.',
+          'Omit x and y from place_item or an untargeted add_note. Sakkan places the result in the first free spot to the right of the commented item (or starting at a blank-canvas comment).',
       });
       expect(Object.keys(info).slice(0, 5)).toEqual(['work', 'thread_id', 'message_id', 'position', 'place_here']);
       expect(info.selections[0]).toMatchObject({

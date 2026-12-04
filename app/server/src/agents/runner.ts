@@ -20,8 +20,8 @@ import {
   saveNativeSession,
 } from '../db/agents.js';
 import { claimManagedMessage, finishManagedTurn, retainClaim } from '../db/feedback.js';
-import { agentReply, hasMessageAnswer } from '../db/discussion.js';
-import { setStatus } from '../db/runtime.js';
+import { agentReply, getThread, hasMessageAnswer, messageAnchor } from '../db/discussion.js';
+import { emitAgentCursor, setStatus } from '../db/runtime.js';
 import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentContext, type AgentProcess } from './adapter.js';
 import { fail } from '../works/paths.js';
@@ -29,7 +29,7 @@ import { ModelCache } from './model-cache.js';
 import { CommandCache } from './command-cache.js';
 import { ProgressTracker } from './progress.js';
 import { ModelDefaultUnavailable, ModelRollbackFailure } from './model-control.js';
-import { turnInput } from './input.js';
+import { commentPosition, turnInput } from './input.js';
 import { hasRecoveryNotice, unfinishedPrefix, unfinishedTurnPrefix } from './interrupted-notice.js';
 import { currentDebugLog, debugError, debugLog } from '../debug-log.js';
 import { debugSubject } from '../debug-subject.js';
@@ -243,7 +243,10 @@ class SessionRunner {
         progress?.finish(succeeded);
         this.permissions?.close();
         this.permissions = undefined;
-        if (claimed) this.busy(false);
+        if (claimed) {
+          emitAgentCursor(this.h, { agent_id: agentId, thread_id: thread, phase: 'hide' });
+          this.busy(false);
+        }
         debugLog('agent', `一輪結束 ${info} 結果=${succeeded ? '成功' : '失敗'}`);
       } finally {
         if (succeeded) await this.afterTurn();
@@ -254,6 +257,15 @@ class SessionRunner {
   private async runClaim(actor: Actor, session: Session, thread: string, id: string, subject: string) {
     const agentId = session.agent_id;
     this.progress = new ProgressTracker(this.h, { thread_id: thread, session_id: session.id, agent_id: agentId });
+    const startPos = commentPosition(this.h, messageAnchor(this.h, getThread(this.h, thread), id));
+    emitAgentCursor(this.h, {
+      agent_id: agentId,
+      thread_id: thread,
+      phase: 'move',
+      x: startPos.x,
+      y: startPos.y,
+      label: '思考中…',
+    });
     let modelWarning: string | undefined;
     const note = () => {
       if (!modelWarning) return;

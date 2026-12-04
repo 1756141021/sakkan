@@ -268,7 +268,7 @@ export const TileNode = memo(function TileNode({
         />
         {(t as RenderTile).stackOnlyHit ? (
           strokes?.length || draft ? (
-            <Strokes t={t} strokes={strokes} draft={draft} font={palette.font} />
+            <Strokes t={t} strokes={strokes} draft={draft} font={palette.font} sampling={sampling} />
           ) : null
         ) : cached ? (
           <RasterCard {...{ id, t, quality, scale, flipCaption }} {...palette} />

@@ -27,7 +27,7 @@ import { decode, getItem, insert, now, update } from './records.js';
 import { absoluteRefs, prepareScreenshots, saveSelections } from './selections.js';
 import { itemAnchor } from './thread-anchors.js';
 
-function getThread(h: WorkHandle, id: string) {
+export function getThread(h: WorkHandle, id: string) {
   const row = h.db.prepare('SELECT * FROM threads WHERE id=?').get(id) ?? fail(404, '找不到留言串');
   return threadSchema.parse({ ...decode(row), work_id: h.id });
 }

@@ -12,6 +12,23 @@ export const agentStatusSchema = z.strictObject({
   state: z.enum(['working', 'idle']),
   text: label.optional(),
 });
+export const agentCursorDrawingSchema = z.strictObject({
+  item_id: id,
+  stroke_ids: z.array(id).min(1).max(64),
+  note_id: id.optional(),
+});
+export const agentCursorSchema = z.strictObject({
+  agent_id: id,
+  author: label.optional(),
+  thread_id: id.optional(),
+  phase: z.enum(['move', 'act', 'hide']),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
+  item_id: id.optional(),
+  label: label.optional(),
+  drawing: agentCursorDrawingSchema.optional(),
+});
+export type AgentCursorPayload = z.infer<typeof agentCursorSchema>;
 export const seqSchema = z.int().nonnegative();
 function event<const T extends string, P extends z.ZodType>(type: T, payload: P) {
   return z.strictObject({ type: z.literal(type), seq: seqSchema, payload });
@@ -37,6 +54,7 @@ export const eventSchema = z.discriminatedUnion('type', [
   event('session.updated', sessionSchema),
   event('agent.updated', agentSchema),
   event('agent.status', agentStatusSchema),
+  event('agent.cursor', agentCursorSchema),
   event('history.updated', historyStepSchema),
   event('snapshot.reset', z.strictObject({})),
 ]);

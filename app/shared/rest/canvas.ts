@@ -47,15 +47,6 @@ function integerSetting(label: string, min: number, max: number) {
   const error = `${label}須為 ${min}～${max} 的整數`;
   return z.int({ error }).min(min, error).max(max, error);
 }
-const coordinate = integerSetting('自訂偏移', -10000, 10000);
-const offset = z.strictObject({ x: coordinate, y: coordinate });
-const placement = z.strictObject({
-  side: z.enum(['top-left', 'top', 'top-right', 'left', 'right', 'bottom-left', 'bottom', 'bottom-right', 'custom'], {
-    error: '請選擇八個方位之一或自訂位置',
-  }),
-  gap: integerSetting('距離', 0, 2000),
-  offset,
-});
 const avatarTarget = z.enum(AVATAR_TARGETS);
 const avatarFile = z.string().regex(/^[a-z0-9_-]+\.png$/i);
 const avatarPath = '/api/settings/avatars' as const;
@@ -67,7 +58,7 @@ const settingFields = z.strictObject({
   new_mark: z.enum(['click', 'seen']),
   bubble_scale: integerSetting('氣泡大小', 50, 400),
   ui_scale: integerSetting('介面縮放', 50, 400),
-  placement,
+  agent_cursor: z.boolean(),
   inputs: inputOverridesSchema.optional(),
   snap: snap.optional(),
 });
@@ -76,18 +67,13 @@ const settings = settingFields.extend({
   avatars: settingFields.shape.avatars.default({}),
   bubble_scale: settingFields.shape.bubble_scale.default(DEFAULT_DISPLAY_SETTINGS.bubble_scale),
   ui_scale: settingFields.shape.ui_scale.default(DEFAULT_DISPLAY_SETTINGS.ui_scale),
-  placement: placement.default(DEFAULT_DISPLAY_SETTINGS.placement),
+  agent_cursor: settingFields.shape.agent_cursor.default(DEFAULT_DISPLAY_SETTINGS.agent_cursor),
 });
 const hasChanges = (patch: object) => Object.values(patch).some((value) => value !== undefined);
 const settingsPatch = settingFields
   .omit({ avatars: true })
   .partial()
   .extend({
-    placement: placement
-      .partial()
-      .extend({ offset: offset.partial().refine(hasChanges).optional() })
-      .refine(hasChanges)
-      .optional(),
     snap: snap
       .partial()
       .refine((part) => part.guides !== undefined || part.grid !== undefined)
@@ -97,18 +83,13 @@ const settingsPatch = settingFields
   })
   .refine(hasChanges);
 export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<typeof settingsPatch>) {
-  const { placement, snap, inputs: inputPatch, ...fields } = patch;
+  const { snap, inputs: inputPatch, ...fields } = patch;
   const next = { ...current };
   if (fields.user_name !== undefined) next.user_name = fields.user_name;
   if (fields.new_mark !== undefined) next.new_mark = fields.new_mark;
   if (fields.bubble_scale !== undefined) next.bubble_scale = fields.bubble_scale;
   if (fields.ui_scale !== undefined) next.ui_scale = fields.ui_scale;
-  if (placement)
-    next.placement = {
-      ...current.placement,
-      ...placement,
-      offset: { ...current.placement.offset, ...placement.offset },
-    };
+  if (fields.agent_cursor !== undefined) next.agent_cursor = fields.agent_cursor;
   if (snap) next.snap = { guides: true, grid: false, ...current.snap, ...snap };
   if (inputPatch) {
     const inputs = new Map(Object.entries(current.inputs ?? {}));

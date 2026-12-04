@@ -187,6 +187,7 @@ const payloads = {
   'session.updated': f.session,
   'agent.updated': f.agent,
   'agent.status': { agent_id: f.id, state: 'working' },
+  'agent.cursor': { agent_id: f.id, phase: 'move', x: 40, y: 20, label: '放上畫布' },
   'history.updated': {
     id: f.id,
     actor: 'user',

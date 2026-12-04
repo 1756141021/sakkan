@@ -1,7 +1,9 @@
 import {
+  agentCursorSchema,
   agentStatusSchema,
   threadProgressSchema,
   bounds,
+  type AgentCursorPayload,
   type ThreadProgress,
   type RequestOf,
   type Actor,
@@ -115,4 +117,9 @@ export function setProgress(h: WorkHandle, progress: ThreadProgress) {
 }
 export function currentProgresses(h: WorkHandle): ThreadProgress[] {
   return [...(progresses.get(h)?.values() ?? [])];
+}
+export function emitAgentCursor(h: WorkHandle, payload: AgentCursorPayload) {
+  const parsed = agentCursorSchema.safeParse(payload);
+  if (!parsed.success) return;
+  h.emit({ type: 'agent.cursor', seq: latest(h), payload: parsed.data });
 }

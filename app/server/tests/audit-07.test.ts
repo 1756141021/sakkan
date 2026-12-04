@@ -55,9 +55,12 @@ test('051/063/140: queued prompts and both placement tools use the same message 
   try {
     const text = '    indented Markdown\n';
     const note = (await tool('add_note', { text })).note;
-    expect(note).toMatchObject({ x: 140 - 24 - note.w, y: 210, data_json: { text } });
+    expect(note).toMatchObject({ x: 100 + 80 + 24, y: 200, data_json: { text } });
     const media = { base64: (await png(16, 8, 'blue')).toString('base64'), mime: 'image/png' };
-    expect((await tool('place_item', { media, w: 25 })).item).toMatchObject({ x: 140 - 24 - 25, y: 210 });
+    expect((await tool('place_item', { media, w: 25 })).item).toMatchObject({
+      x: 100 + 80 + 24 + note.w + 24,
+      y: 200,
+    });
   } finally {
     await app.close();
   }

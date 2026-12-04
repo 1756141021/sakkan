@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Arrow, Circle, Ellipse, Group, Line } from 'react-konva';
 import type { StrokeData } from '@sakkan/shared';
+import { partialStrokeData, useAgentCursors } from '../agentCursorStore';
 import type { Tile } from '../geometry';
 import type { Stroke } from './drawing';
 import { InkText } from './InkText';
@@ -55,23 +56,51 @@ function Ink({
     return <Circle id={id} name={style.name} x={x} y={y} radius={data.width / 2} fill={data.color} />;
   return <Line {...style} points={points} tension={0.35} lineCap="round" lineJoin="round" />;
 }
+function AnimatedStroke({
+  id,
+  data,
+  width,
+  height,
+  font,
+  sampling,
+}: {
+  id: string;
+  data: StrokeData;
+  width: number;
+  height: number;
+  font: string;
+  sampling?: boolean;
+}) {
+  const progress = useAgentCursors((s) => (sampling ? undefined : s.revealing[id]));
+  return (
+    <Ink
+      id={id}
+      data={progress !== undefined ? partialStrokeData(data, progress) : data}
+      width={width}
+      height={height}
+      font={font}
+    />
+  );
+}
 export const Strokes = memo(function Strokes({
   t,
   strokes,
   draft,
   font,
+  sampling,
 }: {
   t: Tile;
   strokes?: Stroke[];
   draft?: StrokeData;
   font: string;
+  sampling?: boolean;
 }) {
   const size = naturalSize(t);
   return (
     <Group clipX={0} clipY={0} clipWidth={t.w} clipHeight={t.h}>
       <Group scaleX={t.w / size.width} scaleY={t.h / size.height}>
         {strokes?.map((s) => (
-          <Ink key={s.id} {...s} {...size} font={font} />
+          <AnimatedStroke key={s.id} {...s} {...size} font={font} sampling={sampling} />
         ))}
         {draft && (
           <Group listening={false}>

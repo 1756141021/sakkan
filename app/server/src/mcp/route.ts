@@ -3,9 +3,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CancelledNotificationSchema, isInitializeRequest, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { MCP_SERVER_NAME, type Agent } from '@sakkan/shared';
+import { MCP_SERVER_NAME, type Agent, type Item } from '@sakkan/shared';
 import { activeExternalAgent, connectExternal, getAgent } from '../db/agents.js';
 import { claimedThread } from '../db/discussion.js';
+import { getItem } from '../db/records.js';
 import { commentPosition } from '../agents/input.js';
 import { mcpPacketBytes } from '../agents/acp-mcp-stdio.js';
 import type { Catalog, WorkHandle } from '../works/catalog.js';
@@ -14,7 +15,7 @@ import { instructions } from './instructions.js';
 import { readTools } from './read-tools.js';
 import type { Thumbnails } from '../blobs/store.js';
 import { psdTools } from './psd-tools.js';
-import { editTools } from './edit-tools.js';
+import { editTools, type CommentTarget } from './edit-tools.js';
 import { debugError } from '../debug-log.js';
 import { debugSubject } from '../debug-subject.js';
 
@@ -100,13 +101,24 @@ export function mcpRoute(app: FastifyInstance, works: Catalog, thumbs?: Thumbnai
       [h.id, agent.id, typeof session === 'string' ? session : ''],
       typeof client === 'string' ? client : undefined,
     );
-    const tool = toolsFor(server, agent.id, subject, calls.signal);
-    readTools(tool, h, agent.id, { includeActiveWork });
-    const commentPoint = () => {
+    const commentTarget = (): CommentTarget | undefined => {
       const thread = typeof session === 'string' ? claimedThread(h, agent.id, session) : undefined;
-      return thread && commentPosition(h, thread);
+      if (!thread) return undefined;
+      const point = commentPosition(h, thread);
+      let item: Item | undefined;
+      if (thread.anchor_item_id) {
+        try {
+          const found = getItem(h.db, h.id, thread.anchor_item_id);
+          if (!found.archived_at) item = found;
+        } catch {
+          /* Archived or missing anchor item falls back to comment point. */
+        }
+      }
+      return { thread_id: thread.id, point, item };
     };
-    editTools(tool, h, commentPoint, thumbs);
+    const tool = toolsFor(server, agent.id, subject, calls.signal, { h, commentTarget });
+    readTools(tool, h, agent.id, { includeActiveWork });
+    editTools(tool, h, commentTarget, thumbs);
     psdTools(tool, h, thumbs);
     const { initialize, name: clientName } = initializeClientName(request.body);
     const transport = new StreamableHTTPServerTransport({

@@ -1,9 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { ulid } from 'ulid';
-import { z } from 'zod';
 import {
-  DEFAULT_DISPLAY_SETTINGS,
   MAX_AVATAR_BYTES,
   mergeSettings,
   rest,
@@ -13,21 +11,17 @@ import {
 } from '@sakkan/shared';
 import { directPath, diskName, fail } from './paths.js';
 const filename = 'settings.json';
-// Only the file reader accepts the old string format. REST clients always read and write objects.
 const settings = rest.patchSettings.response;
 const storedSettings = settings.extend({
   new_mark: settings.shape.new_mark.default('click'),
-  placement: z.preprocess(
-    (side) =>
-      side === 'left' || side === 'right' || side === 'below'
-        ? { ...DEFAULT_DISPLAY_SETTINGS.placement, side: side === 'below' ? 'bottom' : side }
-        : side,
-    settings.shape.placement,
-  ),
 });
 export function getSettings(dir: string): ResponseOf<'patchSettings'> {
   try {
-    return storedSettings.parse(JSON.parse(readFileSync(directPath(dir, filename), 'utf8')));
+    const raw = JSON.parse(readFileSync(directPath(dir, filename), 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && 'placement' in raw) {
+      delete (raw as Record<string, unknown>).placement;
+    }
+    return storedSettings.parse(raw);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return storedSettings.parse({});
     throw error;

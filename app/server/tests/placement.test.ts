@@ -1,15 +1,15 @@
 import { expect } from 'vitest';
+import type { CanvasEvent } from '@sakkan/shared';
 import { claimMessages } from '../src/db/feedback.js';
 import { scene } from './agent-fixture.js';
 import { png } from './discussion-fixture.js';
 import { test, type TestEnv } from './fixture.js';
 import { connect, json } from './mcp-fixture.js';
-import { mp4 } from './video-fixture.js';
 
 const point = { x: 40, y: -12 };
-async function currentComment(f: TestEnv) {
+async function blankComment(f: TestEnv) {
   const work = await scene(f);
-  const { message } = await f.success(
+  const { message, thread } = await f.success(
     'createMessage',
     { id: work.id },
     {
@@ -19,83 +19,111 @@ async function currentComment(f: TestEnv) {
     },
   );
   claimMessages(work.h, work.actor, [message.id]);
-  return connect(f, work.id, work.agent.id, work.session.id);
+  const mcp = await connect(f, work.id, work.agent.id, work.session.id);
+  return { ...mcp, work, thread };
 }
 const image = async () => ({ base64: (await png(60, 30, '#ffffff')).toString('base64'), mime: 'image/png' });
 
-// Same point and image (120×60 after resizing), 17px gap, custom offset (-31,+9).
-test.for([
-  ['top-left', -97, -89],
-  ['top', -20, -89],
-  ['top-right', 57, -89],
-  ['left', -97, -12],
-  ['right', 57, -12],
-  ['bottom-left', -97, 5],
-  ['bottom', -20, 5],
-  ['bottom-right', 57, 5],
-  ['custom', 9, -3],
-] as const)('place_item at %s uses the displayed image size', async ([side, x, y], { f }) => {
-  const { call } = await currentComment(f);
-  await f.success('patchSettings', {}, { placement: { side, gap: 17, offset: { x: -31, y: 9 } } });
-  const media = await image();
-  for (const coords of [{}, point]) {
-    expect(json(await call('place_item', { media, w: 120, ...coords })).item).toMatchObject({ x, y, w: 120, h: 60 });
-  }
-});
-
-test('both tools treat a copied comment within half a pixel as omitted and preserve other positions', async ({ f }) => {
-  const { call } = await currentComment(f);
-  await f.success('patchSettings', {}, { placement: { side: 'bottom', gap: 0 } });
-  const media = await image();
-  for (const [coords, expected] of [
-    [
-      { x: 40.5, y: -12.49 },
-      { x: -20, y: -12 },
-    ],
-    [
-      { x: 40.51, y: -12 },
-      { x: 40.51, y: -12 },
-    ],
-    [
-      { x: 40, y: -11.49 },
-      { x: 40, y: -11.49 },
-    ],
-  ]) {
-    expect(json(await call('place_item', { media, w: 120, ...coords })).item).toMatchObject(expected);
-    expect(json(await call('add_note', { text: 'note', w: 120, ...coords })).note).toMatchObject(expected);
-  }
-});
-
-test('north placement uses resized video height and rounded HTML design dimensions', async ({ f }) => {
-  const { call } = await currentComment(f);
-  await f.success('patchSettings', {}, { placement: { side: 'top', gap: 17 } });
-  const video = { base64: mp4().toString('base64'), mime: 'video/mp4' };
-  expect(json(await call('place_item', { media: video, w: 160 })).item).toMatchObject({
-    x: -40,
-    y: -119,
-    w: 160,
-    h: 90,
-  });
-  expect(json(await call('place_item', { media: { html: '<p>preview</p>' }, w: 200.5, h: 312.2 })).item).toMatchObject({
-    x: -60.5,
-    y: -341,
-    w: 201,
-    h: 312,
-  });
-});
-
-test('top placement estimates note height from line breaks, width and font size, capped at eight lines', async ({
+test('blank-canvas comments place the first item at the comment point and step rightward for subsequent items', async ({
   f,
 }) => {
-  const { call } = await currentComment(f);
-  await f.success('patchSettings', {}, { placement: { side: 'top' } });
-  const note = async (text: string, w?: number, font_size?: number) =>
-    json(await call('add_note', { text, w, font_size })).note;
-  // Vertical padding is 12px total; at 12px font, each line is 16px high.
-  expect(await note('Hello')).toMatchObject({ x: -70, y: -64 });
-  expect(await note('A\r\nB')).toMatchObject({ x: -70, y: -80 });
-  expect(await note('甲乙丙丁', 80)).toMatchObject({ x: 0, y: -80 });
-  expect(await note('甲乙丙丁', 220)).toMatchObject({ x: -70, y: -64 });
-  expect(await note('甲乙丙丁', 80, 24)).toMatchObject({ x: 0, y: -176 });
-  expect(await note('長'.repeat(200), 80, 24)).toMatchObject({ x: 0, y: -304 });
+  const { call } = await blankComment(f);
+  const media = await image();
+  expect(json(await call('place_item', { media, w: 120 })).item).toMatchObject({ x: 40, y: -12, w: 120, h: 60 });
+  expect(json(await call('place_item', { media, w: 100, ...point })).item).toMatchObject({
+    x: 40 + 120 + 24,
+    y: -12,
+    w: 100,
+    h: 50,
+  });
+  expect(json(await call('add_note', { text: 'summary' })).note).toMatchObject({
+    x: 40 + 120 + 24 + 100 + 24,
+    y: -12,
+    w: 220,
+  });
+});
+
+test('item-anchored comments skip over both the target item and existing neighbors on the right', async ({ f }) => {
+  const work = await scene(f);
+  const { call: plain } = await connect(f, work.id, work.agent.id);
+  const media = await image();
+  const orig = json(await plain('place_item', { media, x: 100, y: 50, w: 200 })).item;
+  const neighbor = json(await plain('place_item', { media, x: 324, y: 50, w: 140 })).item;
+  expect(neighbor).toMatchObject({ x: 324, y: 50, w: 140 });
+
+  // Comment bubble is pinned right inside the middle of orig (180, 80).
+  const { message } = await f.success(
+    'createMessage',
+    { id: work.id },
+    {
+      ...work.body,
+      anchor_item_id: orig.id,
+      anchor_x: 180,
+      anchor_y: 80,
+    },
+  );
+  claimMessages(work.h, work.actor, [message.id]);
+  const { call } = await connect(f, work.id, work.agent.id, work.session.id);
+  const first = json(await call('place_item', { media, w: 120 })).item;
+  const second = json(await call('place_item', { media, w: 120 })).item;
+  expect(first).toMatchObject({ x: 324 + 140 + 24, y: 50, w: 120, h: 60 });
+  expect(second).toMatchObject({ x: first.x + 120 + 24, y: 50, w: 120, h: 60 });
+});
+
+test('both tools treat a copied comment within half a pixel as omitted and preserve explicit positions', async ({
+  f,
+}) => {
+  const { call } = await blankComment(f);
+  const media = await image();
+  expect(json(await call('place_item', { media, w: 120, x: 40.5, y: -12.49 })).item).toMatchObject({
+    x: 40,
+    y: -12,
+  });
+  expect(json(await call('place_item', { media, w: 120, x: 40.51, y: -12 })).item).toMatchObject({
+    x: 40.51,
+    y: -12,
+  });
+  expect(json(await call('add_note', { text: 'note', w: 120, x: 40, y: -11.49 })).note).toMatchObject({
+    x: 40,
+    y: -11.49,
+  });
+});
+
+test('MCP tools emit transient agent.cursor events including mark drawing ids', async ({ f }) => {
+  const { call, work, thread } = await blankComment(f);
+  const captured: Extract<CanvasEvent, { type: 'agent.cursor' }>['payload'][] = [];
+  const listener = (event: CanvasEvent) => {
+    if (event.type === 'agent.cursor') captured.push(event.payload);
+  };
+  work.h.listeners.add(listener);
+  try {
+    const media = await image();
+    const placed = json(await call('place_item', { media, w: 120 })).item;
+    await call('view_image', { item_id: placed.id, region: { x: 0.2, y: 0.2, w: 0.4, h: 0.4 } });
+    const marked = json(
+      await call('add_note', {
+        item_id: placed.id,
+        text: 'check highlight',
+        marks: [{ tool: 'ellipse', points: [0.1, 0.1, 0.5, 0.5] }],
+      }),
+    );
+    await call('set_status', { state: 'idle' });
+
+    expect(captured.some((e) => e.phase === 'move' && e.thread_id === thread.id && e.label === '放上畫布')).toBe(true);
+    expect(captured.some((e) => e.phase === 'act' && e.item_id === placed.id && e.label === '放上畫布')).toBe(true);
+    expect(captured.some((e) => e.phase === 'move' && e.item_id === placed.id && e.label === '查看圖片')).toBe(true);
+    expect(
+      captured.some(
+        (e) =>
+          e.phase === 'act' &&
+          e.label === '畫標記' &&
+          e.drawing?.item_id === placed.id &&
+          e.drawing?.stroke_ids[0] === marked.strokes[0].id &&
+          e.drawing?.note_id === marked.note.id,
+      ),
+    ).toBe(true);
+    expect(captured.at(-1)).toMatchObject({ agent_id: work.agent.id, phase: 'hide' });
+  } finally {
+    work.h.listeners.delete(listener);
+  }
 });

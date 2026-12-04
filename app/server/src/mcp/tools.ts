@@ -4,6 +4,9 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { currentDebugLog, debugLog } from '../debug-log.js';
 import { z } from 'zod';
 import { itemSchema, labelSchema, SAKKAN_AUTHOR, type Actor } from '@sakkan/shared';
+import type { WorkHandle } from '../works/catalog.js';
+import { emitAfterTool, emitBeforeTool } from './cursor.js';
+import type { CommentTarget } from './edit-tools.js';
 
 export const id = itemSchema.shape.id;
 export const label = labelSchema;
@@ -54,6 +57,7 @@ export function toolsFor(
   agentId: string,
   subject: string,
   requestSignal?: (id: RequestId) => AbortSignal,
+  cursor?: { h: WorkHandle; commentTarget: () => CommentTarget | undefined },
 ) {
   function tool<S extends z.ZodRawShape>(
     name: string,
@@ -66,13 +70,16 @@ export function toolsFor(
     ) => CallToolResult | Promise<CallToolResult>,
   ) {
     const schema = z.strictObject({ ...shape, author });
-    server.registerTool<never, z.ZodType>(name, { description, inputSchema: schema }, (args, extra) => {
+    server.registerTool<never, z.ZodType>(name, { description, inputSchema: schema }, async (args, extra) => {
       // The SDK validated args against the strict merged schema above.
       const { author: by, ...input } = args as { author?: string } & Record<string, unknown>;
       const actor: Actor = by ? `subagent:${agentId}:${by}` : `agent:${agentId}`;
       const signal = requestSignal ? AbortSignal.any([extra.signal, requestSignal(extra.requestId)]) : extra.signal;
       signal.throwIfAborted();
-      return run(input as z.output<z.ZodObject<S>>, actor, signal);
+      if (cursor) emitBeforeTool(cursor.h, agentId, actor, name, input, cursor.commentTarget);
+      const out = await run(input as z.output<z.ZodObject<S>>, actor, signal);
+      if (cursor) emitAfterTool(cursor.h, agentId, actor, name, input, out, cursor.commentTarget);
+      return out;
     });
   }
   return Object.assign(tool, {

@@ -31,7 +31,7 @@ Sakkan is an open visual canvas that does not lock you to a single model or buil
 
 Comments & placement
 - Comments arrive with thread_id, message_id, position, and any selections (marked screenshots, item_id, 0–1 rect, original paths, and media context like time_sec, frame, page_rect, or viewbox_rect).
-- When a managed turn includes place_here, omit both x and y on place_item or an untargeted add_note so Sakkan places it beside the comment according to the user’s placement setting (add_note with item_id anchors beside that item). Without a current comment (including terminal turns), omitted coordinates use a free spot.
+- When a managed turn includes place_here, omit both x and y on place_item or an untargeted add_note so Sakkan places it in the first free spot to the right of the commented item (or starting at a blank-canvas comment; add_note with item_id anchors beside that item). Without a current comment (including terminal turns), omitted coordinates use a free spot.
 
 Canvas toolkit
 - Inspect: list_canvas (board overview), get_item (metadata/versions/layers), view_image (preview + local original path; supports version, 0–1 region crop, annotations=true for user marks, or PSD comp_id/layer_id).

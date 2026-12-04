@@ -22,9 +22,13 @@ test('place_item and add_note use the comment position of the turn the session i
   const { message, claim } = await comment(f, work);
   claim();
   const { call } = await connect(f, work.id, work.agent.id, work.session.id);
-  expect(await place(call)).toMatchObject({ x: 40 - 24 - 80, y: -12, w: 80 });
-  expect(await place(call, { w: 200 })).toMatchObject({ x: 40 - 24 - 200, y: -12, w: 200 });
-  expect(json(await call('add_note', { text: 'hello' })).note).toMatchObject({ x: 40 - 24 - 220, y: -12, w: 220 });
+  expect(await place(call)).toMatchObject({ x: 40, y: -12, w: 80 });
+  expect(await place(call, { w: 200 })).toMatchObject({ x: 40 + 80 + 24, y: -12, w: 200 });
+  expect(json(await call('add_note', { text: 'hello' })).note).toMatchObject({
+    x: 40 + 80 + 24 + 200 + 24,
+    y: -12,
+    w: 220,
+  });
   resolveMessages(work.h, work.actor, [message.id]);
   expect((await place(call)).y).toBe(0);
 });
@@ -41,8 +45,12 @@ test('an anchor bound to an item follows the current item position', async ({ f 
   claim();
   const { call } = await connect(f, work.id, work.agent.id, work.session.id);
   await call('update_item', { item_id: target.id, x: 500, y: 300 });
-  expect(await place(call, { w: 50 })).toMatchObject({ x: 620 - 24 - 50, y: 300 });
-  expect(json(await call('add_note', { text: 'moved' })).note).toMatchObject({ x: 620 - 24 - 220, y: 300 });
+  expect(await place(call, { w: 50 })).toMatchObject({ x: 500 + 80 + 24, y: 300, w: 50 });
+  expect(json(await call('add_note', { text: 'moved' })).note).toMatchObject({
+    x: 500 + 80 + 24 + 50 + 24,
+    y: 300,
+    w: 220,
+  });
 });
 
 test('place_item and add_note keep their old placement without a usable session or without both coordinates', async ({
@@ -90,5 +98,5 @@ test('a claimed message left by a failed turn does not hide the current turn; th
   expect(current.thread.id).toBe(old.thread.id);
   current.claim();
   const { call } = await connect(f, work.id, work.agent.id, work.session.id);
-  expect(await place(call, { w: 100 })).toMatchObject({ x: 300 - 24 - 100, y: 50 });
+  expect(await place(call, { w: 100 })).toMatchObject({ x: 300, y: 50, w: 100 });
 });

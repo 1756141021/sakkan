@@ -83,7 +83,9 @@ export function TileContent({
             img={captureLayers?.get(l.id)}
           />
         ))}
-      {strokes?.length || draft ? <Strokes t={t} strokes={strokes} draft={draft} font={font} /> : null}
+      {strokes?.length || draft ? (
+        <Strokes t={t} strokes={strokes} draft={draft} font={font} sampling={sampling} />
+      ) : null}
       {sampling ? null : noteAgent ? (
         <AgentNote t={t} agent={noteAgent} {...notePicture} />
       ) : (

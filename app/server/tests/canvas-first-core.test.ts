@@ -174,7 +174,7 @@ test('managed slash commands keep / first, preserve selected screenshots, and le
     message_id: normal.message.id,
     position: { x: body.anchor_x, y: body.anchor_y },
     place_here:
-      'Omit x and y from place_item or an untargeted add_note. Sakkan places the result beside this comment according to the user’s placement setting.',
+      'Omit x and y from place_item or an untargeted add_note. Sakkan places the result in the first free spot to the right of the commented item (or starting at a blank-canvas comment).',
     selections: [],
   };
   expect(await turnInput(h, normal.thread.id, normal.message.id)).toEqual({

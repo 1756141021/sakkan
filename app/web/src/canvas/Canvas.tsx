@@ -45,6 +45,7 @@ import { ThreadList } from '../comments/ThreadList';
 import { useThreadList } from '../comments/useThreadList';
 import { Bubbles } from '../comments/Bubbles';
 import { PermissionAlert } from '../comments/PermissionAlert';
+import { AgentCursors } from './AgentCursors';
 import type { Size } from '../comments/model';
 import '../comments/comments.css';
 import '../comments/permissions.css';
@@ -108,6 +109,7 @@ function Overlays({
     <>
       <TextInput pen={pen} t={t} view={view} />
       <Bubbles scene={scene} view={view} size={size} tiles={tiles} />
+      <AgentCursors scene={scene} view={view} tiles={tiles} />
       <Composer scene={scene} drawing={drawing} t={t} view={view} size={size} />
       <PermissionAlert scene={scene} view={view} size={size} />
     </>

@@ -35,10 +35,10 @@ test('new and legacy settings default to User; name changes trim, validate and p
   const profile = { user_name: 'User', avatars: {} };
   expect((await f.call('getSettings')).json()).toMatchObject(profile);
   writeFileSync(settingsFile(f), JSON.stringify({ new_mark: 'seen', placement: 'below' }));
-  expect(await f.success('getSettings')).toMatchObject({ ...profile, new_mark: 'seen', placement: { side: 'bottom' } });
+  expect(await f.success('getSettings')).toMatchObject({ ...profile, new_mark: 'seen' });
   const name = '安'.repeat(30);
   const settings = await f.success('patchSettings', {}, { user_name: `  ${name}  ` });
-  expect(settings).toMatchObject({ user_name: name, avatars: {}, new_mark: 'seen', placement: { side: 'bottom' } });
+  expect(settings).toMatchObject({ user_name: name, avatars: {}, new_mark: 'seen' });
   for (const [body, reason] of [
     [{ user_name: ' \n ' }, '名稱不能空白'],
     [{ user_name: name + '安' }, '名稱最多 30 個字'],

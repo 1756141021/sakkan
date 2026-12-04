@@ -17,7 +17,7 @@ export function commentPosition(h: WorkHandle, thread: Thread) {
 }
 
 const placeHere =
-  'Omit x and y from place_item or an untargeted add_note. Sakkan places the result beside this comment according to the user’s placement setting.';
+  'Omit x and y from place_item or an untargeted add_note. Sakkan places the result in the first free spot to the right of the commented item (or starting at a blank-canvas comment).';
 
 export async function turnInput(
   h: WorkHandle,

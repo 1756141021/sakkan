@@ -14,7 +14,7 @@ export const IMAGE_BACKGROUND = {
 export const DEFAULT_DISPLAY_SETTINGS = {
   ui_scale: 100,
   bubble_scale: 100,
-  placement: { side: 'left', gap: 24, offset: { x: 24, y: 0 } },
+  agent_cursor: true,
 } as const;
 export const PERMISSIONS = ['view', 'edit', 'full'] as const;
 export const AGENT_INFO = {
