@@ -112,6 +112,17 @@ test('MCP tools emit transient agent.cursor events including mark drawing ids', 
     expect(captured.some((e) => e.phase === 'move' && e.thread_id === thread.id && e.label === '放上畫布')).toBe(true);
     expect(captured.some((e) => e.phase === 'act' && e.item_id === placed.id && e.label === '放上畫布')).toBe(true);
     expect(captured.some((e) => e.phase === 'move' && e.item_id === placed.id && e.label === '查看圖片')).toBe(true);
+    // Before add_note with ellipse [0.1, 0.1, 0.5, 0.5], cursor moves directly to ellipse top (u=0.3, v=0.1)
+    expect(
+      captured.some(
+        (e) =>
+          e.phase === 'move' &&
+          e.item_id === placed.id &&
+          e.label === '畫標記' &&
+          Math.abs((e.x ?? 0) - (placed.x + placed.w * 0.3)) < 1e-6 &&
+          Math.abs((e.y ?? 0) - (placed.y + placed.h * 0.1)) < 1e-6,
+      ),
+    ).toBe(true);
     expect(
       captured.some(
         (e) =>
@@ -123,6 +134,29 @@ test('MCP tools emit transient agent.cursor events including mark drawing ids', 
       ),
     ).toBe(true);
     expect(captured.at(-1)).toMatchObject({ agent_id: work.agent.id, phase: 'hide' });
+  } finally {
+    work.h.listeners.delete(listener);
+  }
+});
+
+test('external sessionless MCP calls emit cursor updates for get_feedback and set_status', async ({ f }) => {
+  const work = await scene(f);
+  const { thread } = await f.success('createMessage', { id: work.id }, { ...work.body, anchor_x: 75, anchor_y: 95 });
+  const { call } = await connect(f, work.id, work.agent.id);
+  const captured: Extract<CanvasEvent, { type: 'agent.cursor' }>['payload'][] = [];
+  const listener = (event: CanvasEvent) => {
+    if (event.type === 'agent.cursor') captured.push(event.payload);
+  };
+  work.h.listeners.add(listener);
+  try {
+    await call('get_feedback', { claim: true });
+    await call('set_status', { state: 'working', text: '檢查透視' });
+    await call('set_status', { state: 'idle' });
+    expect(captured).toEqual([
+      { agent_id: work.agent.id, thread_id: thread.id, phase: 'move', x: 75, y: 95, label: '讀取留言' },
+      { agent_id: work.agent.id, phase: 'move', label: '檢查透視' },
+      { agent_id: work.agent.id, phase: 'hide' },
+    ]);
   } finally {
     work.h.listeners.delete(listener);
   }

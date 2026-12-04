@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, type CallToolResult, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { currentDebugLog, debugLog } from '../debug-log.js';
+import { currentDebugLog, debugError, debugLog } from '../debug-log.js';
 import { z } from 'zod';
 import { itemSchema, labelSchema, SAKKAN_AUTHOR, type Actor } from '@sakkan/shared';
 import type { WorkHandle } from '../works/catalog.js';
@@ -76,9 +76,21 @@ export function toolsFor(
       const actor: Actor = by ? `subagent:${agentId}:${by}` : `agent:${agentId}`;
       const signal = requestSignal ? AbortSignal.any([extra.signal, requestSignal(extra.requestId)]) : extra.signal;
       signal.throwIfAborted();
-      if (cursor) emitBeforeTool(cursor.h, agentId, actor, name, input, cursor.commentTarget);
+      if (cursor) {
+        try {
+          emitBeforeTool(cursor.h, agentId, actor, name, input, cursor.commentTarget);
+        } catch (error) {
+          debugError(error, `MCP cursor before ${subject} ${name}`);
+        }
+      }
       const out = await run(input as z.output<z.ZodObject<S>>, actor, signal);
-      if (cursor) emitAfterTool(cursor.h, agentId, actor, name, input, out, cursor.commentTarget);
+      if (cursor) {
+        try {
+          emitAfterTool(cursor.h, agentId, actor, name, input, out, cursor.commentTarget);
+        } catch (error) {
+          debugError(error, `MCP cursor after ${subject} ${name}`);
+        }
+      }
       return out;
     });
   }

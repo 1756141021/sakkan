@@ -10,8 +10,12 @@ import type { AgentInput } from './adapter.js';
 export function commentPosition(h: WorkHandle, thread: Thread) {
   const { anchor_item_id, anchor_u, anchor_v, anchor_x, anchor_y } = thread;
   if (anchor_item_id && anchor_u !== null && anchor_v !== null) {
-    const item = getItem(h.db, h.id, anchor_item_id);
-    if (!item.archived_at) return itemToWorld(item, { u: anchor_u, v: anchor_v });
+    try {
+      const item = getItem(h.db, h.id, anchor_item_id);
+      if (!item.archived_at) return itemToWorld(item, { u: anchor_u, v: anchor_v });
+    } catch {
+      /* Missing anchor item falls back to stored world coordinates. */
+    }
   }
   return { x: anchor_x, y: anchor_y };
 }

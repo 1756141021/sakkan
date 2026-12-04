@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Arrow, Circle, Ellipse, Group, Line } from 'react-konva';
 import type { StrokeData } from '@sakkan/shared';
+import { useDisplay } from '../../api/agentView';
 import { partialStrokeData, useAgentCursors } from '../agentCursorStore';
 import type { Tile } from '../geometry';
 import type { Stroke } from './drawing';
@@ -71,7 +72,8 @@ function AnimatedStroke({
   font: string;
   sampling?: boolean;
 }) {
-  const progress = useAgentCursors((s) => (sampling ? undefined : s.revealing[id]));
+  const enabled = useDisplay((s) => s.agent_cursor);
+  const progress = useAgentCursors((s) => (!enabled || sampling ? undefined : s.revealing[id]));
   return (
     <Ink
       id={id}

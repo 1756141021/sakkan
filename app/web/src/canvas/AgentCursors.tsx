@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react';
-import { itemToWorld, strokeDataSchema, type Agent } from '@sakkan/shared';
+import { useEffect, useRef, useState } from 'react';
+import { itemToWorld, type Agent } from '@sakkan/shared';
 import { avatarUrl, useDisplay, useProfile } from '../api/agentView';
 import { screen } from '../comments/model';
 import {
   CURSOR_HIDE_MS,
   CURSOR_IDLE_MS,
+  clearAgentCursors,
   interpolatedCursorPosition,
   prefersReducedMotion,
-  strokeTipAt,
+  resolveCursorWorld,
+  threadWorldAnchor,
   useAgentCursors,
-  type CursorEntry,
 } from './agentCursorStore';
 import { defaultCursorPalette, ensureAvatarPalette, useAvatarPalettes } from './agentCursorColors';
-import type { Point, Scene, Tile, View } from './geometry';
+import type { Scene, Tile, View } from './geometry';
 import './agent-cursors.css';
 
 // Genuine upstream ful1e5/Bibata_Cursor (svg/groups/modern/left_ptr.svg) 256px G2-continuous path
@@ -27,50 +28,44 @@ function BibataPointer() {
   );
 }
 
-function resolveCursorWorld(entry: CursorEntry, now: number, scene: Scene, tiles?: Map<string, Tile>): Point {
-  const d = entry.drawing;
-  if (d) {
-    const elapsed = now - d.startedAt;
-    const total = d.stroke_ids.length * d.durationPerStroke;
-    const item = tiles?.get(d.item_id) ?? scene.items.find((row) => row.id === d.item_id);
-    if (elapsed < total && item) {
-      const idx = Math.min(d.stroke_ids.length - 1, Math.floor(elapsed / d.durationPerStroke));
-      const strokeId = d.stroke_ids[idx]!;
-      const localProgress = (elapsed - idx * d.durationPerStroke) / d.durationPerStroke;
-      const strokeItem = scene.items.find((row) => row.id === strokeId && row.kind === 'stroke');
-      const parsed = strokeItem ? strokeDataSchema.safeParse(strokeItem.data_json) : undefined;
-      if (parsed?.success) {
-        const tip = strokeTipAt(parsed.data, localProgress);
-        return itemToWorld(item, tip);
-      }
-    }
-    if (d.note_id) {
-      const note = tiles?.get(d.note_id) ?? scene.items.find((row) => row.id === d.note_id);
-      if (note) return itemToWorld(note, { u: 0.35, v: 0.5 });
-    }
-  }
-  return interpolatedCursorPosition(entry, now);
-}
-
 export function AgentCursors({ scene, view, tiles }: { scene: Scene; view: View; tiles?: Map<string, Tile> }) {
   const enabled = useDisplay((s) => s.agent_cursor);
   const cursors = useAgentCursors((s) => s.cursors);
   const avatars = useProfile((s) => s.avatars);
   const sampled = useAvatarPalettes((s) => s.palettes);
   const [now, setNow] = useState(() => performance.now());
+  const latest = useRef({ scene, tiles });
+  latest.current = { scene, tiles };
 
-  const keys = Object.keys(cursors);
+  const entries = Object.values(cursors);
+  const hasCursors = entries.length > 0;
+
+  useEffect(() => () => clearAgentCursors(), []);
 
   useEffect(() => {
-    if (!enabled || !keys.length) return;
+    if (!enabled) {
+      clearAgentCursors();
+      return;
+    }
+    for (const entry of Object.values(useAgentCursors.getState().cursors)) {
+      const agent = latest.current.scene.agents.find((a) => a.id === entry.agent_id);
+      const url = agent ? avatarUrl(avatars[agent.kind]) : '';
+      if (url) ensureAvatarPalette(url);
+    }
+  }, [enabled, avatars, cursors]);
+
+  useEffect(() => {
+    if (!enabled || !hasCursors || prefersReducedMotion()) return;
     let raf = 0;
     const tick = (time: number) => {
       setNow(time);
+      const { scene: curScene, tiles: curTiles } = latest.current;
       const state = useAgentCursors.getState();
       let cursorsChanged = false;
       let revealingChanged = false;
       const nextCursors = { ...state.cursors };
       const nextRevealing = { ...state.revealing };
+      const activeStrokes = new Set<string>();
 
       for (const [key, entry] of Object.entries(nextCursors)) {
         if (entry.hidingAt !== undefined) {
@@ -91,20 +86,37 @@ export function AgentCursors({ scene, view, tiles }: { scene: Scene; view: View;
                 revealingChanged = true;
               }
             }
+            const strokeEnd = resolveCursorWorld(entry, time, curScene, curTiles);
             const finishedNote = entry.drawing.note_id
-              ? scene.items.find((row) => row.id === entry.drawing!.note_id)
+              ? (curTiles?.get(entry.drawing.note_id) ??
+                curScene.items.find((row) => row.id === entry.drawing!.note_id))
               : undefined;
-            const dest = finishedNote ? itemToWorld(finishedNote, { u: 0.35, v: 0.5 }) : entry.to;
-            nextCursors[key] = {
-              ...entry,
-              from: resolveCursorWorld(entry, time, scene, tiles),
-              to: dest,
-              moveStartedAt: time,
-              moveDuration: 220,
-              label: entry.drawing.note_id ? '新增備註' : entry.label,
-              drawing: undefined,
-              updatedAt: time,
-            };
+            const noteDest = finishedNote ? itemToWorld(finishedNote, { u: 0.35, v: 0.5 }) : entry.to;
+            if (entry.pendingHide) {
+              const home = threadWorldAnchor(curScene, entry.thread_id, curTiles) ?? noteDest;
+              nextCursors[key] = {
+                ...entry,
+                from: strokeEnd,
+                to: home,
+                moveStartedAt: time,
+                moveDuration: CURSOR_HIDE_MS,
+                hidingAt: time,
+                pendingHide: undefined,
+                drawing: undefined,
+                updatedAt: time,
+              };
+            } else {
+              nextCursors[key] = {
+                ...entry,
+                from: strokeEnd,
+                to: noteDest,
+                moveStartedAt: time,
+                moveDuration: 220,
+                label: entry.drawing.note_id ? '新增備註' : entry.label,
+                drawing: undefined,
+                updatedAt: time,
+              };
+            }
             cursorsChanged = true;
           } else {
             entry.drawing.stroke_ids.forEach((sid, idx) => {
@@ -114,9 +126,12 @@ export function AgentCursors({ scene, view, tiles }: { scene: Scene; view: View;
                   delete nextRevealing[sid];
                   revealingChanged = true;
                 }
-              } else if (Math.abs((nextRevealing[sid] ?? -1) - p) > 0.015) {
-                nextRevealing[sid] = p;
-                revealingChanged = true;
+              } else {
+                activeStrokes.add(sid);
+                if (Math.abs((nextRevealing[sid] ?? -1) - p) > 0.015) {
+                  nextRevealing[sid] = p;
+                  revealingChanged = true;
+                }
               }
             });
           }
@@ -132,6 +147,13 @@ export function AgentCursors({ scene, view, tiles }: { scene: Scene; view: View;
         }
       }
 
+      for (const sid of Object.keys(nextRevealing)) {
+        if (!activeStrokes.has(sid)) {
+          delete nextRevealing[sid];
+          revealingChanged = true;
+        }
+      }
+
       if (cursorsChanged || revealingChanged) {
         useAgentCursors.setState({
           ...(cursorsChanged && { cursors: nextCursors }),
@@ -144,17 +166,16 @@ export function AgentCursors({ scene, view, tiles }: { scene: Scene; view: View;
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [enabled, keys.length, scene, tiles]);
+  }, [enabled, hasCursors]);
 
-  if (!enabled || !keys.length || prefersReducedMotion()) return null;
+  if (!enabled || !hasCursors || prefersReducedMotion()) return null;
 
   return (
     <>
-      {Object.values(cursors).map((entry) => {
+      {entries.map((entry) => {
         const agent: Agent | undefined = scene.agents.find((a) => a.id === entry.agent_id);
         if (!agent) return null;
         const customUrl = avatarUrl(avatars[agent.kind]);
-        if (customUrl) ensureAvatarPalette(customUrl);
         const palette = (customUrl && sampled[customUrl]) || defaultCursorPalette(agent);
 
         const worldPt = resolveCursorWorld(entry, now, scene, tiles);

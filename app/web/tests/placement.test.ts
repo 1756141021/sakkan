@@ -6,6 +6,7 @@ import {
   applyAgentCursor,
   clearAgentCursors,
   partialStrokeData,
+  resolveCursorWorld,
   strokeTipAt,
   useAgentCursors,
 } from '../src/canvas/agentCursorStore';
@@ -75,7 +76,61 @@ it('tracks live agent cursor updates and progressive mark stroke reveal', () => 
       u: 0.5,
       v: 0.25,
     });
+
+    // Immediate phase='hide' during active stroke reveal defers hiding (pendingHide) instead of stranding partial strokes
+    applyAgentCursor('w1', { agent_id: 'a1', phase: 'hide' }, null);
+    expect(useAgentCursors.getState().cursors['a1:']).toMatchObject({
+      pendingHide: true,
+      drawing: { item_id: 'i1', stroke_ids: ['s1'], note_id: 'n1' },
+    });
+    expect(useAgentCursors.getState().revealing.s1).toBeGreaterThan(0);
+
+    // An interrupting move/act cleans up previous revealing entries so strokes never stay half-drawn
+    applyAgentCursor('w1', { agent_id: 'a1', phase: 'move', x: 300, y: 200, label: '回覆留言' }, null);
+    expect(useAgentCursors.getState().revealing).toEqual({});
+    expect(useAgentCursors.getState().cursors['a1:']?.drawing).toBeUndefined();
   } finally {
     clearAgentCursors(null);
   }
+});
+
+it('resolves the final stroke endpoint at the end of drawing before gliding to the note', () => {
+  const entry = {
+    key: 'a1:',
+    agent_id: 'a1',
+    from: { x: 0, y: 0 },
+    to: { x: 400, y: 100 },
+    moveStartedAt: 0,
+    moveDuration: 200,
+    label: '畫標記',
+    updatedAt: 0,
+    drawing: {
+      item_id: 'img1',
+      stroke_ids: ['s1'],
+      note_id: 'note1',
+      startedAt: 100,
+      durationPerStroke: 380,
+    },
+  };
+  const mockScene = {
+    items: [
+      { id: 'img1', kind: 'image', x: 10, y: 20, w: 200, h: 100, rotation: 0 },
+      {
+        id: 's1',
+        kind: 'stroke',
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        rotation: 0,
+        data_json: { tool: 'arrow', color: '#ff0000', width: 2, points: [0.1, 0.2, 0.8, 0.6] },
+      },
+      { id: 'note1', kind: 'note', x: 240, y: 20, w: 220, h: 80, rotation: 0 },
+    ],
+  } as unknown as Parameters<typeof resolveCursorWorld>[2];
+
+  expect(resolveCursorWorld(entry, 100 + 380, mockScene)).toEqual({
+    x: 10 + 200 * 0.8,
+    y: 20 + 100 * 0.6,
+  });
 });

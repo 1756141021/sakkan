@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { itemToWorld, type AgentCursorPayload, type StrokeData } from '@sakkan/shared';
+import { itemToWorld, strokeDataSchema, type AgentCursorPayload, type StrokeData } from '@sakkan/shared';
 import { useDisplay } from '../api/agentView';
-import { easeOut, type Point, type Scene } from './geometry';
+import { easeOut, type Point, type Scene, type Tile } from './geometry';
 
 export type CursorEntry = {
   key: string;
@@ -14,9 +14,9 @@ export type CursorEntry = {
   moveDuration: number;
   label: string;
   item_id?: string;
-  clickAt: number;
   updatedAt: number;
   hidingAt?: number;
+  pendingHide?: boolean;
   drawing?: {
     item_id: string;
     stroke_ids: string[];
@@ -46,12 +46,16 @@ export function prefersReducedMotion() {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function threadWorldAnchor(scene: Scene | null, threadId?: string): Point | undefined {
+export function threadWorldAnchor(
+  scene: Scene | null,
+  threadId?: string,
+  tiles?: Map<string, Tile>,
+): Point | undefined {
   if (!scene || !threadId) return undefined;
   const t = scene.threads.find((row) => row.id === threadId);
   if (!t) return undefined;
   if (t.anchor_item_id && t.anchor_u != null && t.anchor_v != null) {
-    const tile = scene.items.find((item) => item.id === t.anchor_item_id);
+    const tile = tiles?.get(t.anchor_item_id) ?? scene.items.find((item) => item.id === t.anchor_item_id);
     if (tile) return itemToWorld(tile, { u: t.anchor_u, v: t.anchor_v });
   }
   return { x: t.anchor_x, y: t.anchor_y };
@@ -67,7 +71,33 @@ export function interpolatedCursorPosition(entry: CursorEntry, now: number): Poi
   };
 }
 
-export function clearAgentCursors(workId: string | null = null) {
+export function resolveCursorWorld(
+  entry: CursorEntry,
+  now: number,
+  scene: Scene | null,
+  tiles?: Map<string, Tile>,
+): Point {
+  const d = entry.drawing;
+  if (d && d.stroke_ids.length > 0 && scene) {
+    const elapsed = Math.max(0, now - d.startedAt);
+    const item = tiles?.get(d.item_id) ?? scene.items.find((row) => row.id === d.item_id);
+    if (item) {
+      const idx = Math.min(d.stroke_ids.length - 1, Math.floor(elapsed / d.durationPerStroke));
+      const strokeId = d.stroke_ids[idx]!;
+      const localProgress = Math.max(0, Math.min(1, (elapsed - idx * d.durationPerStroke) / d.durationPerStroke));
+      const strokeItem = scene.items.find((row) => row.id === strokeId && row.kind === 'stroke');
+      const parsed = strokeItem ? strokeDataSchema.safeParse(strokeItem.data_json) : undefined;
+      if (parsed?.success) {
+        return itemToWorld(item, strokeTipAt(parsed.data, localProgress));
+      }
+    }
+  }
+  return interpolatedCursorPosition(entry, now);
+}
+
+export function clearAgentCursors(workId: string | null = useAgentCursors.getState().workId) {
+  const cur = useAgentCursors.getState();
+  if (cur.workId === workId && !Object.keys(cur.cursors).length && !Object.keys(cur.revealing).length) return;
   useAgentCursors.setState({ workId, cursors: {}, revealing: {} });
 }
 
@@ -82,7 +112,21 @@ export function applyAgentCursor(workId: string, payload: AgentCursorPayload, sc
 
   if (payload.phase === 'hide') {
     if (!prev) return;
-    const current = interpolatedCursorPosition(prev, now);
+    if (prev.drawing) {
+      const total = prev.drawing.stroke_ids.length * prev.drawing.durationPerStroke;
+      if (now - prev.drawing.startedAt < total) {
+        cursors[key] = {
+          ...prev,
+          ...(payload.thread_id && { thread_id: payload.thread_id }),
+          pendingHide: true,
+          updatedAt: now,
+        };
+        useAgentCursors.setState({ workId, cursors, revealing });
+        return;
+      }
+      for (const sid of prev.drawing.stroke_ids) delete revealing[sid];
+    }
+    const current = resolveCursorWorld(prev, now, scene);
     const home = threadWorldAnchor(scene, payload.thread_id ?? prev.thread_id) ?? current;
     cursors[key] = {
       ...prev,
@@ -91,6 +135,7 @@ export function applyAgentCursor(workId: string, payload: AgentCursorPayload, sc
       moveStartedAt: now,
       moveDuration: CURSOR_HIDE_MS,
       hidingAt: now,
+      pendingHide: undefined,
       drawing: undefined,
       updatedAt: now,
     };
@@ -98,12 +143,16 @@ export function applyAgentCursor(workId: string, payload: AgentCursorPayload, sc
     return;
   }
 
+  if (prev?.drawing) {
+    for (const sid of prev.drawing.stroke_ids) delete revealing[sid];
+  }
+
   const anchor = threadWorldAnchor(scene, payload.thread_id ?? prev?.thread_id);
   const target: Point | undefined =
     payload.x !== undefined && payload.y !== undefined ? { x: payload.x, y: payload.y } : (prev?.to ?? anchor);
   if (!target) return;
 
-  const from = prev ? interpolatedCursorPosition(prev, now) : (anchor ?? target);
+  const from = prev ? resolveCursorWorld(prev, now, scene) : (anchor ?? target);
   const dist = Math.hypot(target.x - from.x, target.y - from.y);
   const moveDuration = prev ? Math.min(460, Math.max(160, dist * 0.75)) : 260;
 
@@ -130,7 +179,6 @@ export function applyAgentCursor(workId: string, payload: AgentCursorPayload, sc
     moveDuration,
     label: payload.label ?? prev?.label ?? '處理中',
     ...(payload.item_id && { item_id: payload.item_id }),
-    clickAt: payload.phase === 'act' ? now : (prev?.clickAt ?? -1000),
     updatedAt: now,
     drawing,
   };

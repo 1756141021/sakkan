@@ -48,7 +48,7 @@ function liveItemOrUndefined(h: WorkHandle, id: unknown): Item | undefined {
 }
 
 function targetItemFromInput(h: WorkHandle, input: Record<string, unknown>): Item | undefined {
-  const direct = input.item_id ?? input.left_item_id ?? input.group_id;
+  const direct = input.anchor_item_id ?? input.item_id ?? input.left_item_id ?? input.group_id;
   const found = liveItemOrUndefined(h, direct);
   if (found) return found;
   if (Array.isArray(input.item_ids) && input.item_ids.length) return liveItemOrUndefined(h, input.item_ids[0]);
@@ -59,7 +59,22 @@ function targetItemFromInput(h: WorkHandle, input: Record<string, unknown>): Ite
   return undefined;
 }
 
-function pointOnItem(item: Item, region?: unknown) {
+function firstMarkStart(marks: unknown): { u: number; v: number } | undefined {
+  if (!Array.isArray(marks) || !marks.length) return undefined;
+  const m = marks[0] as { tool?: unknown; points?: unknown } | undefined;
+  if (!m || !Array.isArray(m.points) || typeof m.points[0] !== 'number' || typeof m.points[1] !== 'number') {
+    return undefined;
+  }
+  const [x0, y0, x1, y1] = m.points as number[];
+  if (m.tool === 'ellipse' && typeof x1 === 'number' && typeof y1 === 'number') {
+    return { u: (x0 + x1) / 2, v: (y0 + y1) / 2 - Math.abs(y1 - y0) / 2 };
+  }
+  return { u: x0, v: y0 };
+}
+
+function pointOnItem(item: Item, region?: unknown, marks?: unknown) {
+  const markPt = firstMarkStart(marks);
+  if (markPt) return itemToWorld(item, markPt);
   if (region && typeof region === 'object') {
     const r = region as { x?: unknown; y?: unknown; w?: unknown; h?: unknown };
     if (typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') {
@@ -73,14 +88,17 @@ function predictedPlacementCenter(
   h: WorkHandle,
   target: CommentTarget | undefined,
   input: Record<string, unknown>,
-): { x: number; y: number } | undefined {
+): { x: number; y: number } {
   const w = typeof input.w === 'number' && input.w > 0 ? input.w : 220;
   const hSize = typeof input.h === 'number' && input.h > 0 ? input.h : 140;
   if (typeof input.x === 'number' && typeof input.y === 'number') {
     const copied = target && Math.abs(input.x - target.point.x) <= 0.5 && Math.abs(input.y - target.point.y) <= 0.5;
     if (!copied) return { x: input.x + w * 0.48, y: input.y + hSize * 0.48 };
   }
-  if (!target) return undefined;
+  if (!target) {
+    const x = emptyRight(h, { x: 0, y: 0, w, h: hSize, rotation: 0 });
+    return { x: x + w * 0.48, y: hSize * 0.48 };
+  }
   if (target.item) {
     const box = bounds(target.item);
     const x = emptyRight(h, { x: 0, y: box.y, w, h: hSize, rotation: 0 }, target.item);
@@ -109,7 +127,7 @@ export function emitBeforeTool(
   const label = toolLabel(name, input);
   const item = targetItemFromInput(h, input);
   if (item) {
-    const pt = pointOnItem(item, input.region);
+    const pt = pointOnItem(item, input.region, input.marks);
     emitAgentCursor(h, {
       agent_id: agentId,
       ...(author && { author }),
@@ -124,17 +142,15 @@ export function emitBeforeTool(
   }
   if (name === 'place_item' || name === 'add_note') {
     const pt = predictedPlacementCenter(h, target, input);
-    if (pt) {
-      emitAgentCursor(h, {
-        agent_id: agentId,
-        ...(author && { author }),
-        ...(target?.thread_id && { thread_id: target.thread_id }),
-        phase: 'move',
-        x: pt.x,
-        y: pt.y,
-        ...(label && { label }),
-      });
-    }
+    emitAgentCursor(h, {
+      agent_id: agentId,
+      ...(author && { author }),
+      ...(target?.thread_id && { thread_id: target.thread_id }),
+      phase: 'move',
+      x: pt.x,
+      y: pt.y,
+      ...(label && { label }),
+    });
     return;
   }
   if (name === 'reply' && typeof input.thread_id === 'string') {
@@ -201,6 +217,18 @@ export function emitAfterTool(
     });
     return;
   }
+  if (name === 'set_status' && input.state === 'working') {
+    const text = typeof input.text === 'string' && input.text.trim() ? input.text.trim() : '處理中';
+    emitAgentCursor(h, {
+      agent_id: agentId,
+      ...(author && { author }),
+      ...(target?.thread_id && { thread_id: target.thread_id }),
+      phase: 'move',
+      ...(target && { x: target.point.x, y: target.point.y }),
+      label: text,
+    });
+    return;
+  }
   const first = out.content[0];
   if (!first || first.type !== 'text') return;
   const raw = first.text.trim();
@@ -212,6 +240,27 @@ export function emitAfterTool(
     return;
   }
   const label = toolLabel(name, input);
+  if (name === 'get_feedback' && parsed && typeof parsed === 'object') {
+    const threadId = (parsed as { thread_id?: unknown }).thread_id;
+    if (typeof threadId === 'string') {
+      try {
+        const thread = getThread(h, threadId);
+        const pt = commentPosition(h, thread);
+        emitAgentCursor(h, {
+          agent_id: agentId,
+          ...(author && { author }),
+          thread_id: thread.id,
+          phase: 'move',
+          x: pt.x,
+          y: pt.y,
+          ...(label && { label }),
+        });
+      } catch {
+        /* Ignore unresolvable thread IDs. */
+      }
+    }
+    return;
+  }
   if (name === 'add_note' && parsed && typeof parsed === 'object') {
     const { note, strokes, item } = parsed as { note?: unknown; strokes?: { id?: unknown }[]; item?: unknown };
     const strokeIds = Array.isArray(strokes)
@@ -247,12 +296,18 @@ export function emitAfterTool(
       return;
     }
   }
+  const itemsList =
+    parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+      ? ((parsed as { items: unknown[] }).items as unknown[])
+      : Array.isArray(parsed)
+        ? parsed
+        : undefined;
   const candidate = isItemShape(parsed)
     ? parsed
     : parsed && typeof parsed === 'object' && isItemShape((parsed as { item?: unknown }).item)
       ? (parsed as { item: Item }).item
-      : Array.isArray(parsed) && parsed.length && isItemShape(parsed.at(-1))
-        ? (parsed.at(-1) as Item)
+      : itemsList?.length && isItemShape(itemsList.at(-1))
+        ? (itemsList.at(-1) as Item)
         : undefined;
   if (candidate) {
     const pt = itemToWorld(candidate, { u: 0.48, v: 0.48 });
