@@ -89,23 +89,55 @@ export function markSeen(h: WorkHandle, ids: string[]) {
   });
 }
 type Status = Extract<ResponseOf<'events'>, { type: 'agent.status' }>['payload'];
-const statuses = new WeakMap<WorkHandle, Map<string, Status>>();
+const statuses = new WeakMap<WorkHandle, Map<string, Map<Actor, Status>>>();
+function lastStatus(active: Map<Actor, Status> | undefined): Status | undefined {
+  let last: Status | undefined;
+  if (active) for (const status of active.values()) last = status;
+  return last;
+}
+function sameStatus(a: Status | undefined, b: Status) {
+  return a?.agent_id === b.agent_id && a.state === b.state && a.text === b.text;
+}
 export function setStatus(h: WorkHandle, actor: Actor, state: Status['state'], text?: string) {
   const agent = authorize(h, actor, 'discussion');
   if (!agent) fail(400, '請提供 agent');
   const validated = agentStatusSchema.safeParse({ agent_id: agent.id, state, text });
   if (!validated.success) fail(400, 'agent 狀態無效');
   const status = validated.data;
-  const map = statuses.get(h) ?? new Map<string, Status>();
-  if (state === 'idle') map.delete(agent.id);
-  else map.set(agent.id, status);
-  statuses.set(h, map);
+  const byAgent = statuses.get(h) ?? new Map<string, Map<Actor, Status>>();
+  statuses.set(h, byAgent);
+  let active = byAgent.get(agent.id);
+  const previous = lastStatus(active);
+  if (state !== 'idle') {
+    if (!active) byAgent.set(agent.id, (active = new Map()));
+    active.delete(actor);
+    active.set(actor, status);
+    h.emit({ type: 'agent.status', seq: latest(h), payload: status });
+    return status;
+  }
+  active?.delete(actor);
+  const fallback = lastStatus(active);
+  if (fallback) {
+    if (!sameStatus(previous, fallback)) h.emit({ type: 'agent.status', seq: latest(h), payload: fallback });
+    return fallback;
+  }
+  byAgent.delete(agent.id);
   h.emit({ type: 'agent.status', seq: latest(h), payload: status });
   return status;
 }
+export function clearAgentStatus(h: WorkHandle, agentId: string) {
+  const byAgent = statuses.get(h);
+  if (!byAgent?.get(agentId)?.size) return;
+  byAgent.delete(agentId);
+  const payload = agentStatusSchema.parse({ agent_id: agentId, state: 'idle' });
+  h.emit({ type: 'agent.status', seq: latest(h), payload });
+}
 export const currentStatuses = (h: WorkHandle) =>
-  h.agents().map(({ id }) => statuses.get(h)?.get(id) ?? { agent_id: id, state: 'idle' as const });
-export const agentBusy = (h: WorkHandle) => !!statuses.get(h)?.size;
+  h.agents().map(({ id }) => lastStatus(statuses.get(h)?.get(id)) ?? { agent_id: id, state: 'idle' as const });
+export function agentBusy(h: WorkHandle) {
+  for (const active of statuses.get(h)?.values() ?? []) if (active.size) return true;
+  return false;
+}
 
 const progresses = new WeakMap<WorkHandle, Map<string, ThreadProgress>>();
 export function setProgress(h: WorkHandle, progress: ThreadProgress) {
