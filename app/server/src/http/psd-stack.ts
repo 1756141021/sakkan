@@ -7,8 +7,11 @@ import {
   bounds,
   titleOf,
   initialPsdState,
+  psdBudget,
+  PSD_BUDGET_MESSAGES,
   psdLayerCompSchema,
   psdKeySchema,
+  type PsdBudget,
   type PsdViewState,
   type PsdLayerNode,
   type PsdManifest,
@@ -29,12 +32,12 @@ import { filePath, fileRecord, imagePixelLimit, withStagedFile, type Thumbnails 
 import { canvasImagePixels, canvasImageSource, sameImageContent } from '../blobs/canvas-image.js';
 import { maskBudget, tileSoftMask, readSoftMask, type SoftMask } from '../blobs/soft-mask.js';
 import { boundsOf, composePng, psdAssetPath, psdJob } from '../blobs/psd-composite.js';
-import { capabilities, psdForVersion } from '../blobs/psd-parse.js';
+import { capabilities, psdForVersion, workPsdBudget } from '../blobs/psd-parse.js';
 
 type Stack = RequestOf<'stackCanvasImages'>['body'];
 type Export = RequestOf<'exportCanvasStack'>['body'];
 const modes = new Set<string>(canvasBlendMode.options);
-const overBudget = () => fail(413, '組合的圖層像素超過上限，請縮小素材或減少圖層');
+const overBudget = (budget: PsdBudget) => fail(413, `${PSD_BUDGET_MESSAGES.stack}（目前上限 ${budget.psdMaxMb} MB）`);
 function sources(h: WorkHandle, ids: string[]) {
   return ids
     .map((id) => {
@@ -68,7 +71,7 @@ function applyOverrides(rows: Source[], overrides: Export['overrides']) {
     if (g && record(item.data_json.layer_group)) Object.assign(item.data_json.layer_group, groups.get(g.id));
   }
 }
-function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number) {
+function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number, budget: PsdBudget = psdBudget()) {
   const base = rows[0],
     boxes = rows.map((r) => r.box);
   const x = Math.min(...boxes.map((r) => r.x)),
@@ -81,7 +84,8 @@ function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number) {
   };
   const rect = mode === 'union' ? union : base.box;
   const density = Math.min(naturalWidth / base.item.w, 4096 / rect.w, 4096 / rect.h);
-  if (!Number.isFinite(density) || density <= 0 || !Number.isFinite(rect.x + rect.w + rect.y + rect.h)) overBudget();
+  if (!Number.isFinite(density) || density <= 0 || !Number.isFinite(rect.x + rect.w + rect.y + rect.h))
+    overBudget(budget);
   const px = (v: number) => Math.max(1, Math.round(v * density));
   let total = px(rect.w) * px(rect.h);
   for (const { item, box } of rows) {
@@ -91,16 +95,16 @@ function layout(rows: Source[], mode: Export['bounds'], naturalWidth: number) {
     // Bound the *uncropped* transformation and cumulative writer allocation before decoding.
     total += w * h;
     if (
-      w > 30_000 ||
-      h > 30_000 ||
-      w * h > 32_000_000 ||
-      total > 48_000_000 ||
+      w > budget.maxSide ||
+      h > budget.maxSide ||
+      w * h > budget.maxPixels ||
+      total > budget.maxStackPixels ||
       Math.abs(box.x - rect.x) * density > 2 ** 30 ||
       Math.abs(box.y - rect.y) * density > 2 ** 30
     )
-      overBudget();
-    if (!Number.isFinite(total)) overBudget();
-    if (px(item.w) > 30_000 || px(item.h) > 30_000) overBudget();
+      overBudget(budget);
+    if (!Number.isFinite(total)) overBudget(budget);
+    if (px(item.w) > budget.maxSide || px(item.h) > budget.maxSide) overBudget(budget);
   }
   return { rect, union, density, px, width: px(rect.w), height: px(rect.h) };
 }
@@ -368,7 +372,7 @@ async function render(h: WorkHandle, body: Export, pack: boolean, replace = fals
             limitInputPixels: imagePixelLimit,
           }).metadata()
         ).autoOrient?.width ?? fallback);
-    const size = layout(rows, body.bounds, naturalWidth);
+    const size = layout(rows, body.bounds, naturalWidth, workPsdBudget(h));
     const dir = await mkdtemp(join(h.dir, '.stack-'));
     try {
       const { layers, children } = await buildTree(h, dir, rows, size, pack);

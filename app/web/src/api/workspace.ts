@@ -1,6 +1,13 @@
 import { create } from 'zustand';
-import type { CanvasEvent, Item, RequestOf, Thread, WorkSummary } from '@sakkan/shared';
-import { loadSettings, openAgentView, useAgentView } from './agentView';
+import {
+  isPsdBudgetError,
+  type CanvasEvent,
+  type Item,
+  type RequestOf,
+  type Thread,
+  type WorkSummary,
+} from '@sakkan/shared';
+import { loadSettings, openAgentView, openSettings, useAgentView } from './agentView';
 import { ApiError } from './apiError';
 import { flushBackground } from './background';
 import { commentEvent, invalidateOpenThread } from './commentEvents';
@@ -59,21 +66,56 @@ let toastTimer: ReturnType<typeof setTimeout>,
 let capture: (() => string) | null = null;
 let opening = 0;
 const isCurrent = (id: string, order: number) => order === opening && get().scene?.work.id === id;
-export function toast(text: string, action?: () => void, label?: string, hint?: Notice['hint']) {
+export function toast(text: string, action?: () => void, label?: string, hint?: Notice['hint'], durationMs = 3000) {
   clearTimeout(toastTimer);
   set({ notice: { text, action, label, ...(hint && { hint }) } });
-  toastTimer = setTimeout(() => set({ notice: null }), 3000);
+  toastTimer = setTimeout(() => set({ notice: null }), durationMs);
 }
 export function showCommand(text: string) {
   clearTimeout(toastTimer);
   set({ notice: { text, command: true, label: '關閉', action: () => set({ notice: null }) } });
 }
+const PSD_LIMIT_REMINDED_KEY = 'sakkan.psdLimitReminded';
+let psdLimitRemindedMemory = false;
+function consumeFirstPsdLimitReminder(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (localStorage.getItem(PSD_LIMIT_REMINDED_KEY) === '1') return false;
+      localStorage.setItem(PSD_LIMIT_REMINDED_KEY, '1');
+      return true;
+    }
+  } catch {
+    /* Storage is optional. */
+  }
+  if (psdLimitRemindedMemory) return false;
+  psdLimitRemindedMemory = true;
+  return true;
+}
 function failureToast(text: string) {
   toast(text);
   reportFailure(text);
 }
+function handleRunError(e: unknown) {
+  const message = e instanceof Error ? e.message : '操作失敗';
+  if (e instanceof ApiError && isPsdBudgetError(e.status, message) && consumeFirstPsdLimitReminder()) {
+    toast(
+      `${message}。首次提醒：可在「設定 → 畫布」調高 PSD 解析上限後再試。`,
+      () => {
+        clearTimeout(toastTimer);
+        set({ notice: null });
+        openSettings('畫布');
+      },
+      '開啟設定',
+      undefined,
+      10000,
+    );
+    reportFailure(message);
+    return;
+  }
+  failureToast(message);
+}
 export const run = (fn: () => Promise<unknown>) => {
-  void fn().catch((e) => failureToast(e instanceof Error ? e.message : '操作失敗'));
+  void fn().catch(handleRunError);
 };
 export const select = (id: string | null, at?: Point) =>
   set({ selectionEpoch: get().selectionEpoch + 1, selected: id, multi: [], groupEdit: null, selectAt: at ?? null });

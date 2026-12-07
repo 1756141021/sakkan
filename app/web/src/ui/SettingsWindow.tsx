@@ -2,6 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings, X } from 'lucide-react';
 import { useStore } from 'zustand';
+import {
+  SETTINGS_CATEGORIES,
+  closeSettings,
+  openSettings,
+  useSettingsModal,
+  type SettingsCategory,
+} from '../api/agentView';
 import { restarting } from '../api/connection';
 import { editable } from '../input/match';
 import { FolderSettings } from './FolderSettings';
@@ -10,8 +17,7 @@ import { CanvasSettings, MarkSetting, ScaleSetting } from './DisplaySettings';
 import { InputPanel } from './InputMenu';
 import './settings.css';
 
-const categories = ['資料夾', '名稱與頭像', '畫布', '介面大小', '「新」字', '快捷鍵和滑鼠'] as const;
-export type SettingsCategory = (typeof categories)[number];
+export type { SettingsCategory };
 
 export function shouldOpenShortcutsKey(
   e: Pick<
@@ -48,6 +54,7 @@ export function SettingsWindow({
   const dialog = useRef<HTMLDialogElement>(null),
     area = useRef<HTMLDivElement>(null);
   const [category, select] = useState<SettingsCategory>(initialCategory);
+  useEffect(() => select(initialCategory), [initialCategory]);
   const restart = useStore(restarting);
   const close = () => {
     if (!restarting.getState()) dismiss();
@@ -88,7 +95,7 @@ export function SettingsWindow({
           <aside>
             <h1>設定</h1>
             <nav aria-label="設定分類">
-              {categories.map((name) => (
+              {SETTINGS_CATEGORIES.map((name) => (
                 <button key={name} aria-current={name === category ? 'page' : undefined} onClick={() => select(name)}>
                   {name}
                 </button>
@@ -121,14 +128,14 @@ export function SettingsWindow({
   );
 }
 export function SettingsButton() {
-  const [initialCategory, setInitialCategory] = useState<SettingsCategory | null>(null);
+  const initialCategory = useSettingsModal((s) => s.category);
   const open = initialCategory !== null;
   useEffect(() => {
     if (open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!shouldOpenShortcutsKey(e)) return;
       e.preventDefault();
-      setInitialCategory('快捷鍵和滑鼠');
+      openSettings('快捷鍵和滑鼠');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -141,12 +148,12 @@ export function SettingsButton() {
         aria-haspopup="dialog"
         aria-expanded={open}
         className="glass settings-button"
-        onClick={() => setInitialCategory('資料夾')}
+        onClick={() => openSettings('資料夾')}
       >
         <Settings size={14} />
         設定
       </button>
-      {open && <SettingsWindow initialCategory={initialCategory} dismiss={() => setInitialCategory(null)} />}
+      {open && <SettingsWindow initialCategory={initialCategory} dismiss={closeSettings} />}
     </>
   );
 }

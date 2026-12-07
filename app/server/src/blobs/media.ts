@@ -28,9 +28,10 @@ async function inspect(
   read: (offset: number, length: number) => Buffer,
   size: number,
   filename: string,
+  psdMaxMb?: number,
 ): Promise<DetectedMedia> {
   const head = read(0, Math.min(size, 26));
-  if (head.toString('ascii', 0, 4) === '8BPS' || isPsdFile(filename)) return inspectPsdHeader(head, size);
+  if (head.toString('ascii', 0, 4) === '8BPS' || isPsdFile(filename)) return inspectPsdHeader(head, size, psdMaxMb);
   if (
     head.toString('ascii', 4, 8) === 'ftyp' &&
     !['avif', 'avis', 'mif1', 'msf1', 'heic', 'heix'].includes(head.toString('ascii', 8, 12))
@@ -67,10 +68,10 @@ async function inspect(
     media_json: ['gif', 'webp'].includes(fmt) && (meta.pages ?? 1) > 1 ? { frames: meta.pages! } : null,
   };
 }
-export function inspectMedia(bytes: Buffer, filename = '') {
-  return inspect((p, n) => bytes.subarray(p, p + n), bytes.length, filename);
+export function inspectMedia(bytes: Buffer, filename = '', psdMaxMb?: number) {
+  return inspect((p, n) => bytes.subarray(p, p + n), bytes.length, filename, psdMaxMb);
 }
-export async function inspectMediaFile(path: string, name: string) {
+export async function inspectMediaFile(path: string, name: string, psdMaxMb?: number) {
   const fd = openSync(path, 'r');
   try {
     return await inspect(
@@ -80,6 +81,7 @@ export async function inspectMediaFile(path: string, name: string) {
       },
       statSync(path).size,
       name,
+      psdMaxMb,
     );
   } finally {
     closeSync(fd);

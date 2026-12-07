@@ -11,10 +11,13 @@ export const IMAGE_BACKGROUND = {
   brightness: { min: 0.2, max: 1, initial: 0.45 },
   blur: { min: 0, max: 24, initial: 0 },
 } as const;
+export const PSD_MAX_MB_RANGE = { min: 128, max: 2048, default: 512 } as const;
+export const PSD_MAX_MB_PRESETS = [128, 256, 512, 768, 1024, 1536, 2048] as const;
 export const DEFAULT_DISPLAY_SETTINGS = {
   ui_scale: 100,
   bubble_scale: 100,
   agent_cursor: true,
+  psd_max_mb: PSD_MAX_MB_RANGE.default,
 } as const;
 export const PERMISSIONS = ['view', 'edit', 'full'] as const;
 export const AGENT_INFO = {

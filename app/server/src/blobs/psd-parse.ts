@@ -21,7 +21,10 @@ import {
   psdMime,
   psdManifestSchema,
   initialPsdState,
+  psdBudget,
+  PSD_BUDGET_MESSAGES,
   PSD_BLEND_MODES,
+  type PsdBudget,
   type PsdLayerNode,
   type PsdBBox,
   type PsdManifest,
@@ -31,30 +34,38 @@ import {
 } from '@sakkan/shared';
 import { onRollback } from '../db/schema.js';
 import { fail, directPath } from '../works/paths.js';
+import { getSettings } from '../works/settings.js';
+import { settingsName } from '../works/storage-migration.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { allLayers, boundsOf, composePng, psdAssetPath, psdDir, psdJob } from './psd-composite.js';
 
-const maxSide = 30_000,
-  maxPixels = 32_000_000,
-  maxDecodedBytes = 256 * 1024 ** 2,
-  maxFileBytes = 256 * 1024 ** 2;
-const overBudget = () => fail(413, 'PSD 的尺寸、圖層數或解碼像素超過安全上限');
-function checkSize(w: number, h: number, depth: number) {
-  if (w < 0 || h < 0) fail(400, 'PSD 圖層邊界無效');
-  if (w > maxSide || h > maxSide || w * h > maxPixels || w * h * 4 * Math.max(1, depth / 8) > maxDecodedBytes)
-    overBudget();
+export function workPsdBudget(h: WorkHandle): PsdBudget {
+  return psdBudget(getSettings(directPath(h.root, settingsName)).psd_max_mb);
 }
-export function inspectPsdHeader(buf: Buffer, size: number) {
-  if (size > maxFileBytes) overBudget();
+const parseBudgetError = (budget: PsdBudget) => `${PSD_BUDGET_MESSAGES.parse}（目前上限 ${budget.psdMaxMb} MB）`;
+const overBudget = (budget: PsdBudget) => fail(413, parseBudgetError(budget));
+function checkSize(w: number, h: number, depth: number, budget: PsdBudget) {
+  if (w < 0 || h < 0) fail(400, 'PSD 圖層邊界無效');
+  if (
+    w > budget.maxSide ||
+    h > budget.maxSide ||
+    w * h > budget.maxPixels ||
+    w * h * 4 * Math.max(1, depth / 8) > budget.maxDecodedBytes
+  )
+    overBudget(budget);
+}
+export function inspectPsdHeader(buf: Buffer, size: number, psdMaxMb?: number) {
+  const budget = psdBudget(psdMaxMb);
+  if (size > budget.maxFileBytes) fail(413, `${PSD_BUDGET_MESSAGES.file}（目前上限 ${budget.psdMaxMb} MB）`);
   if (buf.length < 26 || buf.toString('ascii', 0, 4) !== '8BPS' || ![1, 2].includes(buf.readUInt16BE(4)))
     fail(400, 'PSD / PSB 檔頭無效');
   const height = buf.readUInt32BE(14),
     width = buf.readUInt32BE(18),
     depth = buf.readUInt16BE(22);
-  checkSize(width, height, depth);
+  checkSize(width, height, depth, budget);
   if (!width || !height) fail(400, 'PSD 畫布沒有尺寸');
   const channels = buf.readUInt16BE(12);
-  if (channels * width * height * Math.max(1, depth / 8) > maxDecodedBytes) overBudget();
+  if (channels * width * height * Math.max(1, depth / 8) > budget.maxDecodedBytes) overBudget(budget);
   return {
     mime: psdMime,
     width,
@@ -73,22 +84,22 @@ initializeCanvas(
 function bbox(b: Partial<PsdBBox>): PsdBBox {
   return { top: b.top ?? 0, left: b.left ?? 0, bottom: b.bottom ?? 0, right: b.right ?? 0 };
 }
-function checkTree(layers: Layer[], canvasPixels: number, depth: number) {
+function checkTree(layers: Layer[], canvasPixels: number, depth: number, budget: PsdBudget) {
   let total = canvasPixels,
     count = 0;
   function visit(layers: Layer[], level: number) {
-    if (level > 32) overBudget();
+    if (level > 32) overBudget(budget);
     for (const l of layers) {
-      if (++count > 4096) overBudget();
+      if (++count > budget.maxLayers) overBudget(budget);
       for (const b of [l, l.mask, l.realMask])
         if (b) {
           const { left, top, right, bottom } = bbox(b),
             w = right - left,
             h = bottom - top;
-          checkSize(w, h, depth);
+          checkSize(w, h, depth, budget);
           total += w * h;
         }
-      if (total * Math.max(1, depth / 8) > 128_000_000) overBudget();
+      if (total * Math.max(1, depth / 8) > budget.maxTotalPixels) overBudget(budget);
       if (l.children) visit(l.children, level + 1);
     }
   }
@@ -288,26 +299,27 @@ export function capabilities(layers: PsdLayerNode[]): PsdManifest['capabilitiesR
   }
   return r;
 }
-async function parse(dir: string, path: string, sha: string) {
+async function parse(dir: string, path: string, sha: string, psdMaxMb?: number) {
+  const budget = psdBudget(psdMaxMb);
   const bytes = await readFile(path),
-    header = inspectPsdHeader(bytes, bytes.length);
+    header = inspectPsdHeader(bytes, bytes.length, budget.psdMaxMb);
   const psd = readPsd(bytes, {
     useRawData: true,
     useImageData: true,
     skipThumbnail: true,
     skipLinkedFilesData: true,
-    totalMemoryLimit: maxDecodedBytes,
+    totalMemoryLimit: budget.maxDecodedBytes,
     imageResourcesWhitelist: ['iccProfile', 'versionInfo', 'layerComps', 'xmpMetadata', 'effectsVisible'],
   });
   const res = psd.imageResources,
     layers = psd.children ?? [],
     depth = psd.bitsPerChannel ?? 8;
-  header.media_json.layer_count = checkTree(layers, psd.width * psd.height, depth);
+  header.media_json.layer_count = checkTree(layers, psd.width * psd.height, depth, budget);
   const info = res?.versionInfo,
     icc = res?.iccProfile && Buffer.from(res.iccProfile);
   let profile: Buffer | undefined;
   if (icc) {
-    if (icc.length > 4 * 1024 ** 2) overBudget();
+    if (icc.length > 4 * 1024 ** 2) overBudget(budget);
     await writeFile(directPath(dir, 'source.icc'), icc);
     if (psd.colorMode === 3 && icc.toString('ascii', 16, 20) === 'RGB ') profile = profileChunk(icc);
   }
@@ -374,7 +386,7 @@ async function parse(dir: string, path: string, sha: string) {
     }
   } else poster = await composePng(dir, m, state);
   const result = { manifest: psdManifestSchema.parse(m), meta: header, state, poster };
-  if (Buffer.byteLength(JSON.stringify(result.manifest)) > 8 * 1024 ** 2) overBudget();
+  if (Buffer.byteLength(JSON.stringify(result.manifest)) > 8 * 1024 ** 2) overBudget(budget);
   return result;
 }
 // The parser is synchronous and reads untrusted descriptors as well as bitmaps. Never run it
@@ -382,8 +394,9 @@ async function parse(dir: string, path: string, sha: string) {
 type Parsed = Awaited<ReturnType<typeof parse>>;
 type ImportMessage = { ok: true; value: Parsed } | { ok: false; status: number; message: string };
 if (!isMainThread && workerData?.task === 'sakkan-psd-import') {
-  const { dir, path, sha } = workerData as { dir: string; path: string; sha: string };
-  void parse(dir, path, sha)
+  const { dir, path, sha, psdMaxMb } = workerData as { dir: string; path: string; sha: string; psdMaxMb?: number };
+  const budget = psdBudget(psdMaxMb);
+  void parse(dir, path, sha, budget.psdMaxMb)
     .then((value) => {
       const buffer = value.poster.buffer as ArrayBuffer;
       parentPort!.postMessage(
@@ -392,6 +405,7 @@ if (!isMainThread && workerData?.task === 'sakkan-psd-import') {
       );
     })
     .catch((error: unknown) => {
+      const explicitMessage = error instanceof Error && 'statusCode' in error ? error.message : undefined;
       const status =
         error instanceof Error && 'statusCode' in error
           ? Number(error.statusCode)
@@ -402,11 +416,12 @@ if (!isMainThread && workerData?.task === 'sakkan-psd-import') {
       parentPort!.postMessage({
         ok: false,
         status,
-        message: status === 413 ? 'PSD 的尺寸、圖層數或解碼像素超過安全上限' : 'PSD 結構、像素或色彩描述檔無法讀取',
+        message: status === 413 ? (explicitMessage ?? parseBudgetError(budget)) : 'PSD 結構、像素或色彩描述檔無法讀取',
       } satisfies ImportMessage);
     });
 }
-async function parseInWorker(dir: string, path: string, sha: string): Promise<Parsed> {
+async function parseInWorker(dir: string, path: string, sha: string, psdMaxMb?: number): Promise<Parsed> {
+  const budget = psdBudget(psdMaxMb);
   const entry = new URL(import.meta.url),
     ts = entry.pathname.endsWith('.ts');
   // The development and test entry is TypeScript; production loads plain compiled ESM.
@@ -416,8 +431,8 @@ async function parseInWorker(dir: string, path: string, sha: string): Promise<Pa
   const worker = new Worker(module, {
     eval: ts,
     execArgv: [],
-    workerData: { task: 'sakkan-psd-import', dir, path, sha },
-    resourceLimits: { maxOldGenerationSizeMb: 384 },
+    workerData: { task: 'sakkan-psd-import', dir, path, sha, psdMaxMb: budget.psdMaxMb },
+    resourceLimits: { maxOldGenerationSizeMb: budget.workerHeapMb },
   });
   try {
     return await new Promise<Parsed>((resolve, reject) => {
@@ -430,7 +445,9 @@ async function parseInWorker(dir: string, path: string, sha: string): Promise<Pa
       worker.once('error', (e: Error & { code?: string }) =>
         reject(
           e.code === 'ERR_WORKER_OUT_OF_MEMORY'
-            ? Object.assign(new Error('PSD 超過解析記憶體上限'), { statusCode: 413 })
+            ? Object.assign(new Error(`${PSD_BUDGET_MESSAGES.memory}（目前上限 ${budget.psdMaxMb} MB）`), {
+                statusCode: 413,
+              })
             : e,
         ),
       );
@@ -446,10 +463,11 @@ const active = new WeakMap<WorkHandle, Map<string, Ready>>();
 export async function stagePsd<T>(h: WorkHandle, path: string, sha: string, run: (d: Draft) => T) {
   return psdJob(async () => {
     const versionId = ulid(),
-      dir = psdDir(h.dir, versionId);
+      dir = psdDir(h.dir, versionId),
+      { psdMaxMb } = workPsdBudget(h);
     await mkdir(dir, { recursive: true });
     try {
-      const parsed = await parseInWorker(dir, path, sha);
+      const parsed = await parseInWorker(dir, path, sha, psdMaxMb);
       return run({ ...parsed, versionId });
     } finally {
       if (!h.db.prepare('SELECT 1 FROM psd_documents WHERE version_id=?').get(versionId))

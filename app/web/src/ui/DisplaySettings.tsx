@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { PSD_MAX_MB_PRESETS, PSD_MAX_MB_RANGE } from '@sakkan/shared';
 import { useAgentView, saveMode, useDisplay, saveDisplay } from '../api/agentView';
 import { toggleSnap } from '../api/snapSettings';
 import { useSnapSettings } from '../api/snapState';
@@ -61,12 +62,59 @@ export function ScaleSetting({ field }: { field: 'ui_scale' | 'bubble_scale' }) 
   );
 }
 
+export function PsdLimitSetting() {
+  const name = 'PSD 解析上限';
+  const saved = useDisplay((s) => s.psd_max_mb);
+  const [draft, setDraft] = useState<number | null>(null);
+  useEffect(() => setDraft(null), [saved]);
+  const shown = draft ?? saved;
+  const commit = (next: number) => {
+    setDraft(null);
+    if (next !== saved) run(() => saveDisplay({ psd_max_mb: next }));
+  };
+  return (
+    <Field
+      name={name}
+      help="單一 PSD／PSB 檔案與解析記憶體上限，並依比例放寬單層與總圖層像素預算。開啟大型多圖層原稿時可調高。"
+    >
+      <div className="settings-scale-row">
+        <input
+          type="range"
+          className="settings-scale-slider"
+          aria-label={`${name}滑桿`}
+          min={PSD_MAX_MB_RANGE.min}
+          max={PSD_MAX_MB_RANGE.max}
+          step={64}
+          value={shown}
+          onChange={(e) => setDraft(e.currentTarget.valueAsNumber)}
+          onPointerUp={() => draft !== null && commit(draft)}
+          onPointerCancel={() => setDraft(null)}
+          onKeyUp={() => draft !== null && commit(draft)}
+          onBlur={() => draft !== null && commit(draft)}
+        />
+        <NumberField
+          label={name}
+          value={shown}
+          min={PSD_MAX_MB_RANGE.min}
+          max={PSD_MAX_MB_RANGE.max}
+          unit=" MB"
+          presets={PSD_MAX_MB_PRESETS}
+          steppers
+          resetValue={PSD_MAX_MB_RANGE.default}
+          onCommit={commit}
+        />
+      </div>
+    </Field>
+  );
+}
+
 export function CanvasSettings() {
   const agentCursor = useDisplay((s) => s.agent_cursor),
     snap = useSnapSettings();
   return (
     <>
       <ScaleSetting field="bubble_scale" />
+      <PsdLimitSetting />
       <Field name="對齊與動畫">
         <button
           type="button"

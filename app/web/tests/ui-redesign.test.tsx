@@ -11,7 +11,10 @@ import { ModelOptions, ModelPicker } from '../src/comments/ModelPicker';
 import { permissionPosition } from '../src/comments/PermissionPrompt';
 import { resetComments, useComments } from '../src/comments/state';
 import { clampNumberField, stepPreset } from '../src/ui/NumberField';
-import { SCALE_PRESETS } from '../src/ui/DisplaySettings';
+import { CanvasSettings, SCALE_PRESETS } from '../src/ui/DisplaySettings';
+import { ApiError } from '../src/api/apiError';
+import { closeSettings, useSettingsModal } from '../src/api/agentView';
+import { run, useSpace } from '../src/api/workspace';
 
 vi.mock('../src/api/client', () => ({ api: vi.fn() }));
 
@@ -39,6 +42,36 @@ it('NumberField parses, clamps to bounds, reverts invalid text, and steps across
   expect(stepPreset(105, -1, 50, 400, SCALE_PRESETS)).toBe(100);
   expect(stepPreset(50, -1, 50, 400, SCALE_PRESETS)).toBe(50);
   expect(stepPreset(400, 1, 50, 400, SCALE_PRESETS)).toBe(400);
+});
+
+it('renders PSD limit setting in CanvasSettings and shows a one-time settings reminder on the first PSD 413 error', async () => {
+  const html = renderToStaticMarkup(<CanvasSettings />);
+  expect(html).toContain('PSD 解析上限');
+  expect(html).toContain('MB');
+
+  closeSettings();
+  useSpace.setState({ notice: null });
+  run(async () => {
+    throw new ApiError('PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）', 413);
+  });
+  await Promise.resolve();
+  const firstNotice = useSpace.getState().notice;
+  expect(firstNotice?.text).toContain('首次提醒');
+  expect(firstNotice?.label).toBe('開啟設定');
+  expect(typeof firstNotice?.action).toBe('function');
+
+  firstNotice?.action?.();
+  expect(useSettingsModal.getState().category).toBe('畫布');
+  expect(useSpace.getState().notice).toBeNull();
+  closeSettings();
+
+  run(async () => {
+    throw new ApiError('PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）', 413);
+  });
+  await Promise.resolve();
+  const secondNotice = useSpace.getState().notice;
+  expect(secondNotice?.text).toBe('PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）');
+  expect(secondNotice?.action).toBeUndefined();
 });
 
 it('editorPosition avoids overlapping the selected note across top, middle, bottom, and right positions', () => {
