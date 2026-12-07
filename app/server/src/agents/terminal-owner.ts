@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { AGENT_INFO, agentSchema, type BuiltinAgentKind, type Agent } from '@sakkan/shared';
 import { getSession, saveNativePosition, saveNativeSession, sessionWriter } from '../db/agents.js';
 import { mutation } from '../db/events.js';
+import { now, update } from '../db/records.js';
 import type { WorkHandle } from '../works/catalog.js';
 import { fail } from '../works/paths.js';
 import type { AgentAdapter, TerminalRef } from './adapter.js';
@@ -200,6 +201,17 @@ export class TerminalOwner {
           ...ref,
           mcp: { url: mcpUrl(h.id, agent.id, id), token: mcpToken },
           onSessionId: (native) => saveNativeSession(h, id, native),
+          onSessionReset: () => {
+            mutation(h, (notify) => {
+              update(h.db, 'sessions', id, {
+                native_session_id: null,
+                fork_pending: 0,
+                native_position: null,
+                updated_at: now(),
+              });
+              notify({ type: 'session.updated', payload: getSession(h, id) });
+            });
+          },
           onNativePosition: (native, position) => saveNativePosition(h, id, native, position),
           ask: async () => null,
           onExit() {},

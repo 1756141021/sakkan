@@ -6,7 +6,9 @@ const args = process.argv.slice(2);
 const option = (flag) =>
   args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) ??
   (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
-const session_id = option('--resume') ?? '8ec62bb8-15a5-40d8-afbc-4c31158c4401';
+const resumed = option('--resume');
+if (resumed && process.env.SAKKAN_FAKE_CLAUDE_FAIL_RESUME === 'exit') process.exit(1);
+const session_id = resumed ?? '8ec62bb8-15a5-40d8-afbc-4c31158c4401';
 const send = (data) => process.stdout.write(JSON.stringify(data) + '\n');
 const respond = (request_id, response) =>
   send({ type: 'control_response', response: { subtype: 'success', request_id, response } });
@@ -104,6 +106,25 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       } else respond(msg.request_id, {});
     } else if (msg.type === 'user') {
       user = msg;
+      const failMode = resumed ? process.env.SAKKAN_FAKE_CLAUDE_FAIL_RESUME : undefined;
+      if (failMode === '401' || failMode === '429' || failMode === 'result') {
+        const text =
+          failMode === '401'
+            ? '401 unauthorized'
+            : failMode === '429'
+              ? '429 rate limit'
+              : `No conversation found with session ID: ${session_id}`;
+        send({
+          type: 'result',
+          subtype: 'error_during_execution',
+          is_error: true,
+          errors: [text],
+          session_id,
+          uuid: randomUUID(),
+          user_message_uuids: [user.uuid],
+        });
+        continue;
+      }
       send({ type: 'system', subtype: 'init', session_id, uuid: randomUUID() });
       if (msg.message.content[0].text.includes('wait-for-interrupt')) continue;
       const position = randomUUID();

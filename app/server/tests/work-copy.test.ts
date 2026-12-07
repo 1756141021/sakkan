@@ -273,40 +273,64 @@ test.for(cases)(
   },
 );
 
-test.for([
-  { missing: 'file', reason: '無法分岔：找不到原本的 Claude Code 對話檔' },
-  { missing: 'position', reason: '無法分岔：在原本的 Claude Code 對話裡找不到複製時的位置' },
-])(
-  'failed Claude fork ($missing) leaves the copy pending for both handoff and a managed message',
-  async ({ missing, reason }, { f }) => {
+test.for([{ missing: 'file' }, { missing: 'position' }])(
+  'failed Claude fork ($missing) falls back to a fresh session for both handoff and a managed message',
+  async ({ missing }, { f }) => {
     const { id, session, body } = await conversation(f, 'claude-code');
     const original = f.works.get(id);
+    const oldSessionId = randomUUID();
     const position = randomUUID();
     const files = claudeFiles(f.dir);
-    if (missing === 'position') seedClaude(files.file(sourceId), randomUUID());
-    saveNativeSession(original, session.id, sourceId);
-    saveNativePosition(original, session.id, sourceId, position);
+    if (missing === 'position') seedClaude(files.file(oldSessionId), randomUUID());
+    saveNativeSession(original, session.id, oldSessionId);
+    saveNativePosition(original, session.id, oldSessionId, position);
     await f.app.close();
     clone(f, original.dir);
+    const copyTwoFolder = '0001-copy';
+    cpSync(original.dir, join(f.env.root, copyTwoFolder), { recursive: true, force: false, errorOnExist: true });
     const server = await restart(f);
     try {
       const copy = await server.copy();
-      const pending = () => {
-        expect(getSession(copy, session.id)).toMatchObject({ native_session_id: sourceId, writer_mode: 'idle' });
-        expect(nativeSessionOptions(copy, session.id)).toEqual({ forkPending: true, nativePosition: position });
-        expect(copy.db.prepare('SELECT session_id FROM terminal_state').all()).toEqual([]);
-      };
-      const failed = await server.inject(`/api/works/${copy.id}/sessions/${session.id}/handoff`, undefined, {}, 'POST');
-      expect(failed.statusCode).toBe(500);
-      expect(failed.json()).not.toHaveProperty('command');
-      pending();
-      const sent = await server.inject(`/api/works/${copy.id}/messages`, { ...body, text: 'copy-fixture' });
-      expect(sent.statusCode, sent.body).toBe(200);
-      await vi.waitFor(() =>
-        expect(copy.db.prepare("SELECT text FROM messages WHERE role='agent'").all()).toEqual([{ text: reason }]),
+      const copyTwo = server.works.get(
+        ((await server.inject('/api/works')).json() as WorkSummary[]).find((w) => w.folder === copyTwoFolder)!.id,
       );
-      expect(copy.db.prepare("SELECT status FROM messages WHERE role='user'").get()?.status).toBe('claimed');
-      pending();
+
+      // 1) Terminal handoff resets the copy to a fresh --session-id command, never --resume oldSessionId.
+      const handoff = await server.inject(
+        `/api/works/${copy.id}/sessions/${session.id}/handoff`,
+        undefined,
+        {},
+        'POST',
+      );
+      expect(handoff.statusCode, handoff.body).toBe(200);
+      const command = String(handoff.json().command);
+      const terminalId = getSession(copy, session.id).native_session_id!;
+      expect(terminalId).toEqual(expect.any(String));
+      expect(terminalId).not.toBe(oldSessionId);
+      expect(command).toContain(`--session-id '${terminalId}'`);
+      expect(command).not.toContain(`--resume '${oldSessionId}'`);
+      expect(nativeSessionOptions(copy, session.id)).toEqual({ forkPending: false, nativePosition: null });
+
+      // 2) Managed message falls back to a fresh session, warns once via Sakkan, and answers the comment.
+      const sent = await server.inject(`/api/works/${copyTwo.id}/messages`, { ...body, text: 'copy-fixture' });
+      expect(sent.statusCode, sent.body).toBe(200);
+      const { message, thread } = sent.json();
+      await vi.waitFor(
+        () =>
+          expect(copyTwo.db.prepare('SELECT status FROM messages WHERE id=?').get(message.id)?.status).toBe('resolved'),
+        { timeout: 8000 },
+      );
+      const replies = copyTwo.db
+        .prepare("SELECT author,text FROM messages WHERE thread_id=? AND role='agent' ORDER BY rowid")
+        .all(thread.id);
+      expect(replies[0]).toEqual({
+        author: 'Sakkan',
+        text: '未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。',
+      });
+      expect(replies).toHaveLength(2);
+      expect(getSession(copyTwo, session.id).native_session_id).not.toBe(oldSessionId);
+      expect(nativeSessionOptions(copyTwo, session.id).forkPending).toBe(false);
+      expect(getSession(server.works.get(id), session.id).native_session_id).toBe(oldSessionId);
     } finally {
       await server.app.close();
       vi.unstubAllEnvs();

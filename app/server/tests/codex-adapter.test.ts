@@ -85,11 +85,18 @@ it.each([
     expect(ctx.onNativePosition).toHaveBeenLastCalledWith(id, 'turn-2');
   },
 );
-it.each([{ sameId: true }, { rejectFork: true }])('leaves the pending fork intact on failure: %j', async (cfg) => {
-  const ctx = context({ nativeSessionId: 'source', forkPending: true, nativePosition: 't' });
-  await expect(open(ctx, cfg)).rejects.toThrow();
-  expect(ctx.onSessionId).not.toHaveBeenCalled();
-});
+it.each([{ sameId: true }, { rejectFork: true }])(
+  'falls back to a fresh thread when fork fails with %j',
+  async (cfg) => {
+    const onSessionWarning = vi.fn();
+    const ctx = context({ nativeSessionId: 'source', forkPending: true, nativePosition: 't', onSessionWarning });
+    const proc = await open(ctx, cfg);
+    expect(proc.nativeSessionId).toBe('fresh');
+    expect(ctx.onSessionId).toHaveBeenCalledExactlyOnceWith('fresh');
+    expect(ctx.onNativePosition).toHaveBeenCalledWith('fresh', null);
+    expect(onSessionWarning).toHaveBeenCalledExactlyOnceWith('未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。');
+  },
+);
 
 it.each(['command', 'files', 'profile'] as const)(
   'requires an explicit human decision for %s and denies on cancel',

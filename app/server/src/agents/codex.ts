@@ -1,9 +1,13 @@
 import { defaultModelChoice, MCP_SERVER_NAME, type ModelChoice, type SlashCommand } from '@sakkan/shared';
+import { debugError } from '../debug-log.js';
 import { agentCommand } from '../platform/agent-command.js';
 import { startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
+  isRecoverableSessionError,
   publicError,
+  SESSION_FORK_WARNING,
+  SESSION_RESUME_WARNING,
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
@@ -389,13 +393,43 @@ export function codexAdapter(executable = () => agentCommand('codex')): AgentAda
     kind: 'codex',
     idleMs: 60_000,
     async open(ctx) {
-      const proc = new CodexProcess(executable(), ctx.cwd, ctx);
+      let suppressExit = !!ctx.nativeSessionId;
+      let attemptExited = false;
+      const attemptCtx: AgentContext = ctx.nativeSessionId
+        ? {
+            ...ctx,
+            onExit: () => {
+              attemptExited = true;
+              if (!suppressExit) ctx.onExit();
+            },
+          }
+        : ctx;
+      let proc = new CodexProcess(executable(), attemptCtx.cwd, attemptCtx);
       try {
         await proc.initialize();
-        await proc.openThread(ctx);
+        try {
+          await proc.openThread(attemptCtx);
+          suppressExit = false;
+          if (attemptExited) ctx.onExit();
+        } catch (error) {
+          if (!ctx.nativeSessionId || !isRecoverableSessionError(error, false)) {
+            suppressExit = false;
+            if (attemptExited) ctx.onExit();
+            throw error;
+          }
+          debugError(error, `Codex ${ctx.forkPending ? '分岔' : '接續'}對話失敗，改開新對話`);
+          await proc.close().catch(() => undefined);
+          const freshCtx: AgentContext = { ...ctx, nativeSessionId: null, forkPending: false, nativePosition: null };
+          proc = new CodexProcess(executable(), freshCtx.cwd, freshCtx);
+          await proc.initialize();
+          await proc.openThread(freshCtx);
+          if (proc.nativeSessionId) freshCtx.onNativePosition?.(proc.nativeSessionId, null);
+          freshCtx.onSessionWarning?.(ctx.forkPending ? SESSION_FORK_WARNING : SESSION_RESUME_WARNING);
+        }
         return proc;
       } catch (error) {
-        await proc.close();
+        suppressExit = false;
+        await proc.close().catch(() => undefined);
         throw error;
       }
     },

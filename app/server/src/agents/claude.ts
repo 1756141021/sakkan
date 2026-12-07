@@ -18,11 +18,15 @@ import {
   type ModelChoice,
   type SlashCommand,
 } from '@sakkan/shared';
+import { debugError } from '../debug-log.js';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
+  isRecoverableSessionError,
   publicError,
+  SESSION_FORK_WARNING,
+  SESSION_RESUME_WARNING,
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
@@ -250,6 +254,7 @@ async function forkClaude(ctx: AgentContext) {
     });
     id = fork.sessionId;
   } catch (error) {
+    debugError(error, 'Claude Code 分岔對話失敗');
     const detail = error instanceof Error ? error.message : '';
     if (/^Message .* not found in session /.test(detail))
       throw new AgentFailure('無法分岔：在原本的 Claude Code 對話裡找不到複製時的位置');
@@ -364,6 +369,9 @@ async function openWorker(ctx: AgentContext, path: string) {
   let id = ctx.nativeSessionId;
   let turn: { uuid: string; tools: Map<string, ToolSummary>; finish(r: AgentResult): void } | undefined;
   let stopped = false;
+  let sawAssistant = false;
+  let lastRawError: unknown;
+  let interrupted = false;
   const checkpoint = async (id: string) => {
     if (!ctx.onNativePosition) return;
     const tail =
@@ -379,6 +387,13 @@ async function openWorker(ctx: AgentContext, path: string) {
           ctx.onSessionId(id);
         }
         if (
+          event.type === 'assistant' ||
+          (event.type === 'stream_event' &&
+            (event.event.type === 'content_block_start' || event.event.type === 'content_block_delta'))
+        ) {
+          sawAssistant = true;
+        }
+        if (
           (event.type === 'assistant' || event.type === 'user') &&
           !event.parent_tool_use_id &&
           event.session_id === id &&
@@ -389,15 +404,22 @@ async function openWorker(ctx: AgentContext, path: string) {
           claudeProgress(event, turn.tools, ctx.onProgress);
         if (turn && event.type === 'result' && matches(event, turn.uuid)) {
           if (id) await checkpoint(id);
-          turn.finish(turnResult(event));
+          const result = turnResult(event);
+          if (!result.ok) {
+            const raw = event.subtype === 'success' ? event.result : event.errors.join(' ');
+            lastRawError = raw || result.error;
+          }
+          turn.finish(result);
           turn = undefined;
         }
       }
     } catch (e) {
+      lastRawError = e;
       turn?.finish({ ok: false, text: '', error: publicError(e) });
     } finally {
       stopped = true;
       ctx.onExit();
+      lastRawError ??= new Error('Claude Code 程序已結束');
       turn?.finish({ ok: false, text: '', error: 'Claude Code 程序已結束' });
     }
   })();
@@ -418,6 +440,18 @@ async function openWorker(ctx: AgentContext, path: string) {
     get nativeSessionId() {
       return id;
     },
+    get sawAssistant() {
+      return sawAssistant;
+    },
+    get lastRawError() {
+      return lastRawError;
+    },
+    get interrupted() {
+      return interrupted;
+    },
+    get exited() {
+      return stopped;
+    },
     async run(prompt: AgentInput): Promise<AgentResult> {
       if (stopped || closing) throw new AgentFailure('Claude Code 程序已結束');
       if (!connected) {
@@ -432,6 +466,8 @@ async function openWorker(ctx: AgentContext, path: string) {
       if (stopped) throw new AgentFailure('Claude Code 程序已結束');
       if (turn) throw Error('Claude session busy');
       lastMessage = null;
+      sawAssistant = false;
+      lastRawError = undefined;
       const uuid = randomUUID();
       const message = userMessage(prompt, uuid, id ?? '');
       return new Promise((resolve) => {
@@ -440,6 +476,7 @@ async function openWorker(ctx: AgentContext, path: string) {
       });
     },
     async interrupt() {
+      interrupted = true;
       await stream.interrupt();
     },
     async close() {
@@ -450,24 +487,49 @@ async function openWorker(ctx: AgentContext, path: string) {
 }
 // Only one writer owns a transcript. Retire it before resuming the same session,
 // without cancelling the runner's permission scope for the replacement worker.
-async function openClaude(ctx: AgentContext, path: string): Promise<AgentProcess> {
+async function openClaude(
+  ctx: AgentContext,
+  path: string,
+  wasFork = false,
+  initialWarning?: string,
+): Promise<AgentProcess> {
   let generation = 0;
   let closed = false;
-  const start = (nativeSessionId: string | null, modelChoice?: ModelChoice) => {
+  let activeChoice = ctx.modelChoice;
+  let firstTurnPending = !!ctx.nativeSessionId;
+  let suppressExit = !!ctx.nativeSessionId;
+  const fallbackLog = wasFork ? 'Claude Code 分岔對話失敗，改開新對話' : 'Claude Code 接續對話失敗，改開新對話';
+  const fallbackWarning = wasFork ? SESSION_FORK_WARNING : SESSION_RESUME_WARNING;
+  const start = (nativeSessionId: string | null, modelChoice?: ModelChoice, clearPosition = false) => {
     const token = ++generation;
     return openWorker(
       {
         ...ctx,
         nativeSessionId,
         modelChoice,
+        onSessionId: (newId) => {
+          ctx.onSessionId(newId);
+          if (clearPosition) ctx.onNativePosition?.(newId, null);
+        },
         onExit: () => {
-          if (token === generation) ctx.onExit();
+          if (token === generation && !suppressExit) ctx.onExit();
         },
       },
       path,
     );
   };
-  let worker = await start(ctx.nativeSessionId, ctx.modelChoice);
+  let worker: Awaited<ReturnType<typeof openWorker>>;
+  try {
+    worker = await start(ctx.nativeSessionId, ctx.modelChoice, !!initialWarning);
+  } catch (error) {
+    if (!ctx.nativeSessionId || !isRecoverableSessionError(error, closed)) throw error;
+    debugError(error, fallbackLog);
+    initialWarning ??= fallbackWarning;
+    firstTurnPending = false;
+    suppressExit = false;
+    worker = await start(null, ctx.modelChoice, true);
+  }
+  if (initialWarning) ctx.onSessionWarning?.(initialWarning);
   return {
     get nativeSessionId() {
       return worker.nativeSessionId;
@@ -477,24 +539,59 @@ async function openClaude(ctx: AgentContext, path: string): Promise<AgentProcess
     async applyModel(choice) {
       try {
         await worker.applyModel(choice);
+        activeChoice = choice;
       } catch (error) {
         if (!(error instanceof FreshEffortRequired)) throw error;
         const id = worker.nativeSessionId;
         generation++;
+        suppressExit = false;
+        firstTurnPending = false;
         try {
           await worker.close();
           if (closed) throw new Error();
           worker = await start(id, choice);
+          activeChoice = choice;
           if (closed) await worker.close();
         } catch {
           throw new ModelRollbackFailure('Claude Code 無法以個人思考強度重新啟動');
         }
       }
     },
-    run: (prompt) => worker.run(prompt),
+    async run(prompt) {
+      if (!firstTurnPending) return worker.run(prompt);
+      firstTurnPending = false;
+      let result: AgentResult | undefined;
+      let thrown: unknown;
+      try {
+        result = await worker.run(prompt);
+        if (result.ok || worker.sawAssistant) {
+          suppressExit = false;
+          if (worker.exited) ctx.onExit();
+          return result;
+        }
+        thrown = worker.lastRawError ?? result.error;
+      } catch (error) {
+        thrown = error;
+      }
+      if (!isRecoverableSessionError(thrown, closed || worker.interrupted)) {
+        suppressExit = false;
+        if (worker.exited) ctx.onExit();
+        if (result) return result;
+        throw thrown;
+      }
+      debugError(thrown, fallbackLog);
+      generation++;
+      await worker.close().catch(() => undefined);
+      if (closed) throw thrown instanceof Error ? thrown : new AgentFailure('Claude Code 程序已結束');
+      suppressExit = false;
+      worker = await start(null, activeChoice, true);
+      ctx.onSessionWarning?.(fallbackWarning);
+      return worker.run(prompt);
+    },
     interrupt: () => worker.interrupt(),
     close() {
       closed = true;
+      suppressExit = false;
       return worker.close();
     },
   };
@@ -543,11 +640,30 @@ export function claudeAdapter(
     kind: 'claude-code',
     idleMs: 600_000,
     async prepareTerminalFork(ctx) {
-      await forkClaude(ctx);
+      try {
+        await forkClaude(ctx);
+      } catch (error) {
+        if (!isRecoverableSessionError(error, false)) throw error;
+        debugError(error, 'Claude Code 終端交接分岔失敗，改開新對話');
+        ctx.onSessionReset?.();
+        ctx.onSessionWarning?.(SESSION_FORK_WARNING);
+      }
     },
     async open(ctx) {
-      const nativeSessionId = ctx.forkPending ? await forkClaude(ctx) : ctx.nativeSessionId;
-      return openClaude({ ...ctx, nativeSessionId }, executable());
+      const path = executable();
+      let nativeSessionId = ctx.nativeSessionId;
+      let initialWarning: string | undefined;
+      if (ctx.forkPending) {
+        try {
+          nativeSessionId = await forkClaude(ctx);
+        } catch (error) {
+          if (!isRecoverableSessionError(error, false)) throw error;
+          debugError(error, 'Claude Code 分岔對話失敗，改開新對話');
+          nativeSessionId = null;
+          initialWarning = SESSION_FORK_WARNING;
+        }
+      }
+      return openClaude({ ...ctx, nativeSessionId }, path, !!ctx.forkPending, initialWarning);
     },
   };
 }

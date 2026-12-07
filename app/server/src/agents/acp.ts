@@ -29,12 +29,15 @@ import {
   type SlashCommand,
 } from '@sakkan/shared';
 import { redactPermissionText } from '../db/permissions-ask.js';
-import { currentDebugLog, debugLog } from '../debug-log.js';
+import { currentDebugLog, debugError, debugLog } from '../debug-log.js';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
+  isRecoverableSessionError,
   publicError,
+  SESSION_FORK_WARNING,
+  SESSION_RESUME_WARNING,
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
@@ -155,16 +158,16 @@ class AcpProcess {
     const sent = outgoing.readable.pipeTo(stream.writable);
     this.connection = app.connect({ readable: stream.readable.pipeThrough(trace('←')), writable: outgoing.writable });
     void sent.catch(() => this.connection.close(new AgentFailure(`${name} 程序已結束`)));
-    const end = () => {
+    const end = (reason = `${name} 程序已結束`) => {
       if (this.lifecycle.signal.aborted) return;
       this.lifecycle.abort();
-      this.connection.close(new AgentFailure(`${name} 程序已結束`));
+      this.connection.close(new AgentFailure(reason));
       ctx.onExit();
     };
-    this.child.once('exit', end); // Descendants can keep stdout open after the agent exits.
-    this.child.once('error', end);
-    this.child.stdin.on('error', end);
-    void this.connection.closed.then(end);
+    this.child.once('exit', () => end()); // Descendants can keep stdout open after the agent exits.
+    this.child.once('error', () => end(`${name} 程序無法啟動`));
+    this.child.stdin.on('error', () => end());
+    void this.connection.closed.then(() => end());
     this.model = new AcpModels(
       (configId, value) =>
         this.setup('session/set_config_option', (rpc) =>
@@ -278,6 +281,9 @@ class AcpProcess {
     this.earlyCursors.clear();
     this.provisional = true;
     this.model.update(state, fresh);
+  }
+  get hasPosition() {
+    return this.position !== null;
   }
   publishSession() {
     if (this.connection.signal.aborted) throw new AgentFailure(`${this.name} 程序已結束`);
@@ -510,14 +516,45 @@ export function acpAdapter(config: AcpConfig, locate: (command: string) => Comma
     kind: config.kind,
     idleMs: 60_000,
     async open(ctx) {
-      const proc = start(ctx, ctx);
+      let suppressExit = !!ctx.nativeSessionId;
+      let attemptExited = false;
+      const attemptCtx: AgentContext = ctx.nativeSessionId
+        ? {
+            ...ctx,
+            onExit: () => {
+              attemptExited = true;
+              if (!suppressExit) ctx.onExit();
+            },
+          }
+        : ctx;
+      let proc = start(attemptCtx, attemptCtx);
+      let warning: string | undefined;
       try {
         await proc.initialize();
-        await proc.openSession();
+        try {
+          await proc.openSession();
+        } catch (error) {
+          if (!ctx.nativeSessionId || !isRecoverableSessionError(error, false)) throw error;
+          debugError(error, `ACP ${name} ${ctx.forkPending ? '分岔' : '接續'}對話失敗，改開新對話`);
+          warning = ctx.forkPending ? SESSION_FORK_WARNING : SESSION_RESUME_WARNING;
+          await proc.close().catch(() => undefined);
+          const freshCtx: AgentContext = { ...ctx, nativeSessionId: null, forkPending: false, nativePosition: null };
+          proc = start(freshCtx, freshCtx);
+          await proc.initialize();
+          await proc.openSession();
+        }
         if (ctx.modelChoice) proc.modelWarning = await proc.applyModel(ctx.modelChoice);
+        suppressExit = false;
+        if (attemptExited && !warning) ctx.onExit();
         proc.publishSession();
+        if (warning && proc.nativeSessionId) {
+          if (!proc.hasPosition) ctx.onNativePosition?.(proc.nativeSessionId, null);
+          ctx.onSessionWarning?.(warning);
+        }
         return proc;
       } catch (error) {
+        suppressExit = false;
+        if (attemptExited && !warning) ctx.onExit();
         await proc.close().catch(() => undefined);
         throw error;
       }
