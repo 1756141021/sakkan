@@ -23,6 +23,8 @@ const context = () => ({
   onExit: vi.fn(),
   onSessionId: vi.fn(),
   onNativePosition: vi.fn(),
+  onSessionWarning: vi.fn(),
+  onSessionReset: vi.fn(),
   mcp: { url: 'fixture', token: '' },
 });
 const ref = () => ({
@@ -44,7 +46,7 @@ type Command = {
   level?: string;
   confirmed?: boolean;
 };
-function peer() {
+function peer(initialNative = source) {
   const child = new EventEmitter();
   const stdout = new PassThrough();
   const send = (e: object) => stdout.write(JSON.stringify(e) + '\n');
@@ -53,7 +55,7 @@ function peer() {
     stdout.end();
     child.emit('close', 0);
   };
-  let native = source,
+  let native = initialNative,
     model = 'old',
     effort = 'high';
   const status = (leafId: unknown, session = native) =>
@@ -109,11 +111,14 @@ function peer() {
 }
 function mockPi() {
   const main = peer();
+  const fallback = peer('fallback.jsonl');
   const probe = peer();
-  vi.mocked(startChild).mockImplementation((_command, args) =>
-    (args.includes('--no-session') ? probe : main).attach(args),
-  );
-  return { main, probe };
+  let mainCalls = 0;
+  vi.mocked(startChild).mockImplementation((_command, args) => {
+    if (args.includes('--no-session')) return probe.attach(args);
+    return (mainCalls++ === 0 ? main : fallback).attach(args);
+  });
+  return { main, fallback, probe };
 }
 function intercept(p: ReturnType<typeof peer>, handler: (cmd: Command) => boolean) {
   const fallback = p.handle.command;
@@ -127,38 +132,51 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it.each(['managed', 'terminal'])('027: %s never clones a missing or abandoned checkpoint', async (route) => {
-  for (const branch of ['missing', 'other branch']) {
-    const { main } = mockPi();
-    intercept(main, (cmd) => {
-      if (cmd.type !== 'get_entries') return false;
-      expect(cmd.since).toBe('checkpoint');
-      if (branch === 'missing')
-        main.send({ type: 'response', id: cmd.id, success: false, error: 'Entry not found: checkpoint' });
-      else
-        main.success(cmd, {
-          leafId: 'other',
-          entries: [
-            {
-              id: 'other',
-              parentId: 'unrelated',
-              type: 'message',
-              message: { role: 'assistant' },
-            },
-          ],
-        });
-      return true;
-    });
-    const ctx = { ...context(), forkPending: true, nativePosition: 'checkpoint' };
-    await expect(route === 'managed' ? adapter.open(ctx) : adapter.prepareTerminalFork!(ctx)).rejects.toThrow(
-      missingPosition,
-    );
-    expect(ctx.onSessionId).not.toHaveBeenCalled();
-    expect(ctx.onNativePosition).not.toHaveBeenCalled();
-    expect(main.received.map((c) => c.type)).toEqual(['get_state', 'get_entries']);
-    main.end();
-  }
-});
+it.each(['managed', 'terminal'])(
+  '027: %s never clones a missing or abandoned checkpoint and falls back to fresh',
+  async (route) => {
+    for (const branch of ['missing', 'other branch']) {
+      const { main, fallback } = mockPi();
+      intercept(main, (cmd) => {
+        if (cmd.type !== 'get_entries') return false;
+        expect(cmd.since).toBe('checkpoint');
+        if (branch === 'missing')
+          main.send({ type: 'response', id: cmd.id, success: false, error: 'Entry not found: checkpoint' });
+        else
+          main.success(cmd, {
+            leafId: 'other',
+            entries: [
+              {
+                id: 'other',
+                parentId: 'unrelated',
+                type: 'message',
+                message: { role: 'assistant' },
+              },
+            ],
+          });
+        return true;
+      });
+      const ctx = { ...context(), forkPending: true, nativePosition: 'checkpoint' };
+      if (route === 'managed') {
+        const proc = await adapter.open(ctx);
+        expect(proc.nativeSessionId).toBe('fallback.jsonl');
+        expect(ctx.onSessionId).toHaveBeenCalledExactlyOnceWith('fallback.jsonl');
+        expect(ctx.onNativePosition).toHaveBeenCalledWith('fallback.jsonl', null);
+        await proc.close();
+        fallback.end();
+      } else {
+        await adapter.prepareTerminalFork!(ctx);
+        expect(ctx.onSessionId).not.toHaveBeenCalled();
+        expect(ctx.onSessionReset).toHaveBeenCalledOnce();
+      }
+      expect(ctx.onSessionWarning).toHaveBeenCalledExactlyOnceWith(
+        '未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。',
+      );
+      expect(main.received.map((c) => c.type)).toEqual(['get_state', 'get_entries']);
+      main.end();
+    }
+  },
+);
 it('027: forks immediately before the user on the active branch, not the first user in append order', async () => {
   const { main } = mockPi();
   const ctx = { ...context(), forkPending: true, nativePosition: 'checkpoint' };
@@ -216,23 +234,42 @@ it.each([true, false])(
       await done;
       expect(ctx.onSessionId).toHaveBeenCalledWith('copy.jsonl');
     } else {
-      await expect(done).rejects.toThrow('未提供精確分岔指令');
+      await done;
       expect(ctx.onSessionId).not.toHaveBeenCalled();
+      expect(ctx.onSessionReset).toHaveBeenCalledOnce();
+      expect(ctx.onSessionWarning).toHaveBeenCalledExactlyOnceWith(
+        '未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。',
+      );
       expect(main.received.map((c) => c.type)).not.toContain('prompt');
     }
     main.end();
   },
 );
-it('029: managed resume, fork and handoff do not launch pi or lose the old id when the file is gone', async () => {
-  mockPi();
-  const ctx = { ...context(), nativeSessionId: 'missing-fixture.jsonl' };
-  await expect(adapter.open(ctx)).rejects.toThrow('從備份恢復');
-  await expect(adapter.prepareTerminalFork!(ctx)).rejects.toThrow('從備份恢復');
-  await expect(adapter.prepareTerminalCommand({ ...ref(), nativeSessionId: ctx.nativeSessionId })).rejects.toThrow(
-    '從備份恢復',
+it('029: managed resume and fork fall back cleanly when file is gone; handoff command refuses missing file', async () => {
+  const { main } = mockPi();
+  const resumeCtx = { ...context(), nativeSessionId: 'missing-fixture.jsonl' };
+  const proc = await adapter.open(resumeCtx);
+  expect(startChild).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(startChild).mock.calls[0][1]).not.toContain('--session');
+  expect(resumeCtx.onSessionId).toHaveBeenCalledExactlyOnceWith(source);
+  expect(resumeCtx.onSessionWarning).toHaveBeenCalledExactlyOnceWith(
+    '未能接續先前的對話紀錄，已改開新對話繼續處理畫布。',
   );
-  expect(startChild).not.toHaveBeenCalled();
-  expect(ctx.onSessionId).not.toHaveBeenCalled();
+  await proc.close();
+  main.end();
+
+  const forkCtx = { ...context(), nativeSessionId: 'missing-fixture.jsonl', forkPending: true };
+  await adapter.prepareTerminalFork!(forkCtx);
+  expect(startChild).toHaveBeenCalledTimes(1);
+  expect(forkCtx.onSessionId).not.toHaveBeenCalled();
+  expect(forkCtx.onSessionReset).toHaveBeenCalledOnce();
+  expect(forkCtx.onSessionWarning).toHaveBeenCalledExactlyOnceWith(
+    '未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。',
+  );
+
+  await expect(
+    adapter.prepareTerminalCommand({ ...ref(), nativeSessionId: resumeCtx.nativeSessionId }),
+  ).rejects.toThrow('從備份恢復');
 });
 it('029: a new handoff may reserve an id; resume uses lookup rather than creating a missing UUID', async () => {
   const r = { ...ref(), nativeSessionId: 'aaaaaa00-0000-0000-0000-000000000000' };
@@ -338,11 +375,13 @@ it('034: a silent fork with no question still has a protocol deadline', async ()
     return true;
   });
   const ctx = context();
-  const failed = expect(adapter.prepareTerminalFork!(ctx)).rejects.toThrow('等待 pi 分岔回應逾時');
+  const done = adapter.prepareTerminalFork!(ctx);
   await seen.promise;
   await vi.advanceTimersByTimeAsync(10001);
-  await failed;
+  await done;
   expect(ctx.onSessionId).not.toHaveBeenCalled();
+  expect(ctx.onSessionReset).toHaveBeenCalledOnce();
+  expect(ctx.onSessionWarning).toHaveBeenCalledExactlyOnceWith('未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。');
   main.end();
 });
 it('027/035: managed extension reads the current leaf and accepts an exact fork only on the active branch', async () => {

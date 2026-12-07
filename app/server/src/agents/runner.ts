@@ -267,11 +267,17 @@ class SessionRunner {
       label: '思考中…',
     });
     let modelWarning: string | undefined;
+    const seenSessionWarnings = new Set<string>();
+    const sessionWarnings: string[] = [];
     const note = () => {
-      if (!modelWarning) return;
-      const text = modelWarning;
-      modelWarning = undefined;
-      agentReply(this.h, `subagent:${agentId}:${SAKKAN_AUTHOR}`, thread, text);
+      if (modelWarning) {
+        const text = modelWarning;
+        modelWarning = undefined;
+        agentReply(this.h, `subagent:${agentId}:${SAKKAN_AUTHOR}`, thread, text);
+      }
+      for (const text of sessionWarnings.splice(0)) {
+        agentReply(this.h, `subagent:${agentId}:${SAKKAN_AUTHOR}`, thread, text);
+      }
     };
     try {
       const input = await turnInput(this.h, thread, id);
@@ -292,6 +298,12 @@ class SessionRunner {
             this.owner.watch(this.h, this.sessionId);
           },
           onNativePosition: (native, position) => saveNativePosition(this.h, this.sessionId, native, position),
+          onSessionWarning: (text) => {
+            if (text && !seenSessionWarnings.has(text)) {
+              seenSessionWarnings.add(text);
+              sessionWarnings.push(text);
+            }
+          },
           ask: (input) => this.permissions?.ask(input) ?? Promise.resolve(null),
         },
         { model: session.model, effort: session.effort },

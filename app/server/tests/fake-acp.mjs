@@ -125,9 +125,12 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
     case 'session/new':
     case 'session/fork':
       if (cfg.auth === method) return error(id, -32000, 'Authentication required');
+      if (cfg.failMethod === method) return error(id, cfg.failCode ?? -32602, cfg.failMessage ?? 'Session error');
       if (method === 'session/fork' && params.cursorId && cfg.rejectCursor) return error(id, -32602, 'Unknown cursor');
       return reply(id, { sessionId, ...models() });
     case 'session/load':
+      if (cfg.auth === method) return error(id, -32000, 'Authentication required');
+      if (cfg.failMethod === method) return error(id, cfg.failCode ?? -32602, cfg.failMessage ?? 'Session not found');
       chunk('agent_message_chunk', 'old replay', params.sessionId);
       if (cfg.revokeCursor) {
         for (const cursorId of ['unrelated-cursor', 'saved-cursor'])
@@ -135,6 +138,8 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', (line)
       }
       return reply(id, models());
     case 'session/resume':
+      if (cfg.auth === method) return error(id, -32000, 'Authentication required');
+      if (cfg.failMethod === method) return error(id, cfg.failCode ?? -32602, cfg.failMessage ?? 'Session not found');
       return reply(id, models());
     case 'session/close':
       if (cfg.reportClose) process.stderr.write('fixture closed the session\n');

@@ -149,10 +149,23 @@ it.each([
   if (cursorId) expect(ctx.onNativePosition).toHaveBeenCalledWith('fake-new', 'after-turn');
 });
 
-it('does not reopen or fork the full source when the agent rejects the saved cursor', async () => {
-  const ctx = context({ nativeSessionId: 'original', forkPending: true, nativePosition: 'saved-cursor' });
-  await expect(open({ fork: true, rejectCursor: true }, ctx)).rejects.toThrow('ACP session/fork');
-  expect(ctx.onSessionId).not.toHaveBeenCalled();
+it('falls back to a fresh session instead of forking the full source when the agent rejects the saved cursor', async () => {
+  const onSessionWarning = vi.fn();
+  const onNativePosition = vi.fn();
+  const ctx = context({
+    nativeSessionId: 'original',
+    forkPending: true,
+    nativePosition: 'saved-cursor',
+    onSessionWarning,
+    onNativePosition,
+  });
+  const proc = await open({ fork: true, rejectCursor: true }, ctx);
+  expect(proc.nativeSessionId).toBe('fake-new');
+  expect(ctx.onSessionId).toHaveBeenCalledExactlyOnceWith('fake-new');
+  expect(onNativePosition).toHaveBeenCalledWith('fake-new', null);
+  expect(onSessionWarning).toHaveBeenCalledExactlyOnceWith('未能分岔先前的對話紀錄，已改開新對話繼續處理畫布。');
+  const calls = await audit(proc);
+  expect(calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt']);
 });
 
 it('only clears the saved position if the agent revokes that cursor', async () => {

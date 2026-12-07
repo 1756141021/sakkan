@@ -3,11 +3,15 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defaultModelChoice, type ModelCatalog, type ModelChoice, type SlashCommand } from '@sakkan/shared';
+import { debugError } from '../debug-log.js';
 import { agentCommand } from '../platform/agent-command.js';
 import { closeChild, startChild } from '../platform/agent-process.js';
 import {
   AgentFailure,
+  isRecoverableSessionError,
   publicError,
+  SESSION_FORK_WARNING,
+  SESSION_RESUME_WARNING,
   type AgentAdapter,
   type AgentContext,
   type AgentInput,
@@ -81,6 +85,11 @@ type Wire = {
 class PiRpcFailure extends AgentFailure {
   constructor(readonly detail?: string) {
     super(publicError(detail));
+  }
+}
+class PiStateFailure extends AgentFailure {
+  constructor(error: unknown) {
+    super(publicError(error), { cause: error });
   }
 }
 class PiProcess {
@@ -242,6 +251,8 @@ class PiProcess {
   }
   async applyModel(choice: ModelChoice) {
     const previous = await this.currentChoice().catch((error: unknown) => {
+      if (this.stopped) throw this.stopped;
+      if (error instanceof PiRpcFailure) throw new PiStateFailure(error);
       if (!choice.model || !choice.effort) throw unavailable();
       throw error;
     });
@@ -284,7 +295,12 @@ class PiProcess {
     try {
       await this.applyModel(choice);
     } catch (error) {
-      if (this.stopped || error instanceof ModelRollbackFailure || error instanceof ModelDefaultUnavailable)
+      if (
+        this.stopped ||
+        error instanceof PiStateFailure ||
+        error instanceof ModelRollbackFailure ||
+        error instanceof ModelDefaultUnavailable
+      )
         throw error;
       if (!choice.model || !choice.effort) throw unavailable();
       this.modelWarning = new AgentFailure(publicError(error));
@@ -363,6 +379,12 @@ class PiProcess {
     const leaf = this.position?.session === id ? this.position.leafId : fallback;
     if (leaf !== undefined) this.ctx.onNativePosition?.(id, leaf);
   }
+  async publishFallbackSession() {
+    const id = await this.sessionId();
+    this.nativeSessionId = id;
+    this.ctx.onSessionId(id);
+    this.ctx.onNativePosition?.(id, null);
+  }
   async run(input: AgentInput): Promise<AgentResult> {
     if (this.dialogs.signal.aborted) this.dialogs = new AbortController();
     const id = await this.sessionId();
@@ -421,8 +443,8 @@ export function piAdapter(
     }
   }
   async function start(ctx: AgentContext) {
-    await requireSession(ctx.cwd, ctx.nativeSessionId);
     const { command, args } = executable();
+    await requireSession(ctx.cwd, ctx.nativeSessionId);
     const ext = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
     const forkCommand = ctx.forkPending ? `sakkan-fork-${randomUUID()}` : undefined;
     const bridge = fileURLToPath(new URL(`./pi-fork.${ext}`, import.meta.url));
@@ -468,21 +490,59 @@ export function piAdapter(
     kind: 'pi',
     idleMs: 0,
     async prepareTerminalFork(ctx) {
-      const proc = await start(ctx);
+      let proc: PiProcess | undefined;
       try {
+        proc = await start(ctx);
         await proc.fork(ctx.nativePosition);
+      } catch (error) {
+        if (!isRecoverableSessionError(error, false)) throw error;
+        debugError(error, 'pi 終端交接分岔失敗，改開新對話');
+        ctx.onSessionReset?.();
+        ctx.onSessionWarning?.(SESSION_FORK_WARNING);
       } finally {
-        await proc.close();
+        await proc?.close().catch(() => undefined);
       }
     },
     async open(ctx) {
-      const proc = await start(ctx);
+      let suppressExit = !!ctx.nativeSessionId;
+      let attemptExited = false;
+      const attemptCtx: AgentContext = ctx.nativeSessionId
+        ? {
+            ...ctx,
+            onExit: () => {
+              attemptExited = true;
+              if (!suppressExit) ctx.onExit();
+            },
+          }
+        : ctx;
+      let proc: PiProcess | undefined;
       try {
-        if (ctx.forkPending) await proc.fork(ctx.nativePosition);
-        await proc.prepare(ctx.modelChoice);
-        return proc;
+        try {
+          proc = await start(attemptCtx);
+          if (attemptCtx.forkPending && attemptCtx.nativeSessionId) await proc.fork(attemptCtx.nativePosition);
+          await proc.prepare(attemptCtx.modelChoice);
+          suppressExit = false;
+          if (attemptExited) ctx.onExit();
+          return proc;
+        } catch (error) {
+          if (!ctx.nativeSessionId || !isRecoverableSessionError(error, false)) {
+            suppressExit = false;
+            if (attemptExited) ctx.onExit();
+            throw error;
+          }
+          debugError(error, `pi ${ctx.forkPending ? '分岔' : '接續'}對話失敗，改開新對話`);
+          await proc?.close().catch(() => undefined);
+          proc = undefined;
+          const freshCtx: AgentContext = { ...ctx, nativeSessionId: null, forkPending: false, nativePosition: null };
+          proc = await start(freshCtx);
+          await proc.prepare(freshCtx.modelChoice);
+          await proc.publishFallbackSession();
+          freshCtx.onSessionWarning?.(ctx.forkPending ? SESSION_FORK_WARNING : SESSION_RESUME_WARNING);
+          return proc;
+        }
       } catch (error) {
-        await proc.close();
+        suppressExit = false;
+        await proc?.close().catch(() => undefined);
         throw error;
       }
     },

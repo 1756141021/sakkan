@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-let native = flag('--session') ?? flag('--session-id') ?? 'example.jsonl';
+const resumed = flag('--session');
+if (resumed && process.env.SAKKAN_FAKE_PI_FAIL_RESUME === 'exit') process.exit(1);
+let native = resumed ?? flag('--session-id') ?? 'example.jsonl';
 let entries = [];
 let leaf = null;
 const calls = [];
@@ -45,7 +47,14 @@ for await (const chunk of process.stdin.setEncoding('utf8')) {
       ...(cmd.since && { since: cmd.since }),
       ...(cmd.entryId && { entryId: cmd.entryId }),
     });
-    if (cmd.type === 'get_state') response(cmd.id, cmd.type, { sessionFile: native, model, thinkingLevel: effort });
+    if (cmd.type === 'get_state') {
+      const failMode = resumed ? process.env.SAKKAN_FAKE_PI_FAIL_RESUME : undefined;
+      if (failMode === '401') send({ type: 'response', id: cmd.id, success: false, error: '401 unauthorized' });
+      else if (failMode === '429') send({ type: 'response', id: cmd.id, success: false, error: '429 rate limit' });
+      else if (failMode === 'error')
+        send({ type: 'response', id: cmd.id, success: false, error: 'Invalid session transcript' });
+      else response(cmd.id, cmd.type, { sessionFile: native, model, thinkingLevel: effort });
+    }
     if (cmd.type === 'get_entries') {
       if (cmd.since === 'missing')
         send({ type: 'response', id: cmd.id, success: false, error: 'Entry not found: missing' });
