@@ -52,7 +52,7 @@ it('renders PSD limit setting in CanvasSettings and shows a one-time settings re
   closeSettings();
   useSpace.setState({ notice: null });
   run(async () => {
-    throw new ApiError(413, 'PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）');
+    throw new ApiError('PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）', 413);
   });
   await Promise.resolve();
   const firstNotice = useSpace.getState().notice;
@@ -66,7 +66,7 @@ it('renders PSD limit setting in CanvasSettings and shows a one-time settings re
   closeSettings();
 
   run(async () => {
-    throw new ApiError(413, 'PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）');
+    throw new ApiError('PSD 的尺寸、圖層數或解碼像素超過安全上限（目前上限 512 MB）', 413);
   });
   await Promise.resolve();
   const secondNotice = useSpace.getState().notice;

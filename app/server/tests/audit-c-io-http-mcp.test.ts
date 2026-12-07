@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
+import { PSD_MAX_MB_RANGE } from '@sakkan/shared';
 import { expect } from 'vitest';
 import { downloadName } from '../src/blobs/download.js';
 import { invalidPageSegment } from '../src/blobs/pages.js';
@@ -18,7 +19,8 @@ import { host, test } from './fixture.js';
 test('104/106/109/112: uploadLimit magic bytes, malformed download name, unknown-size WebM, and page segment validation', () => {
   // 104: dynamic staging limits
   expect(uploadLimit(Buffer.from('hello'), { filename: 'note.md' })).toBe(5 * 1024 ** 2);
-  expect(uploadLimit(Buffer.from('8BPS\x00\x01'), { filename: 'art.psd' })).toBe(256 * 1024 ** 2);
+  expect(uploadLimit(Buffer.from('8BPS\x00\x01'), { filename: 'art.psd' })).toBe(PSD_MAX_MB_RANGE.default * 1024 ** 2);
+  expect(uploadLimit(Buffer.from('8BPS\x00\x01'), { filename: 'art.psd' }, 1024)).toBe(1024 * 1024 ** 2);
   expect(uploadLimit(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f]), { filename: 'clip.webm' })).toBe(2 * 1024 ** 3);
   expect(uploadLimit(Buffer.from('\x00\x00\x00\x18ftypisom'), { filename: 'clip.mp4' })).toBe(2 * 1024 ** 3);
   expect(uploadLimit(Buffer.from('\x00\x00\x00\x18ftypavif'), { filename: 'img.avif' })).toBe(64 * 1024 ** 2);

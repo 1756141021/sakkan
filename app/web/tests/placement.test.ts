@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY_SETTINGS } from '@sakkan/shared';
+import { DEFAULT_DISPLAY_SETTINGS, PSD_MAX_MB_RANGE } from '@sakkan/shared';
 import { loadSettings, saveDisplay, useDisplay } from '../src/api/agentView';
 import { defaultCursorPalette, hashedExternalPalette } from '../src/canvas/agentCursorColors';
 import {
@@ -19,12 +19,18 @@ it('display controls load and toggle agent_cursor setting', async () => {
     ui_scale: 300,
     bubble_scale: 55,
     agent_cursor: true,
+    psd_max_mb: PSD_MAX_MB_RANGE.default,
   };
   const fetch = vi.fn().mockResolvedValueOnce(Response.json(get));
   vi.stubGlobal('fetch', fetch);
   try {
     await loadSettings();
-    expect(useDisplay.getState()).toEqual({ ui_scale: 300, bubble_scale: 55, agent_cursor: true });
+    expect(useDisplay.getState()).toEqual({
+      ui_scale: 300,
+      bubble_scale: 55,
+      agent_cursor: true,
+      psd_max_mb: PSD_MAX_MB_RANGE.default,
+    });
     fetch.mockResolvedValueOnce(Response.json({ ...get, agent_cursor: false }));
     await saveDisplay({ agent_cursor: false });
     const [path, request] = fetch.mock.calls.at(-1)!;
