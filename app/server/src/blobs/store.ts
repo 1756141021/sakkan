@@ -14,13 +14,23 @@ import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { maxBytes } from './download.js';
 import { inspectMediaFile, maxVideoBytes, type DetectedMedia } from './media.js';
-import { stagePsd, withReadyPsd } from './psd-parse.js';
+import { stagePsd, withReadyPsd, workPsdBudget } from './psd-parse.js';
 import { stageFile } from './stage.js';
 import { maxPageBytes, singlePage, stagePage } from './pages.js';
 import { markdownMeta, markdownTooLarge, maxMarkdownBytes, stageMarkdown } from './markdown.js';
 import { basename, dirname, join, posix } from 'node:path';
 import sharp from 'sharp';
-import { THUMB_SIZES, fileSchema, isMarkdownFile, isPsd, versionSchema, type FileRecord } from '@sakkan/shared';
+import {
+  PSD_BUDGET_MESSAGES,
+  THUMB_SIZES,
+  fileSchema,
+  isMarkdownFile,
+  isPsd,
+  isPsdFile,
+  psdBudget,
+  versionSchema,
+  type FileRecord,
+} from '@sakkan/shared';
 import { insert, now, decode } from '../db/records.js';
 import { mutation } from '../db/events.js';
 import { directPath, diskName, fail, localClock, type ImageName } from '../works/paths.js';
@@ -75,9 +85,9 @@ type SourceDetails = { filename: string; mime?: string; sourcePath?: string };
 export type MediaSource =
   ({ stream: Readable } & SourceDetails) | { directory: string } | ({ staged: Staged } & SourceDetails);
 type Design = { w?: number; h?: number; csp_domains?: string[] };
-export function uploadLimit(head: Buffer, { filename, mime }: SourceDetails) {
+export function uploadLimit(head: Buffer, { filename, mime }: SourceDetails, psdMaxMb?: number) {
   if (isMarkdownFile(filename, mime)) return maxMarkdownBytes;
-  if (head.toString('latin1', 0, 4) === '8BPS') return 256 * 1024 ** 2;
+  if (head.toString('latin1', 0, 4) === '8BPS' || isPsdFile(filename, mime)) return psdBudget(psdMaxMb).maxFileBytes;
   if (
     head.toString('hex', 0, 4) === '1a45dfa3' ||
     (head.toString('latin1', 4, 8) === 'ftyp' &&
@@ -103,7 +113,10 @@ export async function stageUpload(h: WorkHandle, stream: Readable, details: Sour
       first.push(chunk);
       length += chunk.copy(head, length);
     }
-    const limit = uploadLimit(head.subarray(0, length), details);
+    const { psdMaxMb } = workPsdBudget(h);
+    const prefix = head.subarray(0, length);
+    const isPsdUpload = prefix.toString('latin1', 0, 4) === '8BPS' || isPsdFile(details.filename, details.mime);
+    const limit = uploadLimit(prefix, details, psdMaxMb);
     async function* chunks() {
       yield* first;
       first.length = 0;
@@ -113,7 +126,11 @@ export async function stageUpload(h: WorkHandle, stream: Readable, details: Sour
       Readable.from(chunks()),
       path,
       limit,
-      limit === maxMarkdownBytes ? markdownTooLarge : undefined,
+      limit === maxMarkdownBytes
+        ? markdownTooLarge
+        : isPsdUpload
+          ? () => fail(413, `${PSD_BUDGET_MESSAGES.file}（目前上限 ${psdMaxMb} MB）`)
+          : undefined,
     );
   } catch (e) {
     stream.destroy();
@@ -151,7 +168,7 @@ async function storeMedia<T>(h: WorkHandle, input: MediaSource, name: ImageName,
       meta =
         'directory' in input
           ? { mime: 'text/html', width: 1280, height: 800, media_json: { csp_domains: [] } }
-          : await inspectMediaFile(staged.path, input.filename);
+          : await inspectMediaFile(staged.path, input.filename, workPsdBudget(h).psdMaxMb);
       if (meta.mime === 'text/html') {
         if (!('directory' in input)) stored = singlePage(h.dir, staged);
         meta.width = design?.w ?? 1280;

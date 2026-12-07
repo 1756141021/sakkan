@@ -841,7 +841,17 @@ it('rejects canvas and independently oversized layer budgets before decoding or 
   bad.writeInt32BE(10000, records + 12);
   const r = await f.upload(id, bad, 'layer.psd');
   expect(r.statusCode, r.body).toBe(413);
+  expect(r.json().reason).toContain('512 MB');
   expect(h.db.prepare('SELECT count(*) n FROM files').get()?.n).toBe(0);
   expect(h.db.prepare('SELECT count(*) n FROM psd_documents').get()?.n).toBe(0);
   expect(existsSync(join(h.dir, 'psd')) ? readdirSync(join(h.dir, 'psd')) : []).toEqual([]);
+
+  // Lowering psd_max_mb tightens single-canvas pixel budget (128 MB -> 16 MP maxPixels); raising it relaxes it.
+  await f.success('patchSettings', {}, { psd_max_mb: 128 });
+  const medium = Buffer.from(doc);
+  medium.writeUInt32BE(5000, 18);
+  medium.writeUInt32BE(5000, 14);
+  const tight = await f.upload(id, medium, 'medium.psd');
+  expect(tight.statusCode, tight.body).toBe(413);
+  expect(tight.json().reason).toContain('128 MB');
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PSD_MAX_MB_RANGE } from '../constants.js';
 import { jsonObject } from './common.js';
 import { PSD_BLEND_MODES } from '../psd-blend.js';
 
@@ -108,4 +109,46 @@ export function initialPsdState(m: Pick<PsdManifest, 'hasCompositePreview'>): Ps
     radioGroups: {},
     userComps: [],
   };
+}
+
+export const PSD_BUDGET_MESSAGES = {
+  file: 'PSD 檔案大小超過安全上限',
+  parse: 'PSD 的尺寸、圖層數或解碼像素超過安全上限',
+  memory: 'PSD 超過解析記憶體上限',
+  stack: '組合的圖層像素超過上限，請縮小素材、減少圖層或調高 PSD 解析上限',
+} as const;
+
+export type PsdBudget = {
+  psdMaxMb: number;
+  maxFileBytes: number;
+  maxDecodedBytes: number;
+  maxSide: number;
+  maxPixels: number;
+  maxTotalPixels: number;
+  maxLayers: number;
+  maxStackPixels: number;
+  workerHeapMb: number;
+};
+
+export function psdBudget(rawMb: number = PSD_MAX_MB_RANGE.default): PsdBudget {
+  const mb = Math.max(PSD_MAX_MB_RANGE.min, Math.min(PSD_MAX_MB_RANGE.max, Math.round(rawMb)));
+  return {
+    psdMaxMb: mb,
+    maxFileBytes: mb * 1024 ** 2,
+    maxDecodedBytes: mb * 1024 ** 2,
+    maxSide: mb > 512 ? 60_000 : 30_000,
+    maxPixels: mb * 125_000,
+    maxTotalPixels: mb * 1_500_000,
+    maxLayers: Math.max(4096, Math.round((mb / 512) * 4096)),
+    maxStackPixels: Math.round((mb / 256) * 48_000_000),
+    workerHeapMb: Math.max(512, Math.min(4096, mb * 2)),
+  };
+}
+
+export function isPsdBudgetError(status: number, message: string): boolean {
+  return (
+    status === 413 &&
+    (message.includes('PSD') || message.includes('組合的圖層像素超過上限')) &&
+    message.includes('上限')
+  );
 }

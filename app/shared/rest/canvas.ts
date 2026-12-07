@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { AVATAR_TARGETS, DEFAULT_DISPLAY_SETTINGS, DEFAULT_USER_NAME, MAX_AVATAR_BYTES } from '../constants.js';
+import {
+  AVATAR_TARGETS,
+  DEFAULT_DISPLAY_SETTINGS,
+  DEFAULT_USER_NAME,
+  MAX_AVATAR_BYTES,
+  PSD_MAX_MB_RANGE,
+} from '../constants.js';
 import { seqSchema, eventSchema } from '../events.js';
 import { layerChangesSchema } from '../image-layers.js';
 import { historyStepSchema } from '../schemas/history.js';
@@ -59,6 +65,7 @@ const settingFields = z.strictObject({
   bubble_scale: integerSetting('氣泡大小', 50, 400),
   ui_scale: integerSetting('介面縮放', 50, 400),
   agent_cursor: z.boolean(),
+  psd_max_mb: integerSetting('PSD 解析上限', PSD_MAX_MB_RANGE.min, PSD_MAX_MB_RANGE.max),
   inputs: inputOverridesSchema.optional(),
   snap: snap.optional(),
 });
@@ -68,6 +75,7 @@ const settings = settingFields.extend({
   bubble_scale: settingFields.shape.bubble_scale.default(DEFAULT_DISPLAY_SETTINGS.bubble_scale),
   ui_scale: settingFields.shape.ui_scale.default(DEFAULT_DISPLAY_SETTINGS.ui_scale),
   agent_cursor: settingFields.shape.agent_cursor.default(DEFAULT_DISPLAY_SETTINGS.agent_cursor),
+  psd_max_mb: settingFields.shape.psd_max_mb.default(DEFAULT_DISPLAY_SETTINGS.psd_max_mb),
 });
 const hasChanges = (patch: object) => Object.values(patch).some((value) => value !== undefined);
 const settingsPatch = settingFields
@@ -90,6 +98,7 @@ export function mergeSettings(current: z.infer<typeof settings>, patch: z.infer<
   if (fields.bubble_scale !== undefined) next.bubble_scale = fields.bubble_scale;
   if (fields.ui_scale !== undefined) next.ui_scale = fields.ui_scale;
   if (fields.agent_cursor !== undefined) next.agent_cursor = fields.agent_cursor;
+  if (fields.psd_max_mb !== undefined) next.psd_max_mb = fields.psd_max_mb;
   if (snap) next.snap = { guides: true, grid: false, ...current.snap, ...snap };
   if (inputPatch) {
     const inputs = new Map(Object.entries(current.inputs ?? {}));

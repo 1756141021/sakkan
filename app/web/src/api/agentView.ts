@@ -27,11 +27,23 @@ export const useAgentView = create(() => ({
   conflict: null as { work: string; step: string } | null,
   hiddenWork: null as string | null,
 }));
-export type DisplaySettings = Pick<ResponseOf<'getSettings'>, 'ui_scale' | 'bubble_scale' | 'agent_cursor'>;
+export const SETTINGS_CATEGORIES = ['資料夾', '名稱與頭像', '畫布', '介面大小', '「新」字', '快捷鍵和滑鼠'] as const;
+export type SettingsCategory = (typeof SETTINGS_CATEGORIES)[number];
+export const useSettingsModal = create<{ category: SettingsCategory | null }>(() => ({ category: null }));
+export function openSettings(category: SettingsCategory = '資料夾') {
+  useSettingsModal.setState({ category });
+}
+export function closeSettings() {
+  useSettingsModal.setState({ category: null });
+}
+export type DisplaySettings = Pick<
+  ResponseOf<'getSettings'>,
+  'ui_scale' | 'bubble_scale' | 'agent_cursor' | 'psd_max_mb'
+>;
 export const useDisplay = create<DisplaySettings>(() => DEFAULT_DISPLAY_SETTINGS);
 let displayRevision = 0;
-function applyDisplay({ ui_scale, bubble_scale, agent_cursor }: ResponseOf<'getSettings'>) {
-  useDisplay.setState({ ui_scale, bubble_scale, agent_cursor });
+function applyDisplay({ ui_scale, bubble_scale, agent_cursor, psd_max_mb }: ResponseOf<'getSettings'>) {
+  useDisplay.setState({ ui_scale, bubble_scale, agent_cursor, psd_max_mb });
 }
 export async function saveDisplay(patch: Pick<RequestOf<'patchSettings'>['body'], keyof DisplaySettings>) {
   const saved = await api('patchSettings', { body: patch });
