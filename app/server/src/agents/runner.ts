@@ -21,7 +21,7 @@ import {
 } from '../db/agents.js';
 import { claimManagedMessage, finishManagedTurn, retainClaim } from '../db/feedback.js';
 import { agentReply, getThread, hasMessageAnswer, messageAnchor } from '../db/discussion.js';
-import { emitAgentCursor, setStatus } from '../db/runtime.js';
+import { clearAgentStatus, emitAgentCursor, setStatus } from '../db/runtime.js';
 import { PermissionWait } from './permission-wait.js';
 import { AgentFailure, publicError, type AgentAdapter, type AgentContext, type AgentProcess } from './adapter.js';
 import { fail } from '../works/paths.js';
@@ -434,10 +434,11 @@ export class AgentRunner {
   }
   private status(h: WorkHandle, agent: string, working: boolean) {
     const key = `${h.id}:${agent}`;
-    const next = (this.working.get(key) ?? 0) + (working ? 1 : -1);
-    if (next) this.working.set(key, next);
+    const next = Math.max(0, (this.working.get(key) ?? 0) + (working ? 1 : -1));
+    if (next > 0) this.working.set(key, next);
     else this.working.delete(key);
-    if (next === 0 || (working && next === 1)) setStatus(h, `agent:${agent}`, working ? 'working' : 'idle');
+    if (next === 0) clearAgentStatus(h, agent);
+    else if (working && next === 1) setStatus(h, `agent:${agent}`, 'working');
   }
   wake(h: WorkHandle, id: string) {
     if (this.stopped || h.work.archived_at) return;
